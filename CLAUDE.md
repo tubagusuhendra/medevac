@@ -7,6 +7,8 @@ Detail desain ada di `docs/TECHNICAL.md`. Baca keduanya sebelum mengubah kode.
 
 Dokumen:
 - `docs/TECHNICAL.md` — desain teknis, ERD, state machine, keputusan terbuka. Wajib dibaca bagian terkait tiket.
+- `docs/Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` — rancangan teknis sumber (markdown dari `.docx`): alur kerja, ERD, state machine, SLA, alur pendukung.
+- `docs/schema/*.png` — diagram ERD (`erd1`–`erd3`), state machine (`sm-*`), alur kerja kasus.
 - `docs/mockup-medsa/*.html` — mockup layar (AntreanRME, DetailKasus, Assessment, LaporCepat, SerahTerima, DashboardSLA, PetaArmada). Acuan UI frontend.
 
 Skills ada di `.claude/skills/<nama>/SKILL.md` (`fastapi` symlink ke `.agents/skills/`, terkunci di `skills-lock.json`).
