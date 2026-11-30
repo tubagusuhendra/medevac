@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11. Admin: master data RS rujukan · Mockup MEDSA</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#F4F6F9}
+a{color:#3B4A5E;text-decoration:none}a:hover{color:#174A94}
+.lb{display:block;font-size:12px;font-weight:600;color:#3B4A5E;margin-bottom:6px}
+.in{width:100%;box-sizing:border-box;height:40px;border:1px solid #C9D2DE;border-radius:6px;padding:0 12px;font:inherit;font-size:14px;color:#0F1B2D;background:#fff}
+.k{font-size:12px;color:#5B6B80}
+.nav{display:block;padding:9px 12px;border-radius:6px;font-size:14px}
+.ck{display:inline-flex;gap:6px;align-items:center;font-size:13px;border:1px solid #C9D2DE;border-radius:999px;padding:6px 10px}
+</style>
+<style>body{margin:0}</style>
+</head>
+<body>
+<div style="min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#0F1B2D;display:flex;flex-wrap:wrap;align-items:stretch">
+<div style="flex:1 1 248px;background:#fff;border-right:1px solid #DDE3EB">
+<nav aria-label="Menu utama" style="width:100%;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#0F1B2D;display:flex;flex-direction:column;gap:4px;padding:20px 14px">
+<div style="display:flex;align-items:center;gap:12px;padding:0 6px 18px;border-bottom:1px solid #E6EBF1;margin-bottom:10px"><div style="width:40px;height:40px;border-radius:10px;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div><div><div style="font-weight:700;font-size:17px;letter-spacing:.02em">MEDSA</div><div style="font-size:11px;font-weight:600;letter-spacing:.12em;color:#5B6B80">KAPAL PERTAMINA</div></div></div>
+<div style="font-size:11px;font-weight:600;letter-spacing:.12em;color:#5B6B80;padding:14px 10px 6px">SISTEM</div>
+<a href="MasterData.html" style="display:flex;align-items:center;gap:10px;min-height:42px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;background:#1F5FBF;color:#FFFFFF;font-weight:600"><span style="flex:1">Master data</span></a>
+<a href="TinjauanPerangkat.html" style="display:flex;align-items:center;gap:10px;min-height:42px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;background:transparent;color:#1E2B3C;font-weight:500"><span style="flex:1">Integrasi perangkat</span><span style="min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:999px;background:#9B1C1C;color:#FFFFFF;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">3</span></a>
+<a href="#" style="display:flex;align-items:center;gap:10px;min-height:42px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;background:transparent;color:#1E2B3C;font-weight:500"><span style="flex:1">Pengguna dan role</span></a>
+<a href="#" style="display:flex;align-items:center;gap:10px;min-height:42px;padding:0 10px;border-radius:8px;text-decoration:none;font-size:14px;background:transparent;color:#1E2B3C;font-weight:500"><span style="flex:1">Jejak audit</span></a>
+<div style="margin-top:18px;border-top:1px solid #E6EBF1;padding:14px 6px 0;display:flex;align-items:center;gap:10px"><div style="width:36px;height:36px;border-radius:999px;background:#E6EBF1;color:#174A94;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center"></div><div><div style="font-size:14px;font-weight:600">[Nama]</div><div style="font-size:12px;color:#5B6B80">Admin Sistem</div></div></div>
+<div style="font-size:11px;color:#5B6B80;padding:10px 6px 0">Menu yang tampil mengikuti role dan cakupan kapal pengguna.</div></nav>
+</div>
+<div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+  <header style="display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:12px 24px;background:#0F1B2D;color:#fff">
+        <div style="font-size:13px;color:#B8C4D6">Admin Sistem · Master data</div>
+  </header>
+  <div style="max-width:1400px;width:100%;box-sizing:border-box;margin:0 auto;padding:24px;display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start">
+    <nav aria-label="Master data" style="flex:1 1 200px;background:#fff;border:1px solid #DDE3EB;border-radius:10px;padding:8px">
+      <a class="nav" href="#">Kapal dan kontak</a>
+      <a class="nav" href="#">Perangkat dan penempatan</a>
+      <a class="nav" href="#">Pengguna dan cakupan role</a>
+      <a class="nav" href="#">Jadwal dokter</a>
+      <a class="nav" href="#" aria-current="page" style="background:#EEF4FC;color:#174A94;font-weight:600">RS rujukan</a>
+      <a class="nav" href="#">Aset evakuasi</a>
+      <a class="nav" href="#">Formulir klinis</a>
+      <a class="nav" href="#">Kode operasional</a>
+      <a class="nav" href="#">Aturan SLA dan GPS</a>
+    </nav>
+
+    <div style="flex:999 1 760px;min-width:0;display:flex;flex-direction:column;gap:16px">
+      <section style="background:#fff;border:1px solid #DDE3EB;border-radius:10px">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:14px 20px;border-bottom:1px solid #E6EBF1">
+          <h1 style="margin:0;font-size:18px;flex:1">RS rujukan</h1>
+          <label for="cr" style="position:absolute;left:-9999px">Cari RS</label><input id="cr" class="in" placeholder="Cari nama atau kota" style="width:220px;height:36px">
+          <button type="button" style="height:36px;padding:0 12px;border:0;background:#1F5FBF;color:#fff;border-radius:6px;font:inherit;font-size:13px;font-weight:600">+ Tambah RS</button>
+        </div>
+        <div style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;font-size:13px;min-width:640px">
+          <thead><tr style="text-align:left;color:#5B6B80;font-size:12px"><th style="padding:10px 20px;font-weight:600">Kode</th><th style="padding:10px 8px;font-weight:600">Nama</th><th style="padding:10px 8px;font-weight:600">Kota</th><th style="padding:10px 8px;font-weight:600">Kemampuan</th><th style="padding:10px 8px;font-weight:600">Helipad</th><th style="padding:10px 20px 10px 8px;font-weight:600">Status</th></tr></thead>
+          <tbody>
+            <tr style="border-top:1px solid #EEF1F5"><td style="padding:11px 20px">RS-BPN-001</td><td style="padding:11px 8px">RS [A]</td><td style="padding:11px 8px">Balikpapan</td><td style="padding:11px 8px">ICU, trauma</td><td style="padding:11px 8px">Tidak</td><td style="padding:11px 20px 11px 8px;color:#14532D;font-weight:600">Aktif</td></tr>
+            <tr style="border-top:1px solid #EEF1F5;background:#F3F7FD"><td style="padding:11px 20px">RS-BPN-002</td><td style="padding:11px 8px">RS [B]</td><td style="padding:11px 8px">Balikpapan</td><td style="padding:11px 8px">Trauma, ICU, bedah ortopedi</td><td style="padding:11px 8px">Ya</td><td style="padding:11px 20px 11px 8px;color:#14532D;font-weight:600">Aktif</td></tr>
+            <tr style="border-top:1px solid #EEF1F5"><td style="padding:11px 20px">RS-SMD-001</td><td style="padding:11px 8px">RS [C]</td><td style="padding:11px 8px">Samarinda</td><td style="padding:11px 8px">Hiperbarik</td><td style="padding:11px 8px">Tidak</td><td style="padding:11px 20px 11px 8px;color:#5B6B80">Nonaktif</td></tr>
+          </tbody>
+        </table>
+        </div>
+      </section>
+
+      <form style="background:#fff;border:1px solid #DDE3EB;border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;font-size:16px;flex:1">Ubah RS-BPN-002</h2><span class="k">Terakhir diubah Admin · 27 Nov 2026</span></div>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+          <div><label class="lb" for="kd">Kode</label><input id="kd" class="in" value="RS-BPN-002" disabled></div>
+          <div><label class="lb" for="nm">Nama</label><input id="nm" class="in" value="RS [B]"></div>
+          <div><label class="lb" for="jn">Jenis / kelas</label><select id="jn" class="in"><option>RS Umum · Kelas B</option></select></div>
+          <div><label class="lb" for="kt">Kota</label><input id="kt" class="in" value="Balikpapan"></div>
+          <div><label class="lb" for="lt">Latitude</label><input id="lt" class="in" value="[lat]"></div>
+          <div><label class="lb" for="ln">Longitude</label><input id="ln" class="in" value="[lon]"></div>
+          <div><label class="lb" for="ig">Telepon IGD</label><input id="ig" class="in" value="[nomor IGD]"></div>
+          <div><label class="lb" for="tu">Telepon utama</label><input id="tu" class="in" value="[nomor]"></div>
+          <div><label class="lb" for="em">Email</label><input id="em" class="in" value="[email]"></div>
+        </div>
+        <fieldset style="border:0;padding:0;margin:0"><legend class="lb">Kemampuan layanan</legend>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <label class="ck"><input type="checkbox" checked> ICU</label><label class="ck"><input type="checkbox" checked> Trauma</label><label class="ck"><input type="checkbox" checked> Bedah ortopedi</label><label class="ck"><input type="checkbox"> Hiperbarik</label><label class="ck"><input type="checkbox"> Luka bakar</label><label class="ck"><input type="checkbox" checked> Helipad</label>
+          </div></fieldset>
+        <div>
+          <div class="lb">Kontak resmi</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:13px">
+            <span style="border:1px solid #E6EBF1;border-radius:6px;padding:8px 10px">IGD · [Nama] · [nomor]</span>
+            <span style="border:1px solid #E6EBF1;border-radius:6px;padding:8px 10px">Admisi · [Nama] · [nomor]</span>
+            <button type="button" style="height:36px;border:0;background:none;color:#1F5FBF;font:inherit;font-size:13px;font-weight:600">+ Tambah kontak</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+          <label style="display:flex;gap:8px;font-size:13px;flex:1"><input type="checkbox" checked> Aktif, tampil sebagai pilihan tujuan medevac</label>
+          <button type="button" style="height:44px;padding:0 16px;border:0;background:#1F5FBF;color:#fff;border-radius:6px;font:inherit;font-size:14px;font-weight:600">Simpan perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+</div>
+<a href="index.html" style="position:fixed;left:16px;bottom:16px;z-index:10;background:#0F1B2D;color:#fff;font:600 13px Inter,system-ui,sans-serif;padding:10px 14px;border-radius:8px;text-decoration:none">Daftar layar</a>
+</body>
+</html>

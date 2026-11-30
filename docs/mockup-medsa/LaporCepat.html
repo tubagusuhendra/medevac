@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2. Site Medic: Lapor Cepat · Mockup MEDSA</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+.lb{display:block;font-size:13px;font-weight:600;color:#3B4A5E;margin-bottom:6px}
+.in{width:100%;box-sizing:border-box;height:44px;border:1px solid #C9D2DE;border-radius:8px;padding:0 12px;font:inherit;font-size:15px;color:#0F1B2D;background:#fff}
+.chip{display:inline-flex;align-items:center;height:40px;padding:0 14px;border:1px solid #C9D2DE;border-radius:999px;font-size:14px;background:#fff;color:#0F1B2D}
+</style>
+<style>body{margin:0;background:#E9EDF2;display:flex;justify-content:center;padding:24px 0}</style>
+</head>
+<body>
+<div style="width:390px;height:920px;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#0F1B2D;background:#F4F6F9;display:flex;flex-direction:column">
+  <header style="background:#0F1B2D;color:#fff;padding:16px 20px;display:flex;align-items:center;gap:12px">
+    <a href="#" aria-label="Kembali" style="color:#fff;display:flex"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></a>
+    <div>
+      <div style="font-weight:700;font-size:17px">Lapor Cepat</div>
+      <div style="font-size:12px;color:#B8C4D6">VSL-003 · [Nama kapal] · Hendra (Site Medic)</div>
+    </div>
+  </header>
+  <form style="flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:18px">
+    <div style="background:#FFF4E5;border:1px solid #F5C98B;border-radius:8px;padding:10px 12px;font-size:13px;color:#7C3A06">Kirim laporan singkat dulu. Assessment dan vital bisa dilengkapi setelah kasus dibuka.</div>
+    <fieldset style="border:0;padding:0;margin:0">
+      <legend class="lb">Kondisi pasien</legend>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <label class="chip" style="background:#FDECEC;border-color:#E9A3A3;color:#9B1C1C;font-weight:600"><input type="radio" name="kd" style="margin:0 8px 0 0"> Gawat</label>
+        <label class="chip" style="background:#FDE7C8;border-color:#E8B46A;color:#7C3A06;font-weight:600"><input type="radio" name="kd" checked style="margin:0 8px 0 0"> Butuh dokter</label>
+        <label class="chip"><input type="radio" name="kd" style="margin:0 8px 0 0"> Stabil</label>
+      </div>
+    </fieldset>
+    <fieldset style="border:0;padding:0;margin:0">
+      <legend class="lb">Jenis kejadian</legend>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <label class="chip" style="border-color:#1F5FBF;color:#174A94;font-weight:600"><input type="checkbox" checked style="margin:0 8px 0 0"> Cedera</label>
+        <label class="chip"><input type="checkbox" style="margin:0 8px 0 0"> Sakit</label>
+        <label class="chip"><input type="checkbox" style="margin:0 8px 0 0"> Keracunan</label>
+        <label class="chip"><input type="checkbox" style="margin:0 8px 0 0"> Lainnya</label>
+      </div>
+    </fieldset>
+    <div><label class="lb" for="kl">Keluhan singkat</label>
+      <textarea id="kl" class="in" style="height:96px;padding:10px 12px;resize:none">Jatuh dari tangga ruang mesin, nyeri paha kanan, sadar penuh.</textarea></div>
+    <div><label class="lb" for="ps">Pasien (bila sudah tahu)</label>
+      <input id="ps" class="in" placeholder="Nama atau nomor kru, boleh dikosongkan"></div>
+    <div><label class="lb" for="wk">Waktu kejadian</label>
+      <input id="wk" class="in" value="29/11/2026 21.52 WIB">
+      <div style="font-size:12px;color:#5B6B80;margin-top:4px">Waktu kirim dicatat terpisah. Kalau tidak ada sinyal, laporan disimpan dan dikirim saat terhubung.</div></div>
+    <div><label class="lb" for="cb">Nomor yang bisa dihubungi balik</label>
+      <input id="cb" class="in" value="+62 811 5xx xxx"></div>
+  </form>
+  <div style="padding:12px 20px 24px;background:#fff;border-top:1px solid #DDE3EB;display:flex;flex-direction:column;gap:8px">
+    <button type="button" style="height:52px;border:0;border-radius:8px;background:#1F5FBF;color:#fff;font:inherit;font-size:16px;font-weight:700">Kirim ke Alarm Center</button>
+    <div style="font-size:12px;color:#5B6B80;text-align:center">GPS kapal: posisi terakhir 3 menit lalu</div>
+  </div>
+</div>
+<a href="index.html" style="position:fixed;left:16px;bottom:16px;z-index:10;background:#0F1B2D;color:#fff;font:600 13px Inter,system-ui,sans-serif;padding:10px 14px;border-radius:8px;text-decoration:none">Daftar layar</a>
+</body>
+</html>
