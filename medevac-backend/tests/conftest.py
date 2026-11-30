@@ -1,4 +1,4 @@
-"""Integration fixtures against a real PostgreSQL (TEST_DATABASE_URL). Never SQLite (TECHNICAL.md §8)."""
+"""Integration fixtures on real PostgreSQL (TEST_DATABASE_URL). Never SQLite (TECHNICAL.md §8)."""
 
 import os
 from collections.abc import Iterator
@@ -9,10 +9,11 @@ from alembic import command
 from alembic.config import Config
 from dotenv import dotenv_values
 from sqlalchemy import Connection, Engine, create_engine, make_url
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
 
-BACKEND = Path(__file__).resolve().parents[2]
+BACKEND = Path(__file__).resolve().parents[1]
 
 
 def _test_url() -> str:
@@ -45,3 +46,10 @@ def conn(engine: Engine) -> Iterator[Connection]:
         tx = c.begin()
         yield c
         tx.rollback()
+
+
+@pytest.fixture
+def db(conn: Connection) -> Iterator[Session]:
+    """ORM session inside the test transaction; service `commit()` only releases a savepoint."""
+    with Session(bind=conn, join_transaction_mode="create_savepoint") as s:
+        yield s
