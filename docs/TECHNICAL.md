@@ -361,9 +361,11 @@ Test tidak boleh memakai SQLite; transaksi dan trigger hanya valid di PostgreSQL
 
 ## 9. Konfigurasi (env)
 
+Semua dibaca dari `medevac-backend/.env` (salin dari `.env.example`). Tidak ada default di kode; variabel kosong = gagal start.
+
 | Variabel | Contoh | Keterangan |
 | --- | --- | --- |
-| `DATABASE_URL` | `postgresql+psycopg://medevac:medevac@db:5432/medevac` | |
+| `DATABASE_URL` | `postgresql+psycopg://medevac:CHANGE_ME@localhost:5432/medevac` | PostgreSQL lokal; isi di `.env` |
 | `JWT_PRIVATE_KEY_PATH` | `/run/secrets/jwt_private.pem` | Jangan di repo |
 | `JWT_KID` | `2026-11` | |
 | `JWT_ISSUER` / `JWT_AUDIENCE` | `medevac` / `medevac-api` | |

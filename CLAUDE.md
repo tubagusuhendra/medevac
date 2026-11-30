@@ -42,7 +42,6 @@ keputusan medis atau menyetujui medevac secara otomatis; sistem hanya mencatat s
 medevac/
 ├── medevac-backend/    # FastAPI, SQLAlchemy 2 (sync), Alembic, PostgreSQL 16
 ├── medevac-frontend/   # Vite + React + TypeScript, TanStack Query
-├── docker-compose.yml
 ├── Makefile
 ├── docs/
 │   ├── TECHNICAL.md
@@ -54,7 +53,7 @@ medevac/
 ## Perintah
 
 ```bash
-make up            # docker compose up -d (postgres, backend, worker, frontend)
+make up            # jalankan backend lokal (uvicorn --reload); PostgreSQL lokal harus sudah jalan
 make migrate       # alembic upgrade head
 make seed          # data sintetis
 make test          # pytest backend + vitest frontend
@@ -139,7 +138,7 @@ Frontend (TypeScript):
 
 | Hari | Target | Status |
 | --- | --- | --- |
-| D1 Sen 30 Nov | Repo, compose, skeleton backend (request_id, ApiResponse, error handler), CI | Selesai (BE saja; target `migrate`/`seed`/`gen-client` menyusul D2/D4) |
+| D1 Sen 30 Nov | Repo, skeleton backend (request_id, ApiResponse, error handler), CI | Selesai (BE saja; target `migrate`/`seed`/`gen-client` menyusul D2/D4) |
 | D2 Sel 1 Des | Alembic 001–003, constraint/trigger, seed | Belum mulai |
 | D3 Rab 2 Des | Auth JWT lengkap + otorisasi + audit | Belum mulai |
 | D4 Kam 3 Des | Skeleton frontend, login, pilih konteks, refresh | Belum mulai |
@@ -160,4 +159,5 @@ Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test oto
 | 2026-11-30 | Auth: JWT internal RS256 (bukan Keycloak) |
 | 2026-11-30 | Semua response memakai amplop generik dengan `request_id` |
 | 2026-11-30 | SQLAlchemy 2 sync + psycopg 3 (bukan async) |
+| 2026-11-30 | Dev pakai PostgreSQL lokal (tanpa Docker); semua config dari `medevac-backend/.env` (template `.env.example`), tanpa default di kode |
 | 2026-11-30 | Tim 1 orang; layar RME, simulator GPS, Lapor Cepat offline ke sprint berikutnya |

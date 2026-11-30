@@ -1,12 +1,10 @@
 BE := cd medevac-backend &&
 
-.PHONY: up down test lint fmt
+.PHONY: up test lint fmt
 
+# Needs local PostgreSQL running and medevac-backend/.env filled (copy from .env.example).
 up:
-	docker compose up -d --build
-
-down:
-	docker compose down
+	$(BE) uv run uvicorn app.main:app --reload --port 8000
 
 test:
 	$(BE) uv run pytest
