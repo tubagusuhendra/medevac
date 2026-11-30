@@ -73,7 +73,8 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (req: Request) => {
       const url = new URL(req.url)
-      const key = `${req.method} ${url.pathname.replace(/\/v1\/cases\/[^/]+\/actions/, '/v1/cases/:id/actions')}`
+      const exact = `${req.method} ${url.pathname}`
+      const key = routes[exact] ? exact : `${req.method} ${url.pathname.replace(/\/v1\/cases\/[^/]+\/actions/, '/v1/cases/:id/actions')}`
       const text = req.method === 'GET' ? '' : await req.clone().text()
       calls.push({ method: req.method, path: url.pathname, search: url.search, body: text ? JSON.parse(text) : null, headers: req.headers })
       const route = routes[key]
@@ -84,7 +85,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 /** Cheap lookup: find the row by its text, then query roles inside it only. */
-const rowOf = async (text: string) => (await screen.findByText(text, { selector: 'th' })).closest('tr') as HTMLElement
+const rowOf = async (text: string) => (await screen.findByText(text, { selector: 'th, th button' })).closest('tr') as HTMLElement
 const sent = (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path)
 
 describe('antrean kasus', () => {
@@ -151,6 +152,64 @@ describe('antrean kasus', () => {
   })
 })
 
+describe('detail kasus di panel kanan', () => {
+  const event = (type: string, over: Record<string, unknown> = {}) => ({
+    id: crypto.randomUUID(),
+    event_type: type,
+    event_at: ago(5),
+    entered_at: ago(5),
+    time_source: 'SYSTEM',
+    actor: { id: 'u1', full_name: '[Operator 1]' },
+    reason: null,
+    data: {},
+    ...over,
+  })
+
+  it('shows the signed-in user name in the header', async () => {
+    render(<App />)
+    expect(await screen.findByText('[Operator 1] (Alarm Center)')).toBeInTheDocument()
+  })
+
+  it('clicking a case opens its detail and history instead of the call form, and can be closed', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' }, priority_code: 'RED' })
+    routes['GET /v1/cases'] = () => ok([c])
+    routes[`GET /v1/cases/${c.id}`] = () => ok(c)
+    routes[`GET /v1/cases/${c.id}/events`] = () =>
+      ok([event('CREATE'), event('CLAIM', { event_at: ago(30), time_source: 'ESTIMATED', actor: { id: 'u2', full_name: '[Operator 2]' } })])
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'MDS-2026-000001' }))
+
+    const panel = (await screen.findByRole('heading', { level: 2, name: 'MDS-2026-000001' })).closest('section') as HTMLElement
+    expect(window.location.search).toBe(`?kasus=${c.id}`)
+    expect(screen.queryByRole('heading', { name: 'Catat telepon masuk' })).not.toBeInTheDocument()
+    expect(within(panel).getByText('Dalam penanganan')).toBeInTheDocument()
+    expect(await within(panel).findByText('Diambil')).toBeInTheDocument()
+    expect(within(panel).getByText(/\(Perkiraan\)/)).toBeInTheDocument()
+    // Not PIC: may take over (reason required), may not mark ready.
+    expect(within(panel).getByRole('button', { name: 'Ambil alih' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Tandai siap ditutup' })).not.toBeInTheDocument()
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Tutup panel' }))
+    expect(await screen.findByRole('heading', { name: 'Catat telepon masuk' })).toBeInTheDocument()
+    expect(window.location.search).toBe('')
+  })
+
+  it('takeover sends the reason', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' } })
+    routes['GET /v1/cases'] = () => ok([c])
+    routes[`GET /v1/cases/${c.id}`] = () => ok(c)
+    routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
+    routes['POST /v1/cases/:id/actions'] = () => ok({ ...c, pic: { id: 'u1', full_name: '[Operator 1]' } })
+    window.history.pushState({}, '', `/?kasus=${c.id}`)
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ambil alih' }))
+    await userEvent.type(screen.getByLabelText('Alasan (wajib)'), 'Serah terima shift')
+    await userEvent.click(within(screen.getByRole('form', { name: 'Ambil alih' })).getByRole('button', { name: 'Ambil alih' }))
+    await waitFor(() => expect(sent('POST', `/v1/cases/${c.id}/actions`)).toHaveLength(1))
+    expect(sent('POST', `/v1/cases/${c.id}/actions`)[0].body).toMatchObject({ action: 'TAKEOVER', reason: 'Serah terima shift' })
+  })
+})
+
 describe('catat telepon masuk', () => {
   it('requires a summary and does not call the API', async () => {
     render(<App />)
@@ -204,7 +263,7 @@ describe('catat telepon masuk', () => {
     routes['POST /v1/intake-reports'] = () => ok(intake({ case_id: c.id }), 201)
     render(<App />)
     await screen.findByRole('option', { name: 'VSL-001, [Kapal 1]' })
-    await screen.findByText('MDS-2026-000001', { selector: 'th' })
+    await rowOf('MDS-2026-000001')
     await userEvent.selectOptions(screen.getByLabelText('Kapal'), 'v1')
     await userEvent.click(await screen.findByRole('radio', { name: /Tautkan ke MDS-2026-000001/ }))
     expect(screen.queryByLabelText('Prioritas awal')).not.toBeInTheDocument()

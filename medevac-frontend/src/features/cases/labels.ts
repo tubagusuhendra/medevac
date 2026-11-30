@@ -28,3 +28,32 @@ export function elapsed(from: string, now: number): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`
 }
+
+export const EVENT_LABEL: Record<string, string> = {
+  CREATE: 'Kasus dibuka',
+  LINK_INTAKE: 'Laporan ditautkan ke kasus',
+  VERIFY_VESSEL: 'Kapal dikonfirmasi',
+  CLAIM: 'Diambil',
+  TAKEOVER: 'Diambil alih',
+  CHANGE_PRIORITY: 'Prioritas diubah',
+  MARK_READY: 'Ditandai siap ditutup',
+  CLOSE: 'Ditutup',
+  REOPEN: 'Dibuka kembali',
+  RESUME: 'Dilanjutkan',
+}
+
+export const TIME_SOURCE_LABEL: Record<string, string> = {
+  SYSTEM: 'Sistem',
+  REPORTED: 'Dilaporkan',
+  ESTIMATED: 'Perkiraan',
+}
+
+const timeFmt = new Intl.DateTimeFormat('id-ID', {
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZoneName: 'short',
+})
+/** Local wall-clock time of the operator's browser, with zone (API values are UTC). */
+export const formatTime = (iso: string): string => timeFmt.format(new Date(iso))

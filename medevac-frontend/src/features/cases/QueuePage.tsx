@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { useCases, useUnlinkedIntakes, type CaseStatus } from './api'
 import { CallForm } from './CallForm'
+import { CaseDetail } from './CaseDetail'
 import { STATUS_LABEL } from './labels'
 import { QueueTable } from './QueueTable'
 
@@ -13,6 +15,10 @@ export function QueuePage() {
   const [status, setStatus] = useState<CaseStatus | ''>('')
   const [q, setQ] = useState('')
   const [actionError, setActionError] = useState<unknown>(null)
+  // Selected case lives in the URL so reload and back/forward keep the panel.
+  const [params, setParams] = useSearchParams()
+  const selected = params.get('kasus')
+  const select = (id: string | null) => setParams(id ? { kasus: id } : {})
   const search = q.trim()
   const cases = useCases(status, search)
   // Unlinked reports have no case number yet, so they only show when no search/other filter is set.
@@ -26,7 +32,7 @@ export function QueuePage() {
   const error = actionError ?? cases.error ?? intakes.error
 
   return (
-    <div className="flex flex-col gap-6 2xl:flex-row 2xl:items-start">
+    <div className="flex flex-col gap-6 min-[1360px]:flex-row min-[1360px]:items-start">
       <section aria-labelledby="queue-title" className="min-w-0 flex-1 rounded-lg border border-line-soft bg-white">
         <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-4">
           <h1 id="queue-title" className="text-lg font-semibold">
@@ -71,7 +77,14 @@ export function QueuePage() {
 
         {/* relative: keeps absolutely positioned sr-only text inside the scroll box */}
         <div className="relative overflow-x-auto">
-          <QueueTable cases={rows} intakes={intakeRows} onError={setActionError} />
+          <QueueTable
+            cases={rows}
+            intakes={intakeRows}
+            selected={selected}
+            onSelect={select}
+            onError={setActionError}
+            narrow={!!selected}
+          />
           {cases.isPending && (
             <p role="status" className="px-5 py-6 text-sm text-muted">
               Memuat antrean…
@@ -88,7 +101,11 @@ export function QueuePage() {
         </p>
       </section>
 
-      <CallForm onSaved={() => setActionError(null)} />
+      {selected ? (
+        <CaseDetail key={selected} caseId={selected} onClose={() => select(null)} />
+      ) : (
+        <CallForm onSaved={() => setActionError(null)} />
+      )}
     </div>
   )
 }
