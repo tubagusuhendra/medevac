@@ -2,6 +2,7 @@
 
 Sources: docs/schema/erd1-2.png, docs/Rancangan_Teknis_MEDSA_Kapal_Pertamina.md, docs/TECHNICAL.md.
 Columns not drawn in the ERD are marked `-- inferred`.
+Status/enum values are English codes; Indonesian labels live in the UI (TECHNICAL.md §5).
 
 Revision ID: 001
 Revises:
@@ -17,7 +18,7 @@ depends_on = None
 UPGRADE = r"""
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
-CREATE DOMAIN time_source AS text CHECK (VALUE IN ('SISTEM', 'DILAPORKAN', 'PERKIRAAN'));
+CREATE DOMAIN time_source AS text CHECK (VALUE IN ('SYSTEM', 'REPORTED', 'ESTIMATED'));
 
 CREATE FUNCTION forbid_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -159,8 +160,8 @@ CREATE TABLE cases (
   ) CHECK (case_no ~ '^MDS-[0-9]{4}-[0-9]{6,}$'),
   vessel_id uuid REFERENCES vessels(id),      -- NULL until VERIFY_VESSEL
   priority_code text,                         -- ref_codes group PRIORITY, validated in service
-  operational_status text NOT NULL DEFAULT 'LAPORAN_MASUK' CHECK (operational_status IN
-    ('LAPORAN_MASUK', 'MENUNGGU_PIC', 'DALAM_PENANGANAN', 'SIAP_DITUTUP', 'DITUTUP')),
+  operational_status text NOT NULL DEFAULT 'NEW_REPORT' CHECK (operational_status IN
+    ('NEW_REPORT', 'AWAITING_PIC', 'IN_PROGRESS', 'READY_TO_CLOSE', 'CLOSED')),
   pic_user_id uuid REFERENCES users(id),
   related_case_id uuid REFERENCES cases(id),
   created_by uuid NOT NULL REFERENCES users(id),  -- inferred
@@ -175,9 +176,9 @@ CREATE TABLE intake_reports (
   idempotency_key text UNIQUE,                -- NULL for radio/phone entries without a client key
   case_id uuid REFERENCES cases(id),
   vessel_id uuid REFERENCES vessels(id),
-  channel text NOT NULL CHECK (channel IN ('LAPOR_CEPAT', 'TELEPON', 'RADIO')),  -- inferred from doc
-  condition text CHECK (condition IN ('GAWAT', 'BUTUH_DOKTER', 'STABIL')),       -- mockup LaporCepat
-  incident_type text CHECK (incident_type IN ('CEDERA', 'SAKIT', 'KERACUNAN', 'LAINNYA')),
+  channel text NOT NULL CHECK (channel IN ('QUICK_REPORT', 'PHONE', 'RADIO')),  -- inferred from doc
+  condition text CHECK (condition IN ('CRITICAL', 'NEEDS_DOCTOR', 'STABLE')),    -- mockup LaporCepat
+  incident_type text CHECK (incident_type IN ('INJURY', 'ILLNESS', 'POISONING', 'OTHER')),
   complaint text,
   patient_hint text,
   callback_phone text,
@@ -212,7 +213,7 @@ CREATE TABLE patients (                      -- columns inferred
   full_name text NOT NULL,
   is_temporary boolean NOT NULL DEFAULT false,
   birth_date date,
-  sex text CHECK (sex IN ('L', 'P')),
+  sex text CHECK (sex IN ('M', 'F')),
   merged_into_id uuid REFERENCES patients(id),
   merged_at timestamptz,
   created_by uuid NOT NULL REFERENCES users(id),
@@ -243,8 +244,8 @@ CREATE TABLE doctor_assignments (            -- columns inferred from state mach
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   case_id uuid NOT NULL REFERENCES cases(id),
   doctor_id uuid NOT NULL REFERENCES doctor_profiles(user_id),
-  status text NOT NULL DEFAULT 'DITUGASKAN' CHECK (status IN
-    ('DITUGASKAN', 'DITERIMA', 'KONSULTASI', 'SELESAI', 'DIALIHKAN', 'DITOLAK')),
+  status text NOT NULL DEFAULT 'ASSIGNED' CHECK (status IN
+    ('ASSIGNED', 'ACCEPTED', 'IN_CONSULTATION', 'COMPLETED', 'REASSIGNED', 'REJECTED')),
   previous_assignment_id uuid REFERENCES doctor_assignments(id),
   assigned_by uuid NOT NULL REFERENCES users(id),
   assigned_at timestamptz NOT NULL,
@@ -255,13 +256,13 @@ CREATE TABLE doctor_assignments (            -- columns inferred from state mach
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX uq_doctor_assignments_active ON doctor_assignments (case_id)
-  WHERE status IN ('DITUGASKAN', 'DITERIMA', 'KONSULTASI');
+  WHERE status IN ('ASSIGNED', 'ACCEPTED', 'IN_CONSULTATION');
 
 -- ---------------------------------------------------------------- clinical
 CREATE TABLE clinical_notes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   encounter_id uuid NOT NULL REFERENCES encounters(id),
-  note_type text NOT NULL,                    -- inferred, e.g. KEPUTUSAN_DOKTER, RINGKASAN_RUJUKAN
+  note_type text NOT NULL,                    -- inferred, e.g. DOCTOR_DECISION, REFERRAL_SUMMARY
   status text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'SIGNED')),
   payload jsonb NOT NULL DEFAULT '{}',
   author_id uuid NOT NULL REFERENCES users(id),
