@@ -61,7 +61,8 @@ Data di dev/staging **hanya sintetis**.
 ## Menjalankan
 
 ```bash
-make up    # http://localhost:8000
+make up    # backend, http://localhost:8000
+cd medevac-frontend && cp .env.example .env && npm install && npm run dev   # http://localhost:5173
 ```
 
 - Cek hidup: `curl localhost:8000/health`
@@ -78,7 +79,7 @@ User hasil seed (password = `SEED_USER_PASSWORD`):
 | `viewer` | Viewer Pertamina | Semua kapal |
 | `medic1` … `medic5` | Site Medic | Satu kapal (`VSL-001` … `VSL-005`) |
 
-Login lewat API menyusul di D3 (lihat `docs/STATUS.md`).
+Login lewat frontend di http://localhost:5173/masuk. User dengan satu cakupan langsung masuk; lebih dari satu cakupan memilih peran dulu.
 
 ## Perintah harian
 
@@ -87,8 +88,9 @@ Login lewat API menyusul di D3 (lihat `docs/STATUS.md`).
 | `make up` | Jalankan backend dengan auto-reload |
 | `make migrate` | `alembic upgrade head` |
 | `make seed` | Isi data sintetis; dilewati bila data sudah ada |
-| `make test` | pytest (unit + integrasi ke `TEST_DATABASE_URL`) |
-| `make lint` | ruff + format check + mypy |
+| `make test` | pytest (unit + integrasi ke `TEST_DATABASE_URL`) + vitest |
+| `make lint` | ruff + format check + mypy + oxlint + tsc |
+| `make gen-client` | Regenerasi `medevac-frontend/src/api/schema.d.ts` dari OpenAPI backend; commit hasilnya |
 | `make fmt` | Format dan perbaiki lint otomatis |
 
 ### Migrasi baru
@@ -113,7 +115,7 @@ uv run alembic downgrade base && uv run alembic upgrade head && uv run python -m
 
 | Gejala | Penyebab / solusi |
 | --- | --- |
-| `Field required` saat start | Variabel di `.env` belum diisi |
+| `Field required` saat start | Variabel di `.env` belum diisi (termasuk `JWT_*`; buat kunci dev sesuai komentar di `.env.example`) |
 | `database "medevac" does not exist` | Langkah setup 1 belum dijalankan |
 | `extension "btree_gist" is not available` | Pasang `postgresql-contrib` untuk versi Postgres Anda |
 | `TEST_DATABASE_URL points at the dev database` | `TEST_DATABASE_URL` harus ke DB lain (mis. `medevac_test`) |

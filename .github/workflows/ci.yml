@@ -33,5 +33,18 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: cd medevac-backend && uv sync --frozen
       - run: cd medevac-backend && mkdir -p .secrets && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out .secrets/jwt_private.pem
-      - run: make lint
-      - run: make test
+      - run: cd medevac-backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app tests migrations seed.py
+      - run: cd medevac-backend && uv run pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: medevac-frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: medevac-frontend/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run build
+        env: { VITE_API_BASE_URL: "http://localhost:8000" }

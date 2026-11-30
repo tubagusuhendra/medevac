@@ -27,8 +27,9 @@ Modular monolith: satu API FastAPI, satu worker outbox, satu PostgreSQL 16, satu
 | FE | Vite + React + TypeScript, React Router |
 | FE data | TanStack Query + `openapi-fetch` (client dari `openapi-typescript`) |
 | FE form | React Hook Form + zod; `@rjsf/core` untuk form JSON Schema |
-| FE UI | Tailwind + shadcn/ui |
-| Test FE | Vitest, Playwright (smoke alur utama) |
+| FE UI | Tailwind v4, token warna dari mockup di `src/index.css` (shadcn/ui belum dipasang) |
+| Test FE | Vitest + Testing Library (jsdom), Playwright (smoke alur utama, nanti) |
+| FE lint | oxlint + `tsc -b --noEmit` |
 
 Versi persis dikunci di `uv.lock` dan `package-lock.json`.
 
@@ -230,6 +231,7 @@ Tabel: `refresh_tokens(id, user_id, family_id, token_hash, ctx_scope_id, expires
 ### Alur FE
 
 Saat start: panggil `/auth/refresh` diam-diam. Interceptor menangkap 401 → satu refresh (single-flight, request lain antre) → ulang request. Gagal → ke halaman login.
+Implementasi: `src/api/client.ts` (middleware `openapi-fetch`, `unwrap()` melempar `ApiError` berisi `code` + `requestId`), `src/features/auth/AuthProvider.tsx`. Rute: `/masuk`, `/pilih-konteks`, `/` (layout desktop).
 
 ---
 
