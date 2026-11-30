@@ -24,7 +24,7 @@ function useNow(): number {
 function VesselPicker({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   const vessels = useVessels()
   return (
-    <select aria-label={label} className={control} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select aria-label={label} className={`${control} w-40`} value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">Belum diketahui</option>
       {vessels.data?.map((v) => (
         <option key={v.id} value={v.id}>
@@ -54,7 +54,7 @@ function IntakeRow({ row: r, now, onError }: RowProps<IntakeOut>) {
       </td>
       <td className={cell}>{none}</td>
       <td className={cell}>Laporan masuk</td>
-      <td className={cell}>{none}</td>
+      <td className={`${cell} pic-col`}>{none}</td>
       <td className={`${cell} text-right font-semibold text-warn tabular-nums`}>{elapsed(r.reported_at, now)}</td>
       <td className={last}>
         <button
@@ -71,7 +71,9 @@ function IntakeRow({ row: r, now, onError }: RowProps<IntakeOut>) {
   )
 }
 
-function CaseRow({ row: c, now, onError, priority }: RowProps<CaseOut> & { priority?: string }) {
+type CaseRowProps = RowProps<CaseOut> & { priority?: string; selected: boolean; onSelect: (id: string) => void }
+
+function CaseRow({ row: c, now, onError, priority, selected, onSelect }: CaseRowProps) {
   const [vessel, setVessel] = useState('')
   const act = useCaseAction()
   const s = c.operational_status
@@ -79,9 +81,24 @@ function CaseRow({ row: c, now, onError, priority }: RowProps<CaseOut> & { prior
   const run = (body: Parameters<typeof act.mutate>[0]['body']) => act.mutate({ caseId: c.id, body }, { onError })
 
   return (
-    <tr className={`border-t border-line-soft ${s === 'AWAITING_PIC' ? 'bg-warn-bg' : ''}`}>
+    <tr
+      // Whole row opens the detail for mouse users; the case number button is the keyboard target.
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest('button, select, a')) onSelect(c.id)
+      }}
+      className={`cursor-pointer border-t border-line-soft hover:bg-canvas ${
+        selected ? 'bg-info-bg shadow-[inset_3px_0_0_var(--color-action)]' : s === 'AWAITING_PIC' ? 'bg-warn-bg' : ''
+      }`}
+    >
       <th scope="row" className={`${first} font-semibold`}>
-        {c.case_no}
+        <button
+          type="button"
+          aria-pressed={selected}
+          onClick={() => onSelect(c.id)}
+          className="text-left font-semibold text-action underline-offset-2 hover:underline"
+        >
+          {c.case_no}
+        </button>
       </th>
       <td className={cell}>
         {c.vessel ? (
@@ -100,7 +117,7 @@ function CaseRow({ row: c, now, onError, priority }: RowProps<CaseOut> & { prior
         )}
       </td>
       <td className={cell}>{STATUS_LABEL[s]}</td>
-      <td className={cell}>{c.pic?.full_name ?? none}</td>
+      <td className={`${cell} pic-col`}>{c.pic?.full_name ?? none}</td>
       <td className={`${cell} text-right tabular-nums ${waiting ? 'font-semibold text-warn' : ''}`}>
         {c.reported_at ? elapsed(c.reported_at, now) : '—'}
       </td>
@@ -130,17 +147,26 @@ function CaseRow({ row: c, now, onError, priority }: RowProps<CaseOut> & { prior
 export function QueueTable({
   cases,
   intakes,
+  selected,
+  onSelect,
   onError,
+  narrow,
 }: {
+  narrow: boolean
   cases: CaseOut[]
   intakes: IntakeOut[]
+  selected: string | null
+  onSelect: (id: string) => void
   onError: (e: unknown) => void
 }) {
   const now = useNow()
   const priorities = new Map((usePriorities().data ?? []).map((p) => [p.code, p.label]))
   const head = 'px-2 py-2.5 font-semibold'
   return (
-    <table className="w-full min-w-180 border-collapse text-sm">
+    // With the side panel open the PIC column is shown in the panel instead, until the screen is wide.
+    <table
+      className={`w-full min-w-160 border-collapse text-sm ${narrow ? 'max-2xl:[&_.pic-col]:hidden' : ''}`}
+    >
       <caption className="sr-only">Kasus dan laporan dalam cakupan Anda</caption>
       <thead>
         <tr className="text-left text-xs text-muted">
@@ -148,7 +174,7 @@ export function QueueTable({
           <th scope="col" className={head}>Kapal</th>
           <th scope="col" className={head}>Prioritas</th>
           <th scope="col" className={head}>Status</th>
-          <th scope="col" className={head}>PIC</th>
+          <th scope="col" className={`${head} pic-col`}>PIC</th>
           <th scope="col" className={`${head} text-right`}>Durasi</th>
           <th scope="col" className={`${head} pr-5`}>
             <span className="sr-only">Aksi</span>
@@ -157,7 +183,15 @@ export function QueueTable({
       </thead>
       <tbody>
         {cases.map((c) => (
-          <CaseRow key={c.id} row={c} now={now} onError={onError} priority={priorities.get(c.priority_code ?? '')} />
+          <CaseRow
+            key={c.id}
+            row={c}
+            now={now}
+            onError={onError}
+            priority={priorities.get(c.priority_code ?? '')}
+            selected={c.id === selected}
+            onSelect={onSelect}
+          />
         ))}
         {intakes.map((r) => (
           <IntakeRow key={r.id} row={r} now={now} onError={onError} />

@@ -31,6 +31,24 @@ export function useCases(status: CaseStatus | '', q: string) {
   })
 }
 
+export function useCase(caseId: string | null) {
+  return useQuery({
+    queryKey: ['cases', 'detail', caseId],
+    queryFn: () => unwrap(api.GET('/v1/cases/{case_id}', { params: { path: { case_id: caseId! } } })),
+    enabled: !!caseId,
+    refetchInterval: POLL_MS,
+  })
+}
+
+export function useCaseEvents(caseId: string | null) {
+  return useQuery({
+    queryKey: ['cases', 'events', caseId],
+    queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/events', { params: { path: { case_id: caseId! } } })),
+    enabled: !!caseId,
+    refetchInterval: POLL_MS,
+  })
+}
+
 export function useUnlinkedIntakes(enabled: boolean) {
   return useQuery({
     queryKey: keys.intakes,
