@@ -273,7 +273,21 @@ PostgreSQL 16, PK UUID, semua waktu `timestamptz` UTC, tabel event append-only.
 
 ### Kolom standar
 
-- Tabel event: `event_at`, `entered_at`, `time_source` (`SISTEM` | `DILAPORKAN` | `PERKIRAAN`), `actor_id`.
+- Tabel event: `event_at`, `entered_at`, `time_source` (`SYSTEM` | `REPORTED` | `ESTIMATED`), `actor_id`.
+
+### Kode status (DB/API bahasa Inggris, label UI bahasa Indonesia)
+
+| Domain | Kode | Label dokumen |
+| --- | --- | --- |
+| `time_source` | `SYSTEM`, `REPORTED`, `ESTIMATED` | Sistem, Dilaporkan, Perkiraan |
+| `cases.operational_status` | `NEW_REPORT`, `AWAITING_PIC`, `IN_PROGRESS`, `READY_TO_CLOSE`, `CLOSED` | Laporan masuk, Menunggu PIC, Dalam penanganan, Siap ditutup, Ditutup |
+| `doctor_assignments.status` | `ASSIGNED`, `ACCEPTED`, `IN_CONSULTATION`, `COMPLETED`, `REASSIGNED`, `REJECTED` | Ditugaskan, Diterima, Konsultasi, Selesai, Dialihkan, Ditolak |
+| `medevac_requests.status` | `RECOMMENDED`, `AWAITING_APPROVAL`, `DEFERRED`, `APPROVED`, `REJECTED`, `ASSET_CONFIRMED`, `PICKED_UP`, `ARRIVED_AT_HOSPITAL`, `HANDOVER_CONFIRMED` | Direkomendasikan, Menunggu persetujuan, Tertunda, Disetujui, Ditolak, Aset terkonfirmasi, Dijemput, Tiba di RS, Serah terima terkonfirmasi |
+| `intake_reports.channel` | `QUICK_REPORT`, `PHONE`, `RADIO` | Lapor Cepat, Telepon, Radio |
+| `intake_reports.condition` | `CRITICAL`, `NEEDS_DOCTOR`, `STABLE` | Gawat, Butuh dokter, Stabil |
+| `intake_reports.incident_type` | `INJURY`, `ILLNESS`, `POISONING`, `OTHER` | Cedera, Sakit, Keracunan, Lainnya |
+| `patient_identifiers.id_type` | `NIK`, `CREW_NO`, `PASSPORT`, `SEAMAN_BOOK` | NIK, Nomor kru, Paspor, Buku pelaut |
+| `transport_assets.mode` | `HELICOPTER`, `BOAT`, `AMBULANCE` | Helikopter, Kapal/boat, Ambulans |
 - `intake_reports`: `reported_at`, `received_at`, `entered_at`.
 - `clinical_notes`: `status` (DRAFT/SIGNED), `completeness`, `validation_errors`, `form_template_id`, `addendum_to_id`, `addendum_reason`.
 - `observations.source_type`: `MANUAL` | `DEVICE`.
@@ -281,7 +295,9 @@ PostgreSQL 16, PK UUID, semua waktu `timestamptz` UTC, tabel event append-only.
 
 ### Migrasi
 
-`001_core` → `002_rujukan_formulir_satu_pasien` → `003_master_aset_evakuasi` (002/003 dikonversi dari SQL yang sudah diuji di PG16).
+`001_core` → `002_rujukan_formulir_satu_pasien` → `003_master_aset_evakuasi` → `004_medevac` (002/003 dikonversi dari SQL yang sudah diuji di PG16).
+
+Kolom hasil keputusan 2026-12-01 (ditulis langsung di 001/003, belum rilis): `users.phone`; `doctor_profiles.str_no` + `str_valid_until`, SIP per tempat praktik di `doctor_sips`; detail pasien (jabatan, perusahaan, kewarganegaraan, HP, alamat, kontak darurat); `patient_identifiers.id_type` ∈ `NIK`, `CREW_NO`, `PASSPORT`, `SEAMAN_BOOK`; `transport_assets.mode` ∈ `HELICOPTER`, `BOAT`, `AMBULANCE`; `attachments` (metadata + checksum, file di object storage); `case_position_snapshots` (append-only). `clinical_instructions.content` tetap teks bebas.
 Seed sintetis lewat `python -m seed`: 5 kapal, 6 role, dokter utama + cadangan, 2 alat per kapal, RS, aset.
 
 ---

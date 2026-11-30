@@ -1,0 +1,41 @@
+# STATUS.md — Medevac (MEDSA Kapal Pertamina)
+
+Status sprint dan log keputusan. Perbarui setiap akhir hari dan setiap ada keputusan baru.
+Aturan kerja ada di `CLAUDE.md`; desain teknis di `docs/TECHNICAL.md`.
+
+## Sprint
+
+- Periode: 30 Nov – 11 Des 2026, 1 engineer fullstack.
+- Target: Fondasi + alur demo Tahap 1 (P0.01–P0.04).
+- Spec sprint: https://claude.ai/artifact/Urr1uMmthJjk1dCWThmG63
+
+## Status harian
+
+| Hari | Target | Status |
+| --- | --- | --- |
+| D1 Sen 30 Nov | Repo, skeleton backend (request_id, ApiResponse, error handler), CI | Selesai (BE saja; target `migrate`/`seed`/`gen-client` menyusul D2/D4) |
+| D2 Sel 1 Des | Alembic 001–003, constraint/trigger, seed | Selesai (+004 medevac; test constraint di `tests/db` ke `medevac_test`) |
+| D3 Rab 2 Des | Auth JWT lengkap + otorisasi + audit | Belum mulai |
+| D4 Kam 3 Des | Skeleton frontend, login, pilih konteks, refresh | Belum mulai |
+| D5 Jum 4 Des | API intake + kasus + aksi | Belum mulai |
+| D6 Sen 7 Des | Layar 1 antrean — **Gate 1** | Belum mulai |
+| D7 Sel 8 Des | API pasien, vital, form template, penugasan dokter | Belum mulai |
+| D8 Rab 9 Des | API catatan, sign, addendum, instruksi, ack | Belum mulai |
+| D9 Kam 10 Des | Layar 2 + 3 (Site Medic) | Belum mulai |
+| D10 Jum 11 Des | Layar 4 dokter, staging — **Gate 2: demo** | Belum mulai |
+
+Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test otorisasi dan CLAIM tidak boleh dipotong.
+
+## Log keputusan
+
+| Tanggal | Keputusan |
+| --- | --- |
+| 2026-11-30 | Monorepo `medevac/` dengan `medevac-backend/` dan `medevac-frontend/` |
+| 2026-11-30 | Auth: JWT internal RS256 (bukan Keycloak) |
+| 2026-11-30 | Semua response memakai amplop generik dengan `request_id` |
+| 2026-11-30 | SQLAlchemy 2 sync + psycopg 3 (bukan async) |
+| 2026-11-30 | Dev pakai PostgreSQL lokal (tanpa Docker); semua config dari `medevac-backend/.env` (template `.env.example`), tanpa default di kode |
+| 2026-11-30 | Tim 1 orang; layar RME, simulator GPS, Lapor Cepat offline ke sprint berikutnya |
+| 2026-12-01 | Kode status/enum di DB & API bahasa Inggris (mis. `REJECTED`), label UI bahasa Indonesia; pemetaan di `docs/TECHNICAL.md` §5 |
+| 2026-12-01 | Test integrasi memakai DB terpisah `TEST_DATABASE_URL` (di-reset tiap run), tidak pernah DB dev |
+| 2026-12-01 | Kolom ERD (langsung di 001/003; masih new development, belum ada migrasi tambahan): user punya no. HP; 6 role tetap; STR di profil dokter, SIP per tempat praktik (`doctor_sips`); pasien punya data detail (jabatan, perusahaan, kontak darurat, dll.); jenis ID pasien NIK/nomor kru/paspor/buku pelaut; instruksi dokter teks bebas; `attachments` dan `case_position_snapshots` dibuat; mode aset HELICOPTER/BOAT/AMBULANCE |

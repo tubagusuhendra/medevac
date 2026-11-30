@@ -3,8 +3,13 @@ name = "medevac-backend"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic",
     "fastapi",
+    "psycopg[binary]",
+    "pwdlib[argon2]>=0.4.2",
     "pydantic-settings",
+    "pyjwt[crypto]>=2.15.1",
+    "sqlalchemy>=2",
     "uvicorn[standard]",
 ]
 
@@ -23,6 +28,11 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S"]
 ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/versions/*" = ["E501"]  # raw SQL strings
+"tests/db/*" = ["E501", "S106"]  # raw SQL strings, synthetic fixtures
+"seed.py" = ["E501"]
 
 [tool.mypy]
 strict = true
