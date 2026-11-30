@@ -1,0 +1,323 @@
+"""Master lookups, intake reports, cases and case actions (TECHNICAL.md §7)."""
+
+import base64
+import uuid
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, Header, Query, Response
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+from app.auth.deps import DbDep, Principal, PrincipalDep, require_role
+from app.core.errors import AppError
+from app.core.response import ApiResponse, PageMeta, ok
+from app.domain.state_machines import CaseAction, CaseStatus
+from app.models.cases import Case, CaseEvent
+from app.repositories import cases as repo
+from app.services import case_service as svc
+from app.services.case_service import ActionData, EventTime, IntakeData
+
+router = APIRouter(prefix="/v1", tags=["cases"])
+
+TimeSource = Literal["SYSTEM", "REPORTED", "ESTIMATED"]
+Uuid = uuid.UUID
+
+# Doctors get case access through assignments (D7); Admin never reads case content.
+CASE_READERS = ("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK", "VIEWER")
+AlarmCenter = Annotated[Principal, Depends(require_role("ALARM_CENTER"))]
+Reporter = Annotated[Principal, Depends(require_role("SITE_MEDIC", "ALARM_CENTER"))]
+CaseReader = Annotated[Principal, Depends(require_role(*CASE_READERS))]
+EventReader = Annotated[Principal, Depends(require_role("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK"))]
+Limit = Annotated[int, Query(ge=1, le=100)]
+Cursor = Annotated[str | None, Query(description="next_cursor dari halaman sebelumnya")]
+
+
+def _decode_cursor(raw: str | None) -> tuple[datetime, uuid.UUID] | None:
+    if not raw:
+        return None
+    try:
+        at, id_ = base64.urlsafe_b64decode(raw.encode()).decode().split("|")
+        return datetime.fromisoformat(at), uuid.UUID(id_)
+    except ValueError as e:
+        raise AppError(422, "VALIDATION_ERROR", "cursor tidak valid") from e
+
+
+def _meta(rows: list[Any], at: str, limit: int) -> PageMeta:
+    if len(rows) < limit:
+        return PageMeta(next_cursor=None, limit=limit)
+    last = rows[-1]
+    raw = f"{getattr(last, at).isoformat()}|{last.id}"
+    return PageMeta(next_cursor=base64.urlsafe_b64encode(raw.encode()).decode(), limit=limit)
+
+
+# ---------------------------------------------------------------- master
+
+
+class VesselOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    code: str = Field(examples=["VSL-003"])
+    name: str
+
+
+class RefCodeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    code_group: str = Field(examples=["PRIORITY"])
+    code: str = Field(examples=["RED"])
+    label: str = Field(examples=["Merah"])
+    sort_order: int
+
+
+@router.get("/vessels", summary="Kapal dalam cakupan; `phone` = saran kapal dari nomor penelepon")
+def list_vessels(
+    p: PrincipalDep,
+    db: DbDep,
+    phone: Annotated[str | None, Query(max_length=40, examples=["+62-000-003"])] = None,
+) -> ApiResponse[list[VesselOut]]:
+    assert p.scope is not None
+    return ok([VesselOut.model_validate(v) for v in repo.list_vessels(db, p.scope, phone)])
+
+
+@router.get("/ref-codes", summary="Kode referensi aktif (mis. PRIORITY)")
+def list_ref_codes(
+    _: PrincipalDep, db: DbDep, group: Annotated[str | None, Query(examples=["PRIORITY"])] = None
+) -> ApiResponse[list[RefCodeOut]]:
+    return ok([RefCodeOut.model_validate(r) for r in repo.list_ref_codes(db, group)])
+
+
+# ---------------------------------------------------------------- intake
+
+
+class IntakeIn(BaseModel):
+    channel: Literal["QUICK_REPORT", "PHONE", "RADIO"]
+    vessel_id: Uuid | None = Field(None, description="null = kapal belum terkonfirmasi")
+    case_id: Uuid | None = Field(None, description="Tautkan ke kasus aktif (Alarm Center)")
+    condition: Literal["CRITICAL", "NEEDS_DOCTOR", "STABLE"] | None = None
+    incident_type: Literal["INJURY", "ILLNESS", "POISONING", "OTHER"] | None = None
+    complaint: str | None = Field(None, max_length=2000)
+    patient_hint: str | None = Field(None, max_length=200, description="Nama/ciri pasien")
+    callback_phone: str | None = Field(None, max_length=40)
+    incident_at: AwareDatetime | None = Field(None, description="Waktu kejadian")
+    reported_at: AwareDatetime | None = Field(
+        None, description="Waktu laporan dari pelapor; null = waktu server (SYSTEM)"
+    )
+    time_source: Literal["REPORTED", "ESTIMATED"] | None = Field(
+        None, description="Wajib bermakna bila reported_at diisi; default REPORTED"
+    )
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "channel": "PHONE",
+                    "vessel_id": "0193a1f2-0000-7000-8000-000000000003",
+                    "condition": "NEEDS_DOCTOR",
+                    "incident_type": "INJURY",
+                    "complaint": "[Ringkasan sintetis] Kru jatuh dari tangga, nyeri paha kanan",
+                    "callback_phone": "+62-000-003",
+                    "reported_at": "2026-11-29T15:02:00Z",
+                    "time_source": "REPORTED",
+                }
+            ]
+        }
+    )
+
+
+class IntakeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    case_id: Uuid | None
+    vessel: VesselOut | None
+    channel: str
+    condition: str | None
+    incident_type: str | None
+    complaint: str | None
+    patient_hint: str | None
+    callback_phone: str | None
+    incident_at: datetime | None
+    reported_at: datetime
+    received_at: datetime
+    entered_at: datetime
+    time_source: str
+
+
+IdempotencyKey = Annotated[
+    str | None,
+    Header(alias="Idempotency-Key", max_length=100, description="Wajib untuk Lapor Cepat"),
+]
+
+
+@router.post(
+    "/intake-reports",
+    status_code=201,
+    summary="Catat laporan masuk (Lapor Cepat, telepon, radio)",
+    responses={200: {"description": "Replay: Idempotency-Key sama, laporan sudah ada"}},
+)
+def create_intake(
+    body: IntakeIn, p: Reporter, db: DbDep, response: Response, key: IdempotencyKey = None
+) -> ApiResponse[IntakeOut]:
+    if body.channel == "QUICK_REPORT" and not key:
+        raise AppError(422, "VALIDATION_ERROR", "Header Idempotency-Key wajib untuk Lapor Cepat")
+    data = IntakeData(
+        channel=body.channel,
+        vessel_id=body.vessel_id,
+        case_id=body.case_id,
+        condition=body.condition,
+        incident_type=body.incident_type,
+        complaint=body.complaint,
+        patient_hint=body.patient_hint,
+        callback_phone=body.callback_phone,
+        incident_at=body.incident_at,
+        reported=EventTime.resolve(body.reported_at, body.time_source, "reported_at"),
+    )
+    report, created = svc.create_intake(db, p, data, key)
+    if not created:
+        response.status_code = 200
+    return ok(IntakeOut.model_validate(report))
+
+
+@router.get("/intake-reports", summary="Laporan yang belum ditautkan ke kasus")
+def list_intakes(
+    p: AlarmCenter,
+    db: DbDep,
+    unlinked: Annotated[bool, Query(description="Saat ini hanya true yang didukung")] = True,
+    cursor: Cursor = None,
+    limit: Limit = 50,
+) -> ApiResponse[list[IntakeOut]]:
+    assert p.scope is not None
+    if not unlinked:
+        raise AppError(422, "VALIDATION_ERROR", "Saat ini hanya unlinked=true yang didukung")
+    rows = repo.list_unlinked_intakes(db, p.scope, _decode_cursor(cursor), limit)
+    return ok([IntakeOut.model_validate(r) for r in rows], _meta(rows, "received_at", limit))
+
+
+# ---------------------------------------------------------------- cases
+
+
+class UserRef(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    full_name: str
+
+
+class CaseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    case_no: str = Field(examples=["MDS-2026-000014"])
+    vessel: VesselOut | None = Field(description="null = kapal belum terverifikasi")
+    priority_code: str | None = Field(examples=["RED"])
+    operational_status: CaseStatus
+    pic: UserRef | None
+    related_case_id: Uuid | None
+    reported_at: datetime | None = Field(description="Laporan pertama; awal durasi antrean")
+    created_at: datetime
+    updated_at: datetime
+
+
+class CaseCreateIn(BaseModel):
+    intake_report_id: Uuid
+    vessel_id: Uuid | None = Field(None, description="Diisi = VERIFY_VESSEL sekaligus")
+    priority_code: str | None = Field(None, examples=["YELLOW"])
+    related_case_id: Uuid | None = Field(None, description="Kasus lain dari kejadian yang sama")
+    claim: bool = Field(False, description="Simpan dan ambil kasus (butuh vessel_id)")
+
+
+class CaseActionIn(BaseModel):
+    action: CaseAction
+    reason: str | None = Field(None, max_length=1000)
+    event_at: AwareDatetime | None = Field(None, description="null = sekarang (SYSTEM)")
+    time_source: Literal["REPORTED", "ESTIMATED"] | None = None
+    vessel_id: Uuid | None = Field(None, description="VERIFY_VESSEL")
+    priority_code: str | None = Field(None, description="CHANGE_PRIORITY")
+    follow_up: str | None = Field(
+        None, max_length=1000, description="CLOSE: keputusan tindak lanjut"
+    )
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {"action": "CLAIM"},
+                {"action": "CHANGE_PRIORITY", "priority_code": "RED", "reason": "Kondisi memburuk"},
+            ]
+        }
+    )
+
+
+class CaseEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    event_type: str = Field(examples=["CLAIM"])
+    event_at: datetime
+    entered_at: datetime
+    time_source: str
+    actor: UserRef
+    reason: str | None
+    data: dict[str, Any]
+
+
+def _case(c: Case) -> CaseOut:
+    return CaseOut.model_validate(c)
+
+
+@router.post("/cases", status_code=201, summary="Buka kasus dari laporan masuk")
+def create_case(body: CaseCreateIn, p: AlarmCenter, db: DbDep) -> ApiResponse[CaseOut]:
+    if body.claim and body.vessel_id is None:
+        raise AppError(422, "VALIDATION_ERROR", "Ambil kasus butuh kapal terverifikasi")
+    case = svc.create_case(
+        db, p, body.intake_report_id, body.vessel_id, body.priority_code, body.related_case_id,
+        body.claim,
+    )  # fmt: skip
+    db.refresh(case)  # reload reported_at after linking the intake
+    return ok(_case(case))
+
+
+@router.get("/cases", summary="Antrean kasus dalam cakupan")
+def list_cases(
+    p: CaseReader,
+    db: DbDep,
+    status: Annotated[list[CaseStatus] | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=40, description="Cari no. kasus")] = None,
+    cursor: Cursor = None,
+    limit: Limit = 50,
+) -> ApiResponse[list[CaseOut]]:
+    assert p.scope is not None
+    rows = repo.list_cases(db, p.scope, list(status or []), q, _decode_cursor(cursor), limit)
+    return ok([_case(c) for c in rows], _meta(rows, "created_at", limit))
+
+
+@router.get("/cases/{case_id}", summary="Detail kasus")
+def get_case(case_id: Uuid, p: CaseReader, db: DbDep) -> ApiResponse[CaseOut]:
+    return ok(_case(svc.visible_case(db, p, case_id)))
+
+
+@router.get("/cases/{case_id}/events", summary="Riwayat kasus (urut waktu kejadian)")
+def list_case_events(case_id: Uuid, p: EventReader, db: DbDep) -> ApiResponse[list[CaseEventOut]]:
+    svc.visible_case(db, p, case_id)
+    events: list[CaseEvent] = repo.list_case_events(db, case_id)
+    return ok([CaseEventOut.model_validate(e) for e in events])
+
+
+@router.post(
+    "/cases/{case_id}/actions",
+    summary="Aksi status kasus (state machine)",
+    responses={409: {"description": "CASE_ALREADY_CLAIMED"}, 422: {"description": "Transisi"}},
+)
+def case_action(
+    case_id: Uuid, body: CaseActionIn, p: AlarmCenter, db: DbDep
+) -> ApiResponse[CaseOut]:
+    a = ActionData(
+        action=body.action,
+        reason=body.reason,
+        when=EventTime.resolve(body.event_at, body.time_source),
+        vessel_id=body.vessel_id,
+        priority_code=body.priority_code,
+        follow_up=body.follow_up,
+    )
+    case = svc.run_action(db, p, case_id, a)
+    return ok(_case(case))

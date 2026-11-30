@@ -19,7 +19,9 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+# Session time zone UTC so timestamptz values leave the API as UTC (CLAUDE.md rule 9).
+UTC_SESSION = {"options": "-c timezone=UTC"}
+engine = create_engine(settings.database_url, pool_pre_ping=True, connect_args=UTC_SESSION)
 SessionLocal = sessionmaker(engine, autoflush=False, expire_on_commit=False)
 
 

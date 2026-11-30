@@ -17,7 +17,7 @@ Aturan kerja ada di `CLAUDE.md`; desain teknis di `docs/TECHNICAL.md`.
 | D2 Sel 1 Des | Alembic 001–003, constraint/trigger, seed | Selesai (+004 medevac; test constraint di `tests/db` ke `medevac_test`) |
 | D3 Rab 2 Des | Auth JWT lengkap + otorisasi + audit | Selesai BE (belum di-commit): login/context/refresh/logout/me, JWKS, `current_principal`/`require_role`, audit auth. `case_access` menyusul D5 bersama endpoint kasus |
 | D4 Kam 3 Des | Skeleton frontend, login, pilih konteks, refresh | Belum mulai |
-| D5 Jum 4 Des | API intake + kasus + aksi | Belum mulai |
+| D5 Jum 4 Des | API intake + kasus + aksi | Selesai BE di `be/d5-cases`: `/vessels` (+saran dari nomor), `/ref-codes`, `/intake-reports` (idempotency), `/cases` CRUD baca + `/actions` 8 aksi, test otorisasi + CLAIM paralel. FE `make gen-client` menyusul di `fe/` setelah merge |
 | D6 Sen 7 Des | Layar 1 antrean — **Gate 1** | Belum mulai |
 | D7 Sel 8 Des | API pasien, vital, form template, penugasan dokter | Belum mulai |
 | D8 Rab 9 Des | API catatan, sign, addendum, instruksi, ack | Belum mulai |
@@ -42,3 +42,6 @@ Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test oto
 | 2026-12-01 | Branch BE dan FE dipisah (`be/<tiket>`, `fe/<tiket>`) agar PR mudah dibaca |
 | 2026-12-01 | Rate limit login dihitung dari `audit_events` (tanpa Redis); `sid` di JWT menautkan access token ke refresh family |
 | 2026-12-01 | Kolom ERD (langsung di 001/003; masih new development, belum ada migrasi tambahan): user punya no. HP; 6 role tetap; STR di profil dokter, SIP per tempat praktik (`doctor_sips`); pasien punya data detail (jabatan, perusahaan, kontak darurat, dll.); jenis ID pasien NIK/nomor kru/paspor/buku pelaut; instruksi dokter teks bebas; `attachments` dan `case_position_snapshots` dibuat; mode aset HELICOPTER/BOAT/AMBULANCE |
+| 2026-12-01 | Kasus di luar cakupan dibalas 404 (bukan 403) agar keberadaan tidak bocor; kasus tanpa kapal terverifikasi hanya terlihat oleh cakupan semua kapal |
+| 2026-12-01 | Guard MARK_READY "konsultasi selesai" lewat env `MARK_READY_REQUIRES_CONSULTATION_DONE` (TODO SOP). REOPEN sementara hanya Alarm Center |
+| 2026-12-01 | Koneksi DB memakai `timezone=UTC` agar semua waktu di API keluar UTC |
