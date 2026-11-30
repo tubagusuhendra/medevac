@@ -77,6 +77,9 @@ export function DesktopLayout() {
             {roleLabel(ctx.role_code)}, {ctx.vessel_name ?? 'semua kapal'}
           </div>
           <div className="flex-1" />
+          <div className="rounded-md bg-ink-2 px-2.5 py-1.5 text-sm">
+            {session.user.full_name} ({roleLabel(ctx.role_code)})
+          </div>
           {canSwitch && (
             <button
               type="button"
