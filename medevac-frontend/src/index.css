@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+/* Tokens from docs/mockup-medsa (brief wins over free choices). */
+@theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --color-ink: #0f1b2d;
+  --color-ink-2: #1e2e46;
+  --color-action: #1f5fbf;
+  --color-action-hover: #174a94;
+  --color-canvas: #f4f6f9;
+  --color-line: #c9d2de;
+  --color-line-soft: #e6ebf1;
+  --color-muted: #5b6b80;
+  --color-on-ink-muted: #b8c4d6; /* secondary text on navy, 9.8:1 */
+  --color-ink-3: #2a3d5a;
+  --color-danger: #9b1c1c;
+  --color-danger-bg: #fdecec;
+}
+
+body {
+  @apply bg-canvas text-ink font-sans antialiased;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-action);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
