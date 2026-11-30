@@ -20,7 +20,7 @@ Aturan kerja ada di `CLAUDE.md`; desain teknis di `docs/TECHNICAL.md`.
 | D5 Jum 4 Des | API intake + kasus + aksi | Selesai BE di `be/d5-cases`: `/vessels` (+saran dari nomor), `/ref-codes`, `/intake-reports` (idempotency), `/cases` CRUD baca + `/actions` 8 aksi, test otorisasi + CLAIM paralel. FE `make gen-client` menyusul di `fe/` setelah merge |
 | D4 Kam 3 Des | Skeleton frontend, login, pilih konteks, refresh | Selesai FE di `fe/d4-login`: login, pilih peran, refresh diam-diam + single-flight, layout desktop per role, `make gen-client`, CI frontend. PR dibuka setelah `be/d3-auth` di-merge |
 | D5 Jum 4 Des | API intake + kasus + aksi | Belum mulai |
-| D6 Sen 7 Des | Layar 1 antrean — **Gate 1** | Belum mulai |
+| D6 Sen 7 Des | Layar 1 antrean — **Gate 1** | Selesai FE di `fe/d6-queue` (stack di atas `be/d5-cases`): antrean + filter/cari + polling 10 detik, buka/ambil kasus dari laporan, konfirmasi kapal, form catat telepon (saran kapal dari nomor, tautkan ke kasus aktif, idempotency key per form). Lolos axe (0 pelanggaran) di 320–1600 px |
 | D7 Sel 8 Des | API pasien, vital, form template, penugasan dokter | Belum mulai |
 | D8 Rab 9 Des | API catatan, sign, addendum, instruksi, ack | Belum mulai |
 | D9 Kam 10 Des | Layar 2 + 3 (Site Medic) | Belum mulai |
@@ -49,3 +49,5 @@ Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test oto
 | 2026-12-01 | Kasus di luar cakupan dibalas 404 (bukan 403) agar keberadaan tidak bocor; kasus tanpa kapal terverifikasi hanya terlihat oleh cakupan semua kapal |
 | 2026-12-01 | Guard MARK_READY "konsultasi selesai" lewat env `MARK_READY_REQUIRES_CONSULTATION_DONE` (TODO SOP). REOPEN sementara hanya Alarm Center |
 | 2026-12-01 | Koneksi DB memakai `timezone=UTC` agar semua waktu di API keluar UTC |
+| 2026-12-01 | FE "Simpan dan ambil kasus" = 2 request (intake lalu `POST /cases` dengan `claim`). Bila langkah kedua gagal, laporan tetap tersimpan dan muncul di antrean sebagai laporan belum tertaut. Menautkan ke kasus yang sudah ber-PIC tidak menjalankan CLAIM/TAKEOVER |
+| 2026-12-01 | FE: `QueryClient` dibuat per mount `App` (bukan modul), agar cache tidak bocor antar test |

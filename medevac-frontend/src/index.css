@@ -15,6 +15,16 @@
   --color-ink-3: #2a3d5a;
   --color-danger: #9b1c1c;
   --color-danger-bg: #fdecec;
+  --color-ink-soft: #3b4a5e; /* form labels */
+  --color-warn: #9a3412; /* waiting too long, unconfirmed vessel */
+  --color-warn-bg: #fff8f1; /* row awaiting PIC */
+  --color-info-bg: #eef4fc;
+  --color-info-line: #c7daf3;
+  --color-prio-red: #9b1c1c;
+  --color-prio-yellow: #7c3a06;
+  --color-prio-yellow-bg: #fde7c8;
+  --color-prio-green: #14532d;
+  --color-prio-green-bg: #dcefe3;
 }
 
 body {

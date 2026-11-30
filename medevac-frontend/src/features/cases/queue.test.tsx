@@ -1,0 +1,240 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../../App'
+import { elapsed } from './labels'
+
+const RID = '01a22bd7-96c9-7d50-ae68-058daff6b8a9'
+const V1 = { id: 'v1', code: 'VSL-001', name: '[Kapal 1]' }
+const V2 = { id: 'v2', code: 'VSL-002', name: '[Kapal 2]' }
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+
+const alarm = {
+  access_token: 'tok',
+  token_type: 'Bearer',
+  expires_in: 900,
+  user: { id: 'u1', username: 'alarm1', full_name: '[Operator 1]' },
+  context: { scope_id: 's1', role_code: 'ALARM_CENTER', vessel_id: null, vessel_name: null },
+  contexts: [],
+}
+const kase = (over: Record<string, unknown>) => ({
+  id: crypto.randomUUID(),
+  case_no: 'MDS-2026-000001',
+  vessel: V1,
+  priority_code: null,
+  operational_status: 'AWAITING_PIC',
+  pic: null,
+  related_case_id: null,
+  reported_at: ago(6),
+  created_at: ago(5),
+  updated_at: ago(5),
+  ...over,
+})
+const intake = (over: Record<string, unknown> = {}) => ({
+  id: crypto.randomUUID(),
+  case_id: null,
+  vessel: null,
+  channel: 'PHONE',
+  condition: null,
+  incident_type: null,
+  complaint: '[sintetis]',
+  patient_hint: null,
+  callback_phone: '+62-000-9',
+  incident_at: null,
+  reported_at: ago(2),
+  received_at: ago(2),
+  entered_at: ago(2),
+  time_source: 'SYSTEM',
+  ...over,
+})
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-request-id': RID } })
+const ok = (data: unknown, status = 200) =>
+  json(status, { success: true, request_id: RID, data, meta: { next_cursor: null, limit: 100 }, error: null })
+const fail = (status: number, code: string, message: string) =>
+  json(status, { success: false, request_id: RID, data: null, meta: null, error: { code, message, details: [] } })
+
+type Route = (req: Request) => Response | Promise<Response>
+let routes: Record<string, Route>
+const calls: { method: string; path: string; search: string; body: unknown; headers: Headers }[] = []
+
+beforeEach(() => {
+  calls.length = 0
+  window.history.pushState({}, '', '/')
+  routes = {
+    'POST /v1/auth/refresh': () => ok(alarm),
+    'GET /v1/cases': () => ok([]),
+    'GET /v1/intake-reports': () => ok([]),
+    'GET /v1/vessels': (r) => ok(new URL(r.url).searchParams.get('phone') === '+62-000-002' ? [V2] : [V1, V2]),
+    'GET /v1/ref-codes': () => ok([{ code_group: 'PRIORITY', code: 'RED', label: 'Merah', sort_order: 1 }]),
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (req: Request) => {
+      const url = new URL(req.url)
+      const key = `${req.method} ${url.pathname.replace(/\/v1\/cases\/[^/]+\/actions/, '/v1/cases/:id/actions')}`
+      const text = req.method === 'GET' ? '' : await req.clone().text()
+      calls.push({ method: req.method, path: url.pathname, search: url.search, body: text ? JSON.parse(text) : null, headers: req.headers })
+      const route = routes[key]
+      return route ? route(req) : fail(404, 'NOT_FOUND', key)
+    }),
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
+
+/** Cheap lookup: find the row by its text, then query roles inside it only. */
+const rowOf = async (text: string) => (await screen.findByText(text, { selector: 'th' })).closest('tr') as HTMLElement
+const sent = (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path)
+
+describe('antrean kasus', () => {
+  it('shows cases and unlinked reports with Indonesian labels and duration', async () => {
+    routes['GET /v1/cases'] = () =>
+      ok([kase({ priority_code: 'RED' }), kase({ case_no: 'MDS-2026-000002', operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' } })])
+    routes['GET /v1/intake-reports'] = () => ok([intake()])
+    render(<App />)
+    const table = await screen.findByRole('table', { name: /Kasus dan laporan/ })
+    const row = await within(table).findByRole('row', { name: /MDS-2026-000001/ })
+    expect(row).toHaveTextContent('Menunggu PIC')
+    expect(row).toHaveTextContent('Merah')
+    expect(row).toHaveTextContent(/00:0[56]:\d\d/)
+    expect(within(table).getByRole('row', { name: /MDS-2026-000002/ })).toHaveTextContent('[Operator 2]')
+    expect(within(table).getByRole('row', { name: /Laporan Telepon/ })).toHaveTextContent('Kapal belum terkonfirmasi')
+    expect(screen.getByText('1 menunggu PIC')).toBeInTheDocument()
+  })
+
+  it('claims a case and refreshes the queue', async () => {
+    const c = kase({})
+    routes['GET /v1/cases'] = () => ok([c])
+    routes['POST /v1/cases/:id/actions'] = () => ok({ ...c, operational_status: 'IN_PROGRESS' })
+    render(<App />)
+    const row = await rowOf('MDS-2026-000001')
+    await userEvent.click(within(row).getByRole('button', { name: 'Ambil kasus MDS-2026-000001' }))
+    await waitFor(() => expect(sent('POST', `/v1/cases/${c.id}/actions`)).toHaveLength(1))
+    expect(sent('POST', `/v1/cases/${c.id}/actions`)[0].body).toEqual({ action: 'CLAIM' })
+    await waitFor(() => expect(sent('GET', '/v1/cases').length).toBeGreaterThan(1))
+  })
+
+  it('shows the 409 message and request_id when someone else claimed first', async () => {
+    const c = kase({})
+    routes['GET /v1/cases'] = () => ok([c])
+    routes['POST /v1/cases/:id/actions'] = () => fail(409, 'CASE_ALREADY_CLAIMED', 'Kasus sudah diambil operator lain')
+    render(<App />)
+    await userEvent.click(within(await rowOf('MDS-2026-000001')).getByRole('button', { name: /Ambil kasus/ }))
+    const alert = (await screen.findByText('Kasus sudah diambil operator lain')).closest('[role=alert]')
+    expect(alert).toHaveTextContent(RID)
+  })
+
+  it('opens and claims a case from an unlinked report once the vessel is chosen', async () => {
+    const r = intake()
+    routes['GET /v1/intake-reports'] = () => ok([r])
+    routes['POST /v1/cases'] = () => ok(kase({ operational_status: 'IN_PROGRESS' }), 201)
+    render(<App />)
+    const row = await screen.findByRole('row', { name: /Laporan Telepon/ })
+    await userEvent.selectOptions(within(row).getByRole('combobox'), 'v1')
+    await userEvent.click(within(row).getByRole('button', { name: /Buka dan ambil/ }))
+    await waitFor(() => expect(sent('POST', '/v1/cases')).toHaveLength(1))
+    expect(sent('POST', '/v1/cases')[0].body).toEqual({ intake_report_id: r.id, vessel_id: 'v1', claim: true })
+  })
+
+  it('sends the status filter and search to the API', async () => {
+    render(<App />)
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Filter status' }), 'IN_PROGRESS')
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Cari no. kasus' }), '0001')
+    await waitFor(() => expect(calls.some((c) => c.search.includes('status=IN_PROGRESS') && c.search.includes('q=0001'))).toBe(true))
+    expect(await screen.findByText('Tidak ada kasus yang cocok dengan filter.')).toBeInTheDocument()
+  })
+
+  it('shows an empty state', async () => {
+    render(<App />)
+    expect(await screen.findByText('Belum ada kasus atau laporan masuk.')).toBeInTheDocument()
+  })
+})
+
+describe('catat telepon masuk', () => {
+  it('requires a summary and does not call the API', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Simpan laporan' }))
+    expect(await screen.findByText('Isi ringkasan laporan')).toBeInTheDocument()
+    expect(sent('POST', '/v1/intake-reports')).toHaveLength(0)
+  })
+
+  it('suggests the vessel from the caller number without selecting it', async () => {
+    render(<App />)
+    await userEvent.type(await screen.findByLabelText('Nomor penelepon'), '+62-000-002')
+    expect(await screen.findByText('Saran dari nomor: VSL-002', {}, { timeout: 2000 })).toBeInTheDocument()
+    expect(screen.getByLabelText('Kapal')).toHaveValue('')
+    await userEvent.click(screen.getByRole('button', { name: 'Pilih VSL-002' }))
+    expect(screen.getByLabelText('Kapal')).toHaveValue('v2')
+  })
+
+  it('save and claim: records the report then opens a claimed case', async () => {
+    const r = intake({ vessel: V1 })
+    routes['POST /v1/intake-reports'] = () => ok(r, 201)
+    routes['POST /v1/cases'] = () => ok(kase({ case_no: 'MDS-2026-000009', operational_status: 'IN_PROGRESS' }), 201)
+    render(<App />)
+    await userEvent.type(await screen.findByLabelText('Nomor penelepon'), '+62-000-1')
+    await screen.findByRole('option', { name: 'VSL-001, [Kapal 1]' })
+    await userEvent.selectOptions(screen.getByLabelText('Kapal'), 'v1')
+    await userEvent.selectOptions(await screen.findByLabelText('Prioritas awal'), 'RED')
+    await userEvent.type(screen.getByLabelText(/Ringkasan laporan/), 'Sintetis: jatuh dari tangga')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan dan ambil kasus' }))
+
+    expect(await screen.findByText('Tersimpan di MDS-2026-000009, Dalam penanganan')).toBeInTheDocument()
+    const [post] = sent('POST', '/v1/intake-reports')
+    expect(post.body).toMatchObject({ channel: 'PHONE', vessel_id: 'v1', case_id: null, callback_phone: '+62-000-1', reported_at: null })
+    expect(post.headers.get('Idempotency-Key')).toBeTruthy()
+    expect(sent('POST', '/v1/cases')[0].body).toEqual({ intake_report_id: r.id, vessel_id: 'v1', priority_code: 'RED', claim: true })
+    expect(screen.getByLabelText(/Ringkasan laporan/)).toHaveValue('')
+  })
+
+  it('unknown vessel: plain save stores only the report', async () => {
+    routes['POST /v1/intake-reports'] = () => ok(intake(), 201)
+    render(<App />)
+    expect(await screen.findByRole('button', { name: 'Simpan dan ambil kasus' })).toBeDisabled()
+    await userEvent.type(screen.getByLabelText(/Ringkasan laporan/), 'Sintetis')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan laporan' }))
+    expect(await screen.findByText('Laporan tersimpan di antrean')).toBeInTheDocument()
+    expect(sent('POST', '/v1/cases')).toHaveLength(0)
+  })
+
+  it('links to an active case on the chosen vessel instead of opening a new one', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' } })
+    routes['GET /v1/cases'] = () => ok([c])
+    routes['POST /v1/intake-reports'] = () => ok(intake({ case_id: c.id }), 201)
+    render(<App />)
+    await screen.findByRole('option', { name: 'VSL-001, [Kapal 1]' })
+    await screen.findByText('MDS-2026-000001', { selector: 'th' })
+    await userEvent.selectOptions(screen.getByLabelText('Kapal'), 'v1')
+    await userEvent.click(await screen.findByRole('radio', { name: /Tautkan ke MDS-2026-000001/ }))
+    expect(screen.queryByLabelText('Prioritas awal')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText(/Ringkasan laporan/), 'Sintetis')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan dan ambil kasus' }))
+    await waitFor(() => expect(sent('POST', '/v1/intake-reports')).toHaveLength(1))
+    expect(sent('POST', '/v1/intake-reports')[0].body).toMatchObject({ case_id: c.id })
+    // Already has a PIC: linking must not CLAIM/TAKEOVER, and no new case is opened.
+    expect(calls.filter((x) => x.method === 'POST' && x.path.startsWith('/v1/cases'))).toHaveLength(0)
+  })
+
+  it('keeps the idempotency key after a failure so a retry cannot duplicate', async () => {
+    let n = 0
+    routes['POST /v1/intake-reports'] = () => (++n === 1 ? fail(500, 'INTERNAL_ERROR', 'Terjadi kesalahan pada server') : ok(intake(), 201))
+    render(<App />)
+    await userEvent.type(await screen.findByLabelText(/Ringkasan laporan/), 'Sintetis')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan laporan' }))
+    expect((await screen.findByText('Terjadi kesalahan pada server')).closest('[role=alert]')).toHaveTextContent(RID)
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan laporan' }))
+    await screen.findByText('Laporan tersimpan di antrean')
+    const keys = sent('POST', '/v1/intake-reports').map((c) => c.headers.get('Idempotency-Key'))
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBe(keys[1])
+  })
+})
+
+describe('elapsed', () => {
+  it('formats hh:mm:ss and never goes negative', () => {
+    const now = Date.parse('2026-12-01T10:00:00Z')
+    expect(elapsed('2026-12-01T08:58:55Z', now)).toBe('01:01:05')
+    expect(elapsed('2026-12-01T10:00:05Z', now)).toBe('00:00:00')
+  })
+})

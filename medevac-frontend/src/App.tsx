@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './features/auth/AuthProvider'
 import { ContextPage } from './features/auth/ContextPage'
 import { LoginPage } from './features/auth/LoginPage'
+import { QueuePage } from './features/cases/QueuePage'
 import { DesktopLayout } from './layouts/DesktopLayout'
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
+const newQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
 
 /** stage: 'session' = logged in (context may be empty); 'context' = role + vessel chosen. */
 function Guard({ stage, children }: { stage: 'session' | 'context'; children: ReactNode }) {
@@ -25,6 +26,7 @@ function Guard({ stage, children }: { stage: 'session' | 'context'; children: Re
 
 function Home() {
   const { session } = useAuth()
+  if (session?.context?.role_code === 'ALARM_CENTER') return <QueuePage />
   return (
     <section className="rounded-lg border border-line-soft bg-white p-6">
       <h1 className="text-lg font-semibold">Halo, {session?.user.full_name}</h1>
@@ -34,6 +36,8 @@ function Home() {
 }
 
 export default function App() {
+  // One cache per mounted app (tests mount many; a module-level client would leak between them).
+  const [queryClient] = useState(newQueryClient)
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
