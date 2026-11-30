@@ -1,10 +1,14 @@
+from typing import Any
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1 import auth
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.request_id import RequestIdMiddleware
+from app.core.security import jwks
 
 
 def create_app() -> FastAPI:
@@ -25,6 +29,12 @@ def create_app() -> FastAPI:
     @app.get("/health", include_in_schema=False)
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/.well-known/jwks.json", include_in_schema=False)
+    def jwks_json() -> dict[str, list[dict[str, Any]]]:
+        return jwks()
+
+    app.include_router(auth.router)
 
     return app
 

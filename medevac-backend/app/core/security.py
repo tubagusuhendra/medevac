@@ -43,7 +43,11 @@ def _private_key() -> RSAPrivateKey:
 
 
 def create_access_token(
-    user_id: uuid.UUID, token_version: int, ctx: uuid.UUID | None, role: str | None
+    user_id: uuid.UUID,
+    token_version: int,
+    sid: uuid.UUID,
+    ctx: uuid.UUID | None,
+    role: str | None,
 ) -> tuple[str, int]:
     """Return (token, ttl seconds). `role` is for FE menus only; access checks read the DB scope."""
     now = datetime.now(UTC)
@@ -56,6 +60,7 @@ def create_access_token(
         "iat": now,
         "exp": now + timedelta(seconds=ttl),
         "ver": token_version,
+        "sid": str(sid),  # refresh token family = login session
         "ctx": str(ctx) if ctx else None,
         "role": role,
     }
@@ -74,7 +79,7 @@ def decode_access_token(token: str) -> dict[str, Any]:
         algorithms=[ALG],
         audience=settings.jwt_audience,
         issuer=settings.jwt_issuer,
-        options={"require": ["exp", "iat", "sub", "jti"]},
+        options={"require": ["exp", "iat", "sub", "jti", "sid", "ver"]},
     )
 
 

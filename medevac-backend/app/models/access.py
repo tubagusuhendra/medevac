@@ -1,0 +1,82 @@
+"""ORM for access tables. Schema source of truth: migrations/versions/001_core.py."""
+
+import uuid
+from datetime import datetime
+from ipaddress import IPv4Address, IPv6Address
+from typing import Any
+
+from sqlalchemy import ForeignKey, text
+from sqlalchemy.dialects.postgresql import INET, JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.db import Base
+
+
+def uuid_pk() -> Mapped[uuid.UUID]:
+    return mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    username: Mapped[str]
+    full_name: Mapped[str]
+    phone: Mapped[str | None]
+    password_hash: Mapped[str]
+    is_active: Mapped[bool]
+    token_version: Mapped[int]
+
+
+class Vessel(Base):
+    __tablename__ = "vessels"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    code: Mapped[str]
+    name: Mapped[str]
+
+
+class UserRoleScope(Base):
+    __tablename__ = "user_role_scopes"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    role_code: Mapped[str]
+    vessel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vessels.id"))  # NULL = all
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime | None]
+
+    vessel: Mapped[Vessel | None] = relationship(lazy="joined")
+
+
+class RefreshToken(Base):
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    family_id: Mapped[uuid.UUID]
+    token_hash: Mapped[str]
+    ctx_scope_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_role_scopes.id"))
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]
+    revoked_at: Mapped[datetime | None]
+    created_ip: Mapped[IPv4Address | IPv6Address | None] = mapped_column(INET)
+    user_agent: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+
+class AuditEvent(Base):
+    """Append-only (DB trigger). Never put clinical content, passwords or tokens in `details`."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    occurred_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    request_id: Mapped[str | None]
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    ctx_scope_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user_role_scopes.id"))
+    action: Mapped[str]
+    entity_type: Mapped[str | None]
+    entity_id: Mapped[uuid.UUID | None]
+    ip: Mapped[IPv4Address | IPv6Address | None] = mapped_column(INET)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)

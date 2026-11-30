@@ -181,6 +181,7 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `INVALID_CREDENTIALS` | 401 | Username/password salah |
 | `TOO_MANY_ATTEMPTS` | 429 | Rate limit login |
 | `REFRESH_TOKEN_REUSED` | 401 | Refresh lama dipakai ulang; family dicabut |
+| `CSRF_HEADER_REQUIRED` | 403 | Header `X-Requested-With` tidak ada pada `/auth/refresh` atau `/auth/logout` |
 | `CONTEXT_REQUIRED` | 403 | User punya >1 cakupan dan belum memilih konteks |
 | `FORBIDDEN_ROLE` | 403 | Role tidak berwenang |
 | `FORBIDDEN_SCOPE` | 403 | Kapal di luar cakupan |
@@ -205,15 +206,15 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | Access | JWT RS256 | 15 menit | Memori FE |
 | Refresh | Opaque 256-bit | 7 hari, idle 12 jam | Cookie `httpOnly; Secure; SameSite=Strict; Path=/v1/auth` (DB: hash SHA-256) |
 
-Claims access token: `iss`, `aud=medevac-api`, `sub`, `jti`, `iat`, `exp`, `ctx` (user_role_scope_id), `role` (hanya UI).
+Claims access token: `iss`, `aud=medevac-api`, `sub`, `jti`, `iat`, `exp`, `ver` (token_version), `sid` (refresh `family_id` = sesi login), `ctx` (user_role_scope_id), `role` (hanya UI).
 Header JWT berisi `kid`. Kunci publik di `/.well-known/jwks.json`. Rotasi kunci: kunci lama tetap diterima sampai token terakhirnya kedaluwarsa.
 
 | Endpoint | Fungsi |
 | --- | --- |
-| `POST /v1/auth/login` | Verifikasi argon2, rate limit 5/menit per username+IP, kembalikan access token + set cookie + daftar konteks |
-| `POST /v1/auth/context` | Pilih role + kapal (FR-01), terbitkan access token baru |
+| `POST /v1/auth/login` | Verifikasi argon2, rate limit 5 gagal/menit per username+IP (dihitung dari `audit_events` `LOGIN_FAILED`), kembalikan access token + set cookie `medevac_refresh` + daftar konteks. Satu cakupan = konteks langsung terpilih |
+| `POST /v1/auth/context` | Pilih role + kapal (FR-01), terbitkan access token baru; konteks disimpan di refresh token aktif sehingga ikut saat refresh |
 | `POST /v1/auth/refresh` | Rotasi refresh dalam `family_id`; reuse → cabut family + audit. Wajib header `X-Requested-With` |
-| `POST /v1/auth/logout` | Cabut family, hapus cookie |
+| `POST /v1/auth/logout` | Cabut family, hapus cookie. Wajib header `X-Requested-With` |
 | `GET /v1/auth/me` | Profil, konteks aktif, menu |
 
 Tabel: `refresh_tokens(id, user_id, family_id, token_hash, ctx_scope_id, expires_at, used_at, revoked_at, created_ip, user_agent, created_at)`.
@@ -382,7 +383,7 @@ Semua dibaca dari `medevac-backend/.env` (salin dari `.env.example`). Tidak ada 
 | Variabel | Contoh | Keterangan |
 | --- | --- | --- |
 | `DATABASE_URL` | `postgresql+psycopg://medevac:CHANGE_ME@localhost:5432/medevac` | PostgreSQL lokal; isi di `.env` |
-| `JWT_PRIVATE_KEY_PATH` | `/run/secrets/jwt_private.pem` | Jangan di repo |
+| `JWT_PRIVATE_KEY_PATH` | `/run/secrets/jwt_private.pem` | Jangan di repo. Lokal: `.secrets/jwt_private.pem` (di-ignore git) |
 | `JWT_KID` | `2026-11` | |
 | `JWT_ISSUER` / `JWT_AUDIENCE` | `medevac` / `medevac-api` | |
 | `ACCESS_TOKEN_TTL_MIN` | `15` | |
