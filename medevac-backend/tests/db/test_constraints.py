@@ -122,3 +122,24 @@ def test_intake_idempotency_key_unique(conn: Connection, base: dict[str, uuid.UU
     raises(conn, IntegrityError, "INSERT INTO intake_reports (idempotency_key, channel, reported_at,"
            " received_at, time_source, entered_by) VALUES ('k1', 'PHONE', now(), now(), 'SYSTEM', :u)",
            u=base["user"])  # fmt: skip
+
+
+def test_patient_identifier_type_whitelist(conn: Connection, base: dict[str, uuid.UUID]) -> None:
+    ins(
+        conn,
+        "patient_identifiers",
+        patient_id=base["patient"],
+        id_type="NIK",
+        value="0000000000000001",
+    )
+    raises(conn, IntegrityError, "INSERT INTO patient_identifiers (patient_id, id_type, value) "
+           "VALUES (:p, 'KTP', 'x')", p=base["patient"])  # fmt: skip
+
+
+def test_case_position_snapshots_append_only(conn: Connection, base: dict[str, uuid.UUID]) -> None:
+    ins(conn, "case_position_snapshots", case_id=base["case"], vessel_id=base["vessel"], lat=-6.1,
+        lon=106.8, source_type="DEVICE", measured_at=NOW, time_source="SYSTEM")  # fmt: skip
+    raises(conn, DBAPIError, "UPDATE case_position_snapshots SET lat = 0")
+    raises(conn, IntegrityError, "INSERT INTO case_position_snapshots (case_id, vessel_id, lat, lon, "
+           "source_type, measured_at, time_source) VALUES (:c, :v, 91, 0, 'DEVICE', now(), 'SYSTEM')",
+           c=base["case"], v=base["vessel"])  # fmt: skip

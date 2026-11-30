@@ -10,5 +10,14 @@ class Settings(BaseSettings):
     cors_origins: list[str]
     log_level: str
 
+    jwt_private_key_path: str
+    jwt_kid: str
+    jwt_issuer: str
+    jwt_audience: str
+    access_token_ttl_min: int
+    refresh_token_ttl_days: int
+    refresh_idle_hours: int
+    cookie_secure: bool
+
 
 settings = Settings()

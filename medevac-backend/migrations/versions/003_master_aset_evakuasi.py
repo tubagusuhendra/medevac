@@ -36,7 +36,7 @@ CREATE TABLE asset_operator_contacts (
 CREATE TABLE transport_assets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   operator_id uuid NOT NULL REFERENCES asset_operators(id),
-  mode text NOT NULL,                             -- values not defined in doc yet
+  mode text NOT NULL CHECK (mode IN ('HELICOPTER', 'BOAT', 'AMBULANCE')),
   registration text NOT NULL UNIQUE,
   home_base text,
   medical_level text CHECK (medical_level IN ('BLS', 'ALS')),

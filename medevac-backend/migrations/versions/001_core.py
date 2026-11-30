@@ -42,6 +42,7 @@ CREATE TABLE users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   username text NOT NULL UNIQUE,              -- inferred
   full_name text NOT NULL,                    -- inferred
+  phone text,
   password_hash text NOT NULL,                -- inferred (argon2)
   is_active boolean NOT NULL DEFAULT true,    -- inferred
   token_version integer NOT NULL DEFAULT 0,   -- TECHNICAL.md §3
@@ -83,10 +84,23 @@ CREATE INDEX ix_user_role_scopes_user ON user_role_scopes (user_id);
 
 CREATE TABLE doctor_profiles (               -- columns inferred
   user_id uuid PRIMARY KEY REFERENCES users(id),
-  license_no text,
+  str_no text,                                -- STR: one per doctor
+  str_valid_until date,
   specialty text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE doctor_sips (                   -- SIP: one per practice place
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  doctor_id uuid NOT NULL REFERENCES doctor_profiles(user_id),
+  sip_no text NOT NULL UNIQUE,
+  practice_place text NOT NULL,
+  valid_from date,
+  valid_until date,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (valid_until IS NULL OR valid_from IS NULL OR valid_until > valid_from)
+);
+CREATE INDEX ix_doctor_sips_doctor ON doctor_sips (doctor_id);
 
 CREATE TABLE duty_shifts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -207,6 +221,40 @@ CREATE INDEX ix_case_events_case ON case_events (case_id, event_at);
 CREATE TRIGGER trg_case_events_append_only BEFORE UPDATE OR DELETE ON case_events
   FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
 
+-- shortcut: vessel_position_id FK added with the GPS ticket (P0.06), when vessel_positions exists.
+CREATE TABLE case_position_snapshots (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  case_id uuid NOT NULL REFERENCES cases(id),
+  vessel_id uuid NOT NULL REFERENCES vessels(id),
+  lat numeric(9, 6) NOT NULL CHECK (lat BETWEEN -90 AND 90),
+  lon numeric(9, 6) NOT NULL CHECK (lon BETWEEN -180 AND 180),
+  source_type text NOT NULL CHECK (source_type IN ('DEVICE', 'MANUAL')),
+  measured_at timestamptz NOT NULL,           -- event time of the fix
+  entered_at timestamptz NOT NULL DEFAULT now(),
+  time_source time_source NOT NULL,
+  actor_id uuid REFERENCES users(id)          -- NULL when captured by system from GPS
+);
+CREATE INDEX ix_case_position_snapshots_case ON case_position_snapshots (case_id, measured_at);
+CREATE TRIGGER trg_case_position_snapshots_append_only BEFORE UPDATE OR DELETE
+  ON case_position_snapshots FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+-- shortcut: file bytes live in object storage (TECHNICAL.md §10); soft delete only, no purge yet.
+CREATE TABLE attachments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  case_id uuid NOT NULL REFERENCES cases(id),
+  file_name text NOT NULL,
+  content_type text NOT NULL,
+  size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+  sha256 text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+  storage_key text NOT NULL UNIQUE,
+  uploaded_by uuid NOT NULL REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz,
+  deleted_by uuid REFERENCES users(id),
+  CHECK ((deleted_at IS NULL) = (deleted_by IS NULL))
+);
+CREATE INDEX ix_attachments_case ON attachments (case_id);
+
 -- ---------------------------------------------------------------- patients
 CREATE TABLE patients (                      -- columns inferred
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -214,6 +262,13 @@ CREATE TABLE patients (                      -- columns inferred
   is_temporary boolean NOT NULL DEFAULT false,
   birth_date date,
   sex text CHECK (sex IN ('M', 'F')),
+  job_title text,                             -- jabatan kru
+  employer text,                              -- perusahaan
+  nationality text,
+  phone text,
+  address text,
+  emergency_contact_name text,
+  emergency_contact_phone text,
   merged_into_id uuid REFERENCES patients(id),
   merged_at timestamptz,
   created_by uuid NOT NULL REFERENCES users(id),
@@ -225,7 +280,7 @@ CREATE TABLE patients (                      -- columns inferred
 CREATE TABLE patient_identifiers (           -- columns inferred
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   patient_id uuid NOT NULL REFERENCES patients(id),
-  id_type text NOT NULL,
+  id_type text NOT NULL CHECK (id_type IN ('NIK', 'CREW_NO', 'PASSPORT', 'SEAMAN_BOOK')),
   value text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (id_type, value)
@@ -370,9 +425,9 @@ CREATE INDEX ix_outbox_events_pending ON outbox_events (available_at) WHERE proc
 
 DOWNGRADE = r"""
 DROP TABLE outbox_events, audit_events, observations, instruction_acks, clinical_instructions,
-  clinical_notes, doctor_assignments, encounters, patient_identifiers, patients, case_events,
-  intake_reports, cases, ref_codes, device_assignments, devices, refresh_tokens, duty_shifts,
-  doctor_profiles, user_role_scopes, vessel_contacts, vessels, users, roles;
+  clinical_notes, doctor_assignments, encounters, patient_identifiers, patients, attachments,
+  case_position_snapshots, case_events, intake_reports, cases, ref_codes, device_assignments,
+  devices, refresh_tokens, duty_shifts, doctor_sips, doctor_profiles, user_role_scopes, vessel_contacts, vessels, users, roles;
 DROP SEQUENCE case_no_seq;
 DROP FUNCTION require_signed_note(), lock_signed_note(), forbid_mutation();
 DROP DOMAIN time_source;

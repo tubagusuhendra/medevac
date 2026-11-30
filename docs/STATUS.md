@@ -38,3 +38,4 @@ Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test oto
 | 2026-11-30 | Tim 1 orang; layar RME, simulator GPS, Lapor Cepat offline ke sprint berikutnya |
 | 2026-12-01 | Kode status/enum di DB & API bahasa Inggris (mis. `REJECTED`), label UI bahasa Indonesia; pemetaan di `docs/TECHNICAL.md` §5 |
 | 2026-12-01 | Test integrasi memakai DB terpisah `TEST_DATABASE_URL` (di-reset tiap run), tidak pernah DB dev |
+| 2026-12-01 | Kolom ERD (langsung di 001/003; masih new development, belum ada migrasi tambahan): user punya no. HP; 6 role tetap; STR di profil dokter, SIP per tempat praktik (`doctor_sips`); pasien punya data detail (jabatan, perusahaan, kontak darurat, dll.); jenis ID pasien NIK/nomor kru/paspor/buku pelaut; instruksi dokter teks bebas; `attachments` dan `case_position_snapshots` dibuat; mode aset HELICOPTER/BOAT/AMBULANCE |
