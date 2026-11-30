@@ -141,7 +141,7 @@ Frontend (TypeScript):
 | Hari | Target | Status |
 | --- | --- | --- |
 | D1 Sen 30 Nov | Repo, skeleton backend (request_id, ApiResponse, error handler), CI | Selesai (BE saja; target `migrate`/`seed`/`gen-client` menyusul D2/D4) |
-| D2 Sel 1 Des | Alembic 001–003, constraint/trigger, seed | Belum mulai |
+| D2 Sel 1 Des | Alembic 001–003, constraint/trigger, seed | Selesai (+004 medevac; test constraint di `tests/db` ke `medevac_test`) |
 | D3 Rab 2 Des | Auth JWT lengkap + otorisasi + audit | Belum mulai |
 | D4 Kam 3 Des | Skeleton frontend, login, pilih konteks, refresh | Belum mulai |
 | D5 Jum 4 Des | API intake + kasus + aksi | Belum mulai |
@@ -162,4 +162,6 @@ Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test oto
 | 2026-11-30 | Semua response memakai amplop generik dengan `request_id` |
 | 2026-11-30 | SQLAlchemy 2 sync + psycopg 3 (bukan async) |
 | 2026-11-30 | Dev pakai PostgreSQL lokal (tanpa Docker); semua config dari `medevac-backend/.env` (template `.env.example`), tanpa default di kode |
+| 2026-12-01 | Kode status/enum di DB & API bahasa Inggris (mis. `REJECTED`), label UI bahasa Indonesia; pemetaan di `docs/TECHNICAL.md` §5 |
+| 2026-12-01 | Test integrasi memakai DB terpisah `TEST_DATABASE_URL` (di-reset tiap run), tidak pernah DB dev |
 | 2026-11-30 | Tim 1 orang; layar RME, simulator GPS, Lapor Cepat offline ke sprint berikutnya |

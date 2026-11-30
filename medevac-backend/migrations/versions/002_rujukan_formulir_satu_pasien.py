@@ -66,7 +66,7 @@ ALTER TABLE clinical_notes
   ADD COLUMN addendum_reason text,
   ADD CONSTRAINT ck_clinical_notes_sign_complete CHECK (status = 'DRAFT' OR completeness = 'COMPLETE'),
   ADD CONSTRAINT ck_clinical_notes_addendum_reason
-    CHECK (addendum_to_id IS NULL OR length(trim(addendum_reason)) > 0);
+    CHECK (addendum_to_id IS NULL OR coalesce(length(trim(addendum_reason)), 0) > 0);  -- NULL must fail
 """
 
 DOWNGRADE = r"""
