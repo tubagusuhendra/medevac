@@ -14,6 +14,7 @@ from app.core.errors import AppError
 from app.core.response import ApiResponse, PageMeta, ok
 from app.domain.state_machines import CaseAction, CaseStatus
 from app.models.cases import Case, CaseEvent
+from app.repositories import assignments as assign_repo
 from app.repositories import cases as repo
 from app.repositories import positions as pos_repo
 from app.services import case_service as svc
@@ -189,6 +190,18 @@ class UserRef(BaseModel):
     full_name: str
 
 
+class DoctorRef(BaseModel):
+    """Doctor currently handling the case (active assignment); null = none assigned."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    assignment_id: Uuid
+    doctor_id: Uuid
+    full_name: str = Field(examples=["dr. Andi"])
+    status: Literal["ASSIGNED", "ACCEPTED", "IN_CONSULTATION"]
+    duty_type: Literal["MAIN", "BACKUP"] | None = Field(description="Jaga utama atau cadangan")
+
+
 class CaseOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -205,6 +218,7 @@ class CaseOut(BaseModel):
     )
     created_at: datetime
     updated_at: datetime
+    doctor: DoctorRef | None = Field(None, description="Dokter aktif; null = belum ditugaskan")
 
 
 class PositionOut(BaseModel):
@@ -274,8 +288,22 @@ class CaseEventOut(BaseModel):
     data: dict[str, Any]
 
 
-def _case(c: Case) -> CaseOut:
-    return CaseOut.model_validate(c)
+def _doctor(a: Any) -> DoctorRef | None:
+    if a is None:
+        return None
+    return DoctorRef(
+        assignment_id=a.id,
+        doctor_id=a.doctor_id,
+        full_name=a.doctor.full_name,
+        status=a.status,
+        duty_type=None,
+    )
+
+
+def _case(c: Case, active: Any = None) -> CaseOut:
+    out = CaseOut.model_validate(c)
+    out.doctor = _doctor(active)
+    return out
 
 
 @router.post("/cases", status_code=201, summary="Buka kasus dari laporan masuk")
@@ -305,13 +333,15 @@ def list_cases(
         "created_at",
         limit,
     )
-    return ok([_case(c) for c in rows], meta)
+    active = assign_repo.active_for_cases(db, [c.id for c in rows])  # one query for the page
+    return ok([_case(c, active.get(c.id)) for c in rows], meta)
 
 
 def _detail(db: DbDep, c: Case) -> CaseDetailOut:
     snap = pos_repo.latest_snapshot(db, c.id)
     return CaseDetailOut(
-        **_case(c).model_dump(), position=PositionOut.model_validate(snap) if snap else None
+        **_case(c, assign_repo.active_for_case(db, c.id)).model_dump(),
+        position=PositionOut.model_validate(snap) if snap else None,
     )
 
 

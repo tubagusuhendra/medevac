@@ -132,14 +132,31 @@ class CasePositionSnapshot(Base):
 
 
 class DoctorAssignment(Base):
-    """Only the columns case guards need; full model comes with the assignment API (D7)."""
+    """One row per assignment; a REASSIGN keeps the old row (REASSIGNED) and adds a new one."""
 
     __tablename__ = "doctor_assignments"
 
     id: Mapped[uuid.UUID] = uuid_pk()
     case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
-    doctor_id: Mapped[uuid.UUID]
-    status: Mapped[str]
+    doctor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("doctor_profiles.user_id"))
+    status: Mapped[str] = mapped_column(server_default=text("'ASSIGNED'"))
+    previous_assignment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("doctor_assignments.id")
+    )
+    assigned_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    assigned_at: Mapped[datetime]  # event time of the assignment
+    responded_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+    reason: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+    doctor: Mapped[User] = relationship(
+        lazy="joined",
+        primaryjoin="DoctorAssignment.doctor_id == User.id",
+        foreign_keys="DoctorAssignment.doctor_id",
+        viewonly=True,
+    )
 
 
 class MedevacRequest(Base):

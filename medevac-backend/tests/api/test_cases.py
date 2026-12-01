@@ -14,42 +14,16 @@ from sqlalchemy.orm import Session
 from app.auth.deps import Principal
 from app.core.db import get_db
 from app.core.errors import AppError
-from app.core.security import create_access_token
 from app.domain.state_machines import CASE_TRANSITIONS, case_transition
 from app.main import create_app
 from app.models.access import AuditEvent, User, UserRoleScope
 from app.models.cases import CaseEvent, OutboxEvent
 from app.services import case_service
 from app.services.case_service import ActionData, EventTime
-
-H = dict[str, str]
-
-
-def _vessel(db: Session | Any) -> uuid.UUID:
-    vid: uuid.UUID = db.execute(
-        text("INSERT INTO vessels (code, name, timezone) VALUES (:c, '[Kapal T]', 'Asia/Jakarta') "
-             "RETURNING id"), {"c": f"V-{uuid.uuid4().hex[:6]}"},
-    ).scalar_one()  # fmt: skip
-    return vid
-
-
-def _scope(db: Session | Any, role: str, vessel: uuid.UUID | None) -> tuple[uuid.UUID, uuid.UUID]:
-    uid = db.execute(
-        text("INSERT INTO users (username, full_name, password_hash) "
-             "VALUES (:u, '[Petugas]', 'x') RETURNING id"), {"u": f"u-{uuid.uuid4().hex[:8]}"},
-    ).scalar_one()  # fmt: skip
-    sid = db.execute(
-        text("INSERT INTO user_role_scopes (user_id, role_code, vessel_id, starts_at) "
-             "VALUES (:u, :r, :v, :s) RETURNING id"),
-        {"u": uid, "r": role, "v": vessel, "s": datetime.now(UTC) - timedelta(days=1)},
-    ).scalar_one()  # fmt: skip
-    return uid, sid
-
-
-def _auth(db: Session, role: str, vessel: uuid.UUID | None = None) -> H:
-    uid, sid = _scope(db, role, vessel)
-    token, _ = create_access_token(uid, 0, uuid.uuid4(), sid, role)
-    return {"Authorization": f"Bearer {token}"}
+from tests.api.helpers import H
+from tests.api.helpers import auth as _auth
+from tests.api.helpers import scope_row as _scope
+from tests.api.helpers import vessel_row as _vessel
 
 
 @pytest.fixture

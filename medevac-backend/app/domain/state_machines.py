@@ -44,3 +44,33 @@ def case_transition(action: str, status: str) -> str:
             422, "INVALID_TRANSITION", f"Aksi {action} tidak dapat dilakukan pada status {status}"
         )
     return to
+
+
+# ---------------------------------------------------------------- doctor assignment
+# docs/schema/sm-penugasan-dokter.png. ASSIGN is not a row transition (it creates the row).
+ACTIVE_ASSIGNMENT = ("ASSIGNED", "ACCEPTED", "IN_CONSULTATION")
+
+AssignmentAction = Literal["ACCEPT", "DECLINE", "START_CONSULT", "COMPLETE", "REASSIGN"]
+
+ASSIGNMENT_TRANSITIONS: dict[tuple[str, str], str] = {
+    ("ACCEPT", "ASSIGNED"): "ACCEPTED",
+    ("DECLINE", "ASSIGNED"): "REJECTED",
+    ("START_CONSULT", "ACCEPTED"): "IN_CONSULTATION",
+    ("COMPLETE", "IN_CONSULTATION"): "COMPLETED",
+    ("REASSIGN", "ASSIGNED"): "REASSIGNED",
+    ("REASSIGN", "ACCEPTED"): "REASSIGNED",
+    ("REASSIGN", "IN_CONSULTATION"): "REASSIGNED",
+}
+
+# Who may run which action: the assigned doctor responds, Alarm Center reassigns.
+DOCTOR_ACTIONS: frozenset[str] = frozenset({"ACCEPT", "DECLINE", "START_CONSULT", "COMPLETE"})
+ASSIGNMENT_REASON_REQUIRED: frozenset[str] = frozenset({"DECLINE", "REASSIGN"})
+
+
+def assignment_transition(action: str, status: str) -> str:
+    to = ASSIGNMENT_TRANSITIONS.get((action, status))
+    if to is None:
+        raise AppError(
+            422, "INVALID_TRANSITION", f"Aksi {action} tidak dapat dilakukan pada status {status}"
+        )
+    return to
