@@ -235,8 +235,8 @@ describe('antrean: halaman berikutnya (cursor)', () => {
     render(<App />)
     await screen.findByText('MDS-2026-000001', ROW)
     await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Terjadi kesalahan pada server')
+    // A 5xx is retried once after TanStack's default 1 s delay, so the error shows up after ~1 s.
+    const alert = (await screen.findByText('Terjadi kesalahan pada server', {}, { timeout: 3000 })).closest('[role=alert]')
     expect(alert).toHaveTextContent(RID)
     expect(screen.getByText('MDS-2026-000001', ROW)).toBeInTheDocument() // loaded rows are not lost
   })
