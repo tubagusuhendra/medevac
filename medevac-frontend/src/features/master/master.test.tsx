@@ -68,6 +68,20 @@ afterEach(() => vi.unstubAllGlobals())
 const sent = (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path)
 const rowOf = async (text: string) => (await screen.findByRole('button', { name: text })).closest('tr') as HTMLElement
 
+describe('a broken screen', () => {
+  it('shows a message and keeps the menu when the API shape does not match (old backend without contacts)', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined) // React logs the caught crash
+    window.history.pushState({}, '', '/master/vessels')
+    const { contacts: _drop, ...legacy } = vessel()
+    routes['GET /v1/vessels'] = () => ok([legacy])
+    render(<App />)
+    expect(await screen.findByText('Layar ini tidak dapat ditampilkan')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Master data' })).toBeInTheDocument() // menu still there
+    expect(screen.getByRole('button', { name: 'Muat ulang' })).toBeInTheDocument()
+    expect(quiet).toHaveBeenCalled()
+  })
+})
+
 describe('master data', () => {
   it('lists the rows of a resource, including inactive ones, with Indonesian labels', async () => {
     render(<App />)

@@ -1,5 +1,6 @@
 import { Logo } from '../components/Logo'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { ErrorBoundary } from '../components/ErrorBoundary'
 import { useAuth } from '../features/auth/AuthProvider'
 import { roleLabel } from '../features/auth/labels'
 
@@ -22,6 +23,7 @@ const MENU: Record<string, Group[]> = {
 export function DesktopLayout() {
   const { session, logout } = useAuth()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const ctx = session?.context
   if (!session || !ctx) return null
   const groups = MENU[ctx.role_code] ?? []
@@ -91,7 +93,10 @@ export function DesktopLayout() {
           )}
         </header>
         <main className="mx-auto w-full max-w-350 flex-1 p-6">
-          <Outlet />
+          {/* key: leaving a crashed screen clears the error */}
+          <ErrorBoundary key={pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </main>
       </div>
     </div>
