@@ -63,7 +63,7 @@ export function DesktopLayout() {
           <div className="text-xs text-muted">{session.user.username}</div>
           <button
             type="button"
-            onClick={() => logout().then(() => navigate('/masuk', { replace: true }))}
+            onClick={() => logout().then(() => navigate('/login', { replace: true }))}
             className="mt-2 self-start text-sm text-muted underline underline-offset-2 hover:text-ink"
           >
             Keluar
@@ -83,7 +83,7 @@ export function DesktopLayout() {
           {canSwitch && (
             <button
               type="button"
-              onClick={() => navigate('/pilih-konteks')}
+              onClick={() => navigate('/select-context')}
               className="rounded-md bg-ink-2 px-2.5 py-1.5 text-sm hover:bg-ink-3"
             >
               Ganti peran

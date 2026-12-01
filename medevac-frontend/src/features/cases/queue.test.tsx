@@ -180,7 +180,7 @@ describe('detail kasus di panel kanan', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'MDS-2026-000001' }))
 
     const panel = (await screen.findByRole('heading', { level: 2, name: 'MDS-2026-000001' })).closest('section') as HTMLElement
-    expect(window.location.search).toBe(`?kasus=${c.id}`)
+    expect(window.location.search).toBe(`?case=${c.id}`)
     expect(screen.queryByRole('heading', { name: 'Catat telepon masuk' })).not.toBeInTheDocument()
     expect(within(panel).getByText('Dalam penanganan')).toBeInTheDocument()
     expect(await within(panel).findByText('Diambil')).toBeInTheDocument()
@@ -200,7 +200,7 @@ describe('detail kasus di panel kanan', () => {
     routes[`GET /v1/cases/${c.id}`] = () => ok(c)
     routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
     routes['POST /v1/cases/:id/actions'] = () => ok({ ...c, pic: { id: 'u1', full_name: '[Operator 1]' } })
-    window.history.pushState({}, '', `/?kasus=${c.id}`)
+    window.history.pushState({}, '', `/?case=${c.id}`)
     render(<App />)
     await userEvent.click(await screen.findByRole('button', { name: 'Ambil alih' }))
     await userEvent.type(screen.getByLabelText('Alasan (wajib)'), 'Serah terima shift')

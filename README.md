@@ -79,7 +79,7 @@ User hasil seed (password = `SEED_USER_PASSWORD`):
 | `viewer` | Viewer Pertamina | Semua kapal |
 | `medic1` … `medic5` | Site Medic | Satu kapal (`VSL-001` … `VSL-005`) |
 
-Login lewat frontend di http://localhost:5173/masuk. User dengan satu cakupan langsung masuk; lebih dari satu cakupan memilih peran dulu.
+Login lewat frontend di http://localhost:5173/login. User dengan satu cakupan langsung masuk; lebih dari satu cakupan memilih peran dulu.
 
 ## Perintah harian
 
