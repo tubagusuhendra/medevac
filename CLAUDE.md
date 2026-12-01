@@ -88,6 +88,7 @@ Frontend saja: `cd medevac-frontend && npm run dev`, `npm run test`, `npm run li
 12. Perubahan skema **hanya** lewat migrasi Alembic baru. Jangan edit migrasi yang sudah di-merge.
 13. Hanya data sintetis di dev/staging.
 14. Kode status/enum di DB dan API bahasa Inggris (`REJECTED`, `IN_PROGRESS`); label UI bahasa Indonesia. Pemetaan di `docs/TECHNICAL.md` §5.
+    Path endpoint backend, rute frontend, dan nama query param juga bahasa Inggris (`/login`, `/cases`, `?case=<id>`); yang bahasa Indonesia hanya teks yang tampil ke pengguna.
 15. Test integrasi hanya ke DB dari `TEST_DATABASE_URL` (di-reset tiap run), tidak pernah ke DB dev. Tidak pernah SQLite.
 
 ### API

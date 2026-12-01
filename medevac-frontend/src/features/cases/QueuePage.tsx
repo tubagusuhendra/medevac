@@ -17,8 +17,8 @@ export function QueuePage() {
   const [actionError, setActionError] = useState<unknown>(null)
   // Selected case lives in the URL so reload and back/forward keep the panel.
   const [params, setParams] = useSearchParams()
-  const selected = params.get('kasus')
-  const select = (id: string | null) => setParams(id ? { kasus: id } : {})
+  const selected = params.get('case')
+  const select = (id: string | null) => setParams(id ? { case: id } : {})
   const search = q.trim()
   const cases = useCases(status, search)
   // Unlinked reports have no case number yet, so they only show when no search/other filter is set.

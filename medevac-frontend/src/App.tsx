@@ -19,8 +19,8 @@ function Guard({ stage, children }: { stage: 'session' | 'context'; children: Re
       </p>
     )
   }
-  if (status === 'anonymous') return <Navigate to="/masuk" replace />
-  if (stage === 'context' && !session?.context) return <Navigate to="/pilih-konteks" replace />
+  if (status === 'anonymous') return <Navigate to="/login" replace />
+  if (stage === 'context' && !session?.context) return <Navigate to="/select-context" replace />
   return children
 }
 
@@ -43,9 +43,9 @@ export default function App() {
       <BrowserRouter>
         <AuthProvider>
           <Routes>
-            <Route path="/masuk" element={<LoginPage />} />
+            <Route path="/login" element={<LoginPage />} />
             <Route
-              path="/pilih-konteks"
+              path="/select-context"
               element={
                 <Guard stage="session">
                   <ContextPage />
