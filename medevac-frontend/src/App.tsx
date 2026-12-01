@@ -1,13 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { ApiError } from './api/client'
 import { AuthProvider, useAuth } from './features/auth/AuthProvider'
 import { ContextPage } from './features/auth/ContextPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { QueuePage } from './features/cases/QueuePage'
+import { MasterPage } from './features/master/MasterPage'
 import { DesktopLayout } from './layouts/DesktopLayout'
 
-const newQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
+// Retry once for network/5xx blips; a 4xx (forbidden, not found, invalid) will not change on retry.
+const retry = (count: number, e: unknown) => count < 1 && !(e instanceof ApiError && e.status < 500)
+const newQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry } } })
 
 /** stage: 'session' = logged in (context may be empty); 'context' = role + vessel chosen. */
 function Guard({ stage, children }: { stage: 'session' | 'context'; children: ReactNode }) {
@@ -60,6 +64,8 @@ export default function App() {
               }
             >
               <Route index element={<Home />} />
+              <Route path="master" element={<Navigate to="/master/vessels" replace />} />
+              <Route path="master/:slug" element={<MasterPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

@@ -3,7 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../features/auth/AuthProvider'
 import { roleLabel } from '../features/auth/labels'
 
-type Item = { to: string; label: string }
+type Item = { to: string; label: string; /** Active for any sub-route (e.g. /master/vessels). */ prefix?: boolean }
 type Group = { title: string; items: Item[] }
 
 // Menu per role follows docs/mockup-medsa. UI hint only: the backend enforces access (rule 1).
@@ -15,7 +15,7 @@ const MENU: Record<string, Group[]> = {
   SITE_MEDIC: [{ title: 'Kapal', items: [{ to: '/', label: 'Kasus aktif' }] }],
   DOCTOR: [{ title: 'Konsultasi', items: [{ to: '/', label: 'Kasus saya' }] }],
   PJ_KLINIK: [{ title: 'RME', items: [{ to: '/', label: 'Kelengkapan RME' }] }],
-  ADMIN: [{ title: 'Pengaturan', items: [{ to: '/', label: 'Beranda' }] }],
+  ADMIN: [{ title: 'Sistem', items: [{ to: '/master', label: 'Master data', prefix: true }] }],
   VIEWER: [{ title: 'Laporan', items: [{ to: '/', label: 'Status kasus' }] }],
 }
 
@@ -47,7 +47,7 @@ export function DesktopLayout() {
               <NavLink
                 key={i.to + i.label}
                 to={i.to}
-                end
+                end={!i.prefix}
                 className={({ isActive }) =>
                   'flex min-h-10.5 items-center rounded-lg px-2.5 text-sm ' +
                   (isActive ? 'bg-action font-semibold text-white' : 'text-ink-2 hover:bg-canvas')

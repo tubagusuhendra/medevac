@@ -1,0 +1,231 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../../App'
+
+const RID = '01a22bd7-96c9-7d50-ae68-058daff6b8a9'
+const admin = {
+  access_token: 'tok',
+  token_type: 'Bearer',
+  expires_in: 900,
+  user: { id: 'u1', username: 'admin', full_name: '[Admin]' },
+  context: { scope_id: 's1', role_code: 'ADMIN', vessel_id: null, vessel_name: null },
+  contexts: [],
+}
+const contact = (over = {}) => ({ id: 'c1', name: '[IGD]', role: 'IGD', phone: '+62-1', ...over })
+const facility = (over: Record<string, unknown> = {}) => ({
+  id: 'f1', code: 'RS-BPN-001', name: 'RS [A]', facility_type: 'GENERAL_B', city: 'Balikpapan', address: null,
+  lat: null, lon: null, phone: null, emergency_phone: null, email: null, has_emergency: true, has_helipad: false,
+  capabilities: ['ICU'], active: true, updated_at: '2026-12-01T00:00:00Z', contacts: [contact()], ...over,
+})
+const vessel = (over: Record<string, unknown> = {}) => ({
+  id: 'v1', code: 'VSL-001', name: '[Kapal 1]', timezone: 'Asia/Jakarta', active: true,
+  updated_at: '2026-12-01T00:00:00Z', contacts: [], ...over,
+})
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-request-id': RID } })
+const ok = (data: unknown, status = 200) => json(status, { success: true, request_id: RID, data, meta: null, error: null })
+const fail = (status: number, code: string, message: string, details: unknown[] = []) =>
+  json(status, { success: false, request_id: RID, data: null, meta: null, error: { code, message, details } })
+
+type Route = (req: Request, body: Record<string, unknown> | null) => Response
+let routes: Record<string, Route>
+const calls: { method: string; path: string; search: string; body: Record<string, unknown> | null }[] = []
+
+const OPTIONS: Record<string, unknown[]> = {
+  FACILITY_TYPE: [{ code_group: 'FACILITY_TYPE', code: 'GENERAL_B', label: 'RS Umum Kelas B', sort_order: 1, active: true }],
+  FACILITY_CAPABILITY: [
+    { code_group: 'FACILITY_CAPABILITY', code: 'ICU', label: 'ICU', sort_order: 1, active: true },
+    { code_group: 'FACILITY_CAPABILITY', code: 'TRAUMA', label: 'Trauma', sort_order: 2, active: true },
+  ],
+}
+
+beforeEach(() => {
+  calls.length = 0
+  window.history.pushState({}, '', '/master/referral-facilities')
+  routes = {
+    'POST /v1/auth/refresh': () => ok(admin),
+    'GET /v1/referral-facilities': () => ok([facility(), facility({ id: 'f2', code: 'RS-SMD-001', name: 'RS [C]', city: 'Samarinda', active: false, capabilities: [], contacts: [] })]),
+    'GET /v1/vessels': () => ok([vessel()]),
+    'GET /v1/ref-codes': (r) => ok(OPTIONS[new URL(r.url).searchParams.get('group') ?? ''] ?? []),
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (req: Request) => {
+      const url = new URL(req.url)
+      const text = req.method === 'GET' ? '' : await req.clone().text()
+      const body = text ? (JSON.parse(text) as Record<string, unknown>) : null
+      calls.push({ method: req.method, path: url.pathname, search: url.search, body })
+      const generic = url.pathname.replace(/\/v1\/(referral-facilities|vessels)\/[^/]+/, '/v1/$1/:id').replace(/\/contacts\/[^/]+$/, '/contacts/:cid')
+      const route = routes[`${req.method} ${url.pathname}`] ?? routes[`${req.method} ${generic}`]
+      return route ? route(req, body) : fail(404, 'NOT_FOUND', `${req.method} ${url.pathname}`)
+    }),
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const sent = (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path)
+const rowOf = async (text: string) => (await screen.findByRole('button', { name: text })).closest('tr') as HTMLElement
+
+describe('master data', () => {
+  it('lists the rows of a resource, including inactive ones, with Indonesian labels', async () => {
+    render(<App />)
+    const table = await screen.findByRole('table', { name: 'Daftar RS rujukan' })
+    expect(await within(table).findByRole('row', { name: /RS-BPN-001/ })).toHaveTextContent('Aktif')
+    expect(within(table).getByRole('row', { name: /RS-SMD-001/ })).toHaveTextContent('Nonaktif')
+  })
+
+  it('searches in the browser without calling the API again', async () => {
+    render(<App />)
+    await screen.findByRole('button', { name: 'RS-BPN-001' })
+    const before = sent('GET', '/v1/referral-facilities').length
+    await userEvent.type(screen.getByRole('searchbox'), 'samarinda')
+    expect(screen.queryByRole('button', { name: 'RS-BPN-001' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'RS-SMD-001' })).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('searchbox'), 'zzz')
+    expect(await screen.findByText(/Tidak ada RS yang cocok/)).toBeInTheDocument()
+    expect(sent('GET', '/v1/referral-facilities')).toHaveLength(before)
+  })
+
+  it('only shows the sub-menus that exist and marks the rest as coming later', async () => {
+    render(<App />)
+    const nav = await screen.findByRole('navigation', { name: 'Master data' })
+    expect(within(nav).getByRole('link', { name: 'Kapal dan kontak' })).toBeInTheDocument()
+    expect(within(nav).getByText('Jadwal dokter')).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('opens a row in the form via the URL and keeps the code read-only', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'RS-BPN-001' }))
+    expect(window.location.search).toBe('?item=f1')
+    expect(await screen.findByRole('heading', { name: 'Ubah RS-BPN-001' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Kode')).toBeDisabled()
+    expect(screen.getByLabelText('Nama')).toHaveValue('RS [A]')
+    // Options load after the form mounts; the saved type must still be selected.
+    await waitFor(() => expect(screen.getByLabelText('Jenis / kelas')).toHaveValue('GENERAL_B'))
+    expect(await screen.findByRole('checkbox', { name: 'ICU' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Trauma' })).not.toBeChecked()
+  })
+
+  it('saves only after a change and sends the typed body to PUT', async () => {
+    routes['PUT /v1/referral-facilities/:id'] = (_r, b) => ok(facility({ ...b, name: b?.name }))
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'RS-BPN-001' }))
+    const save = await screen.findByRole('button', { name: 'Simpan perubahan' })
+    expect(save).toBeDisabled()
+    await userEvent.clear(screen.getByLabelText('Nama'))
+    await userEvent.type(screen.getByLabelText('Nama'), 'RS [[Baru]')
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Trauma' }))
+    await userEvent.click(save)
+    await waitFor(() => expect(sent('PUT', '/v1/referral-facilities/f1')).toHaveLength(1))
+    const body = sent('PUT', '/v1/referral-facilities/f1')[0].body!
+    expect(body).toMatchObject({ name: 'RS [Baru]', capabilities: ['ICU', 'TRAUMA'], lat: null, lon: null, active: true })
+    expect(body).not.toHaveProperty('code')
+    expect(await screen.findByText('Tersimpan.')).toBeInTheDocument()
+    expect(await rowOf('RS-BPN-001')).toHaveTextContent('RS [Baru]')
+  })
+
+  it('validates before sending and shows messages next to the fields', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '+ Tambah RS' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Tambah RS' }))
+    expect(await screen.findByText('Isi nama RS')).toBeInTheDocument()
+    expect(screen.getByText('Pilih jenis RS')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Latitude'), '95')
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah RS' }))
+    expect(await screen.findByText('Latitude harus -90 sampai 90')).toBeInTheDocument()
+    expect(sent('POST', '/v1/referral-facilities')).toHaveLength(0)
+  })
+
+  it('creates a row and then opens it for editing', async () => {
+    routes['POST /v1/referral-facilities'] = (_r, b) => ok(facility({ id: 'f9', ...b, code: b?.code, contacts: [] }), 201)
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '+ Tambah RS' }))
+    await userEvent.type(await screen.findByLabelText('Kode'), 'rs-new-1')
+    await userEvent.type(screen.getByLabelText('Nama'), 'RS [[Baru]')
+    await userEvent.type(screen.getByLabelText('Kota'), 'Balikpapan')
+    await waitFor(() => expect(screen.getByLabelText('Jenis / kelas')).toBeEnabled())
+    await userEvent.selectOptions(screen.getByLabelText('Jenis / kelas'), 'GENERAL_B')
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah RS' }))
+    await waitFor(() => expect(sent('POST', '/v1/referral-facilities')).toHaveLength(1))
+    expect(sent('POST', '/v1/referral-facilities')[0].body).toMatchObject({ code: 'rs-new-1', facility_type: 'GENERAL_B', active: true })
+    await waitFor(() => expect(window.location.search).toBe('?item=f9'))
+  })
+
+  it('shows a duplicate code (409) under the code field with the request id', async () => {
+    routes['POST /v1/referral-facilities'] = () => fail(409, 'CONFLICT', 'Kode RS-BPN-001 sudah dipakai')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '+ Tambah RS' }))
+    await userEvent.type(await screen.findByLabelText('Kode'), 'RS-BPN-001')
+    await userEvent.type(screen.getByLabelText('Nama'), 'RS [[X]')
+    await userEvent.type(screen.getByLabelText('Kota'), 'Balikpapan')
+    await waitFor(() => expect(screen.getByLabelText('Jenis / kelas')).toBeEnabled())
+    await userEvent.selectOptions(screen.getByLabelText('Jenis / kelas'), 'GENERAL_B')
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah RS' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Kode RS-BPN-001 sudah dipakai')
+    expect(alert).toHaveTextContent(RID)
+    expect(screen.getByLabelText('Kode')).toHaveAccessibleDescription(/sudah dipakai/)
+  })
+
+  it('adds and removes a contact', async () => {
+    routes['POST /v1/referral-facilities/:id/contacts'] = (_r, b) =>
+      ok(facility({ contacts: [contact(), contact({ id: 'c2', ...b })] }), 201)
+    routes['DELETE /v1/referral-facilities/:id/contacts/:cid'] = () => ok(facility({ contacts: [] }))
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'RS-BPN-001' }))
+    await userEvent.click(await screen.findByRole('button', { name: '+ Tambah kontak' }))
+    await userEvent.type(screen.getByLabelText('Nama kontak'), '[[Admisi]')
+    await userEvent.type(screen.getByLabelText('Nomor kontak'), '+62-2')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan kontak' }))
+    await waitFor(() => expect(sent('POST', '/v1/referral-facilities/f1/contacts')).toHaveLength(1))
+    expect(sent('POST', '/v1/referral-facilities/f1/contacts')[0].body).toEqual({ name: '[Admisi]', role: null, phone: '+62-2' })
+    expect(await screen.findByText(/\[Admisi\]/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Hapus kontak [IGD]' }))
+    await waitFor(() => expect(sent('DELETE', '/v1/referral-facilities/f1/contacts/c1')).toHaveLength(1))
+    await waitFor(() => expect(screen.queryByText(/\[IGD\]/)).not.toBeInTheDocument())
+  })
+
+  it('requires saving a new row before adding contacts', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '+ Tambah RS' }))
+    expect(await screen.findByText('Simpan dulu, lalu tambahkan kontak.')).toBeInTheDocument()
+  })
+
+  it('works for another resource through the same screen (vessels)', async () => {
+    window.history.pushState({}, '', '/master/vessels')
+    routes['POST /v1/vessels'] = (_r, b) => ok(vessel({ id: 'v7', ...b }), 201)
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Kapal dan kontak' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'VSL-001' })).toBeInTheDocument()
+    expect(sent('GET', '/v1/vessels')[0].search).toContain('status=all')
+    await userEvent.click(screen.getByRole('button', { name: '+ Tambah kapal' }))
+    await userEvent.type(await screen.findByLabelText('Kode'), 'vsl-007')
+    await userEvent.type(screen.getByLabelText('Nama'), '[[Kapal 7]')
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah kapal' }))
+    await waitFor(() => expect(sent('POST', '/v1/vessels')).toHaveLength(1))
+    expect(sent('POST', '/v1/vessels')[0].body).toEqual({ code: 'vsl-007', name: '[Kapal 7]', timezone: 'Asia/Jakarta', active: true })
+  })
+
+  it('redirects an unknown resource to the first one', async () => {
+    window.history.pushState({}, '', '/master/nope')
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Kapal dan kontak' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/master/vessels')
+  })
+
+  it('shows an empty state with the next step when there is nothing yet', async () => {
+    routes['GET /v1/referral-facilities'] = () => ok([])
+    render(<App />)
+    expect(await screen.findByText(/Belum ada RS\. Pilih “Tambah RS”/)).toBeInTheDocument()
+  })
+
+  it('shows the API error with the request id when the list fails', async () => {
+    routes['GET /v1/referral-facilities'] = () => fail(403, 'FORBIDDEN_ROLE', 'Role tidak berwenang untuk aksi ini')
+    render(<App />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Role tidak berwenang untuk aksi ini')
+    expect(alert).toHaveTextContent(RID)
+  })
+})

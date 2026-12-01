@@ -372,6 +372,10 @@ List memakai cursor pagination `?cursor=&limit=50` (maks 100).
 | `GET /rme/unsigned-notes` | PJ Klinik |
 | `GET /audit-events` | Admin |
 
+### Master data frontend (`src/features/master/`)
+
+`MasterPage` (sub-menu + tabel + form), `ResourceForm`, `FieldControl`, `ContactList`, hook `api.ts`, dan satu `ResourceDef` per resource di `resources.tsx`. Menambah master baru = menambah satu `ResourceDef` (kolom, field, skema zod, adapter ke client ter-generate) dan satu entri di `RESOURCES`. Rute `/master/:slug` (`vessels`, `referral-facilities`, `asset-operators`, `transport-assets`, `ref-codes`); baris terpilih di `?item=<id>` (`new` = form tambah). Daftar master dimuat utuh dan dicari di browser. Endpoint BE: lihat bagian master data di `be/d7-master-data`.
+
 Konvensi: path plural kebab-case, field JSON snake_case, waktu ISO 8601 UTC, ID UUID.
 
 ---

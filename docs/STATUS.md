@@ -21,7 +21,8 @@ Aturan kerja ada di `CLAUDE.md`; desain teknis di `docs/TECHNICAL.md`.
 | D4 Kam 3 Des | Skeleton frontend, login, pilih konteks, refresh | Selesai FE di `fe/d4-login`: login, pilih peran, refresh diam-diam + single-flight, layout desktop per role, `make gen-client`, CI frontend. PR dibuka setelah `be/d3-auth` di-merge |
 | D5 Jum 4 Des | API intake + kasus + aksi | Belum mulai |
 | D6 Sen 7 Des | Layar 1 antrean — **Gate 1** | Selesai FE di `fe/d6-queue` (stack di atas `be/d5-cases`): antrean + filter/cari + polling 10 detik, buka/ambil kasus dari laporan, konfirmasi kapal, form catat telepon (saran kapal dari nomor, tautkan ke kasus aktif, idempotency key per form). Klik kasus membuka detail di panel kanan (`?case=<id>`): status, PIC, riwayat, aksi TAKEOVER/ubah prioritas/siap ditutup/tutup/buka kembali/lanjutkan. Nama pengguna di header. Lolos axe (0 pelanggaran) di 320–1600 px |
-| D7 Sel 8 Des | API pasien, vital, form template, penugasan dokter | Belum mulai |
+| D7 Sel 8 Des | Master data (didahulukan) | FE di `fe/d7-master-data` (di atas `fe/d6-queue`): satu layar master berbasis konfigurasi (`/master/:slug`) untuk RS rujukan, kapal, operator, aset evakuasi, kode operasional: tabel + pencarian di browser, form tambah/ubah, kontak, kode terkunci saat ubah, 409 tampil di field kode. Lolos axe (0 pelanggaran) di 320–1600 px dan uji manual di browser ke backend asli. BE ada di `be/d7-master-data`. PR FE dibuka setelah PR BE di-merge |
+| D7b | API pasien, vital, form template, penugasan dokter | Belum mulai (bergeser karena master data) |
 | D8 Rab 9 Des | API catatan, sign, addendum, instruksi, ack | Belum mulai |
 | D9 Kam 10 Des | Layar 2 + 3 (Site Medic) | Belum mulai |
 | D10 Jum 11 Des | Layar 4 dokter, staging — **Gate 2: demo** | Belum mulai |
@@ -51,4 +52,6 @@ Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test oto
 | 2026-12-01 | Koneksi DB memakai `timezone=UTC` agar semua waktu di API keluar UTC |
 | 2026-12-01 | FE "Simpan dan ambil kasus" = 2 request (intake lalu `POST /cases` dengan `claim`). Bila langkah kedua gagal, laporan tetap tersimpan dan muncul di antrean sebagai laporan belum tertaut. Menautkan ke kasus yang sudah ber-PIC tidak menjalankan CLAIM/TAKEOVER |
 | 2026-12-01 | Endpoint backend, rute frontend, dan query param bahasa Inggris (`/login`, `/select-context`, `?case=`); label UI tetap bahasa Indonesia |
+| 2026-12-01 | FE master data: satu komponen layar (`features/master/`) + satu `ResourceDef` per resource (kolom, field, zod, adapter bertipe ke client ter-generate). Resource baru = satu definisi, bukan layar baru. Sub-menu yang belum ada tampil nonaktif (hanya di layar lebar) |
+| 2026-12-01 | FE: `QueryClient` tidak mengulang request untuk error 4xx (hanya jaringan/5xx, sekali) |
 | 2026-12-01 | FE: `QueryClient` dibuat per mount `App` (bukan modul), agar cache tidak bocor antar test |
