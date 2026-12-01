@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { useAuth } from '../auth/AuthProvider'
 import { useCase, useCaseEvents, usePriorities } from './api'
 import { CaseActions } from './CaseActions'
+import { PositionCard } from './PositionCard'
 import { EVENT_LABEL, PRIORITY_CLASS, STATUS_LABEL, TIME_SOURCE_LABEL, elapsed, formatTime } from './labels'
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
@@ -26,6 +28,7 @@ function useNow(running: boolean): number {
 
 /** Right panel for the selected case (status, PIC, history, actions). Clinical content is not here. */
 export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () => void }) {
+  const { session } = useAuth()
   const detail = useCase(caseId)
   const events = useCaseEvents(caseId)
   const priorities = new Map((usePriorities().data ?? []).map((p) => [p.code, p.label]))
@@ -87,6 +90,8 @@ export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () =>
             )}
             {c.closed_at && <Fact label="Ditutup">{formatTime(c.closed_at)}</Fact>}
           </dl>
+
+          <PositionCard caseId={c.id} position={c.position} canRecord={session?.context?.role_code === 'ALARM_CENTER' && !!c.vessel && c.operational_status !== 'CLOSED'} />
 
           <CaseActions c={c} />
 

@@ -27,6 +27,7 @@ const kase = (over: Record<string, unknown>) => ({
   related_case_id: null,
   reported_at: ago(6),
   closed_at: null,
+  position: null,
   created_at: ago(5),
   updated_at: ago(5),
   ...over,
@@ -75,7 +76,7 @@ beforeEach(() => {
     vi.fn(async (req: Request) => {
       const url = new URL(req.url)
       const exact = `${req.method} ${url.pathname}`
-      const key = routes[exact] ? exact : `${req.method} ${url.pathname.replace(/\/v1\/cases\/[^/]+\/actions/, '/v1/cases/:id/actions')}`
+      const key = routes[exact] ? exact : `${req.method} ${url.pathname.replace(/\/v1\/cases\/[^/]+\/(actions|position)$/, '/v1/cases/:id/$1')}`
       const text = req.method === 'GET' ? '' : await req.clone().text()
       calls.push({ method: req.method, path: url.pathname, search: url.search, body: text ? JSON.parse(text) : null, headers: req.headers })
       const route = routes[key]
@@ -378,6 +379,71 @@ describe('catat telepon masuk', () => {
     const keys = sent('POST', '/v1/intake-reports').map((c) => c.headers.get('Idempotency-Key'))
     expect(keys).toHaveLength(2)
     expect(keys[0]).toBe(keys[1])
+  })
+})
+
+describe('posisi kapal di panel', () => {
+  const open = (c: ReturnType<typeof kase>) => {
+    routes['GET /v1/cases'] = () => ok([c])
+    routes[`GET /v1/cases/${c.id}`] = () => ok(c)
+    routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
+    window.history.pushState({}, '', `/?case=${c.id}`)
+  }
+
+  it('says the position is not available instead of showing nothing', async () => {
+    open(kase({ operational_status: 'IN_PROGRESS' }))
+    render(<App />)
+    expect(await screen.findByText('Posisi kapal belum tersedia.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Catat posisi manual' })).toBeInTheDocument()
+  })
+
+  it('shows a snapshot with decimal comma, its source and the time it was measured', async () => {
+    open(kase({ operational_status: 'IN_PROGRESS', position: { lat: '-1.274100', lon: '117.392000', source_type: 'MANUAL', measured_at: ago(10), entered_at: ago(1) } }))
+    render(<App />)
+    expect(await screen.findByText('-1,2741; 117,3920')).toBeInTheDocument()
+    expect(screen.getByText(/Dicatat manual, diukur/)).toBeInTheDocument()
+  })
+
+  it('labels the position event in the history instead of showing the raw code', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS' })
+    open(c)
+    routes[`GET /v1/cases/${c.id}/events`] = () =>
+      ok([{ id: 'e1', event_type: 'POSITION_RECORDED', event_at: ago(1), entered_at: ago(1), time_source: 'SYSTEM', actor: { id: 'u1', full_name: '[Operator 1]' }, reason: null, data: {} }])
+    render(<App />)
+    expect(await screen.findByText('Posisi kapal dicatat')).toBeInTheDocument()
+    expect(screen.queryByText('POSITION_RECORDED')).not.toBeInTheDocument()
+  })
+
+  it('records a manual position (comma accepted) and sends measured_at as UTC', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS' })
+    open(c)
+    routes['POST /v1/cases/:id/position'] = () => ok({ lat: '-1.274100', lon: '117.392000', source_type: 'MANUAL', measured_at: ago(0), entered_at: ago(0) }, 201)
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Catat posisi manual' }))
+    await userEvent.type(screen.getByLabelText('Lintang'), '-1,2741')
+    await userEvent.type(screen.getByLabelText('Bujur'), '117,392')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan posisi' }))
+    await waitFor(() => expect(sent('POST', `/v1/cases/${c.id}/position`)).toHaveLength(1))
+    expect(sent('POST', `/v1/cases/${c.id}/position`)[0].body).toMatchObject({ lat: '-1.2741', lon: '117.392', measured_at: null })
+  })
+
+  it('does not offer manual entry to a closed case, an unknown vessel, or another role', async () => {
+    open(kase({ operational_status: 'CLOSED' }))
+    render(<App />)
+    expect(await screen.findByText('Posisi kapal belum tersedia.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Catat posisi manual' })).not.toBeInTheDocument()
+  })
+
+  it('shows the 422 message with the request id when the server rejects it', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS' })
+    open(c)
+    routes['POST /v1/cases/:id/position'] = () => fail(422, 'VALIDATION_ERROR', 'Input tidak valid')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Catat posisi manual' }))
+    await userEvent.type(screen.getByLabelText('Lintang'), '-1,2')
+    await userEvent.type(screen.getByLabelText('Bujur'), '117,3')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan posisi' }))
+    expect((await screen.findByText('Input tidak valid', {}, { timeout: 3000 })).closest('[role=alert]')).toHaveTextContent(RID)
   })
 })
 

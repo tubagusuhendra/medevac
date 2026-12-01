@@ -8,6 +8,7 @@ export type IntakeOut = components['schemas']['IntakeOut']
 export type IntakeIn = components['schemas']['IntakeIn']
 export type CaseStatus = CaseOut['operational_status']
 export type CaseActionIn = components['schemas']['CaseActionIn']
+export type PositionOut = components['schemas']['PositionOut']
 
 // Tahap 1 refreshes screens by polling 5–10 s (TECHNICAL.md §10).
 const POLL_MS = 10_000
@@ -114,6 +115,22 @@ export function useCaseAction() {
     mutationFn: ({ caseId, body }: { caseId: string; body: CaseActionIn }) =>
       unwrap(api.POST('/v1/cases/{case_id}/actions', { params: { path: { case_id: caseId } }, body })),
     onSettled: invalidate,
+  })
+}
+
+export function useRecordPosition() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ caseId, lat, lon, measuredAt }: { caseId: string; lat: string; lon: string; measuredAt: string | null }) =>
+      unwrap(
+        api.POST('/v1/cases/{case_id}/position', {
+          params: { path: { case_id: caseId } },
+          body: { lat, lon, measured_at: measuredAt, time_source: measuredAt ? 'REPORTED' : null },
+        }),
+      ),
+    // Detail (position) and history (POSITION_RECORDED) both change.
+    onSettled: (_d, _e, v) =>
+      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'cases' && q.queryKey[2] === v.caseId }),
   })
 }
 

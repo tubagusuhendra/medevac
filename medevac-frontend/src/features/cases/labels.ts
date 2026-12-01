@@ -44,6 +44,7 @@ export const EVENT_LABEL: Record<string, string> = {
   CLOSE: 'Ditutup',
   REOPEN: 'Dibuka kembali',
   RESUME: 'Dilanjutkan',
+  POSITION_RECORDED: 'Posisi kapal dicatat',
 }
 
 export const TIME_SOURCE_LABEL: Record<string, string> = {

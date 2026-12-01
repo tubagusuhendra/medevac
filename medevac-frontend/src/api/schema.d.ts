@@ -132,10 +132,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Detail kasus */
+        /** Detail kasus (+ snapshot posisi) */
         get: operations["get_case_v1_cases__case_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Catat posisi kapal manual (selama belum ada data GPS) */
+        post: operations["record_position_v1_cases__case_id__position_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -480,6 +497,19 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[CaseDetailOut] */
+        ApiResponse_CaseDetailOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["CaseDetailOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[CaseOut] */
         ApiResponse_CaseOut_: {
             /**
@@ -543,6 +573,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["OperatorOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[PositionOut] */
+        ApiResponse_PositionOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["PositionOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -876,6 +919,56 @@ export interface components {
              * @default false
              */
             claim: boolean;
+        };
+        /** CaseDetailOut */
+        CaseDetailOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case No
+             * @example MDS-2026-000014
+             */
+            case_no: string;
+            /** @description null = kapal belum terverifikasi */
+            vessel: components["schemas"]["VesselOut"] | null;
+            /**
+             * Priority Code
+             * @example RED
+             */
+            priority_code: string | null;
+            /**
+             * Operational Status
+             * @enum {string}
+             */
+            operational_status: "NEW_REPORT" | "AWAITING_PIC" | "IN_PROGRESS" | "READY_TO_CLOSE" | "CLOSED";
+            pic: components["schemas"]["UserRef"] | null;
+            /** Related Case Id */
+            related_case_id: string | null;
+            /**
+             * Reported At
+             * @description Laporan pertama; awal durasi antrean
+             */
+            reported_at: string | null;
+            /**
+             * Closed At
+             * @description Waktu kasus ditutup; akhir durasi antrean. null selama kasus belum ditutup
+             */
+            closed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** @description Snapshot posisi terakhir; null = posisi belum tersedia */
+            position: components["schemas"]["PositionOut"] | null;
         };
         /** CaseEventOut */
         CaseEventOut: {
@@ -1370,6 +1463,58 @@ export interface components {
             next_cursor?: string | null;
             /** Limit */
             limit: number;
+        };
+        /** PositionIn */
+        PositionIn: {
+            /**
+             * Lat
+             * @example -1.274100
+             */
+            lat: number | string;
+            /**
+             * Lon
+             * @example 117.392000
+             */
+            lon: number | string;
+            /**
+             * Measured At
+             * @description null = sekarang (SYSTEM)
+             */
+            measured_at?: string | null;
+            /** Time Source */
+            time_source?: ("REPORTED" | "ESTIMATED") | null;
+        };
+        /**
+         * PositionOut
+         * @description Vessel position when the case opened (snapshot). Vessel coordinates only, no patient data.
+         */
+        PositionOut: {
+            /**
+             * Lat
+             * @example -1.274100
+             */
+            lat: string;
+            /**
+             * Lon
+             * @example 117.392000
+             */
+            lon: string;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "DEVICE" | "MANUAL";
+            /**
+             * Measured At
+             * Format: date-time
+             * @description Waktu kejadian posisi (bukan waktu input)
+             */
+            measured_at: string;
+            /**
+             * Entered At
+             * Format: date-time
+             */
+            entered_at: string;
         };
         /** RefCodeCreateIn */
         RefCodeCreateIn: {
@@ -1912,7 +2057,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse_CaseOut_"];
+                    "application/json": components["schemas"]["ApiResponse_CaseDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_position_v1_cases__case_id__position_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PositionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PositionOut_"];
                 };
             };
             /** @description Validation Error */
