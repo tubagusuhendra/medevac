@@ -333,6 +333,7 @@ lock → baca kondisi → validasi → update status → event → audit → out
 
 Implementasi D5: `domain/state_machines.py` (tabel transisi), `services/case_service.py` (lock `FOR UPDATE OF cases` → transisi → `case_events` → audit `CASE_<ACTION>` → outbox `case.<action>` → commit).
 `POST /cases` membuka kasus dari laporan (`intake_report_id`), opsional `vessel_id` (= VERIFY_VESSEL) dan `claim` dalam transaksi yang sama.
+`CaseOut.reported_at` (laporan pertama) dan `closed_at` (`event_at` `CLOSE` terbaru selama status `CLOSED`, selain itu `null`): durasi antrean = `(closed_at ?? sekarang) − reported_at`. Durasi berhenti saat `CLOSE` dan berjalan lagi setelah `REOPEN`; FE tidak menghitung dari status.
 Kasus di luar cakupan atau dengan kapal belum terverifikasi (hanya terlihat cakupan semua kapal) → 404, bukan 403, agar keberadaannya tidak bocor.
 Akses baca kasus: Alarm Center, Site Medic, PJ Klinik, Viewer (Viewer tanpa riwayat). Dokter lewat penugasan (D7). Admin ditolak.
 Idempotency intake: key sama + payload sama → 200 dengan laporan lama; payload beda → 409 `DUPLICATE_REQUEST`. Header wajib untuk `QUICK_REPORT`.

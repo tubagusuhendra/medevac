@@ -56,6 +56,25 @@ class IntakeReport(Base):
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
 
 
+class CaseEvent(Base):
+    """Append-only (DB trigger)."""
+
+    __tablename__ = "case_events"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
+    event_type: Mapped[str]
+    event_at: Mapped[datetime]
+    entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    time_source: Mapped[str]
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    reason: Mapped[str | None]
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    request_id: Mapped[str | None]
+
+    actor: Mapped[User] = relationship(lazy="joined")
+
+
 class Case(Base):
     __tablename__ = "cases"
 
@@ -76,28 +95,21 @@ class Case(Base):
         .correlate_except(IntakeReport)
         .scalar_subquery()
     )
+    # When the operator closed it (event time, not entry time); NULL while open, so the queue
+    # duration stops at CLOSE and runs again after REOPEN. Uses ix_case_events_case.
+    closed_at: Mapped[datetime | None] = column_property(
+        select(func.max(CaseEvent.event_at))
+        .where(
+            CaseEvent.case_id == id,
+            CaseEvent.event_type == "CLOSE",
+            operational_status == "CLOSED",
+        )
+        .correlate_except(CaseEvent)
+        .scalar_subquery()
+    )
 
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
     pic: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[pic_user_id])
-
-
-class CaseEvent(Base):
-    """Append-only (DB trigger)."""
-
-    __tablename__ = "case_events"
-
-    id: Mapped[uuid.UUID] = uuid_pk()
-    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
-    event_type: Mapped[str]
-    event_at: Mapped[datetime]
-    entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
-    time_source: Mapped[str]
-    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
-    reason: Mapped[str | None]
-    data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
-    request_id: Mapped[str | None]
-
-    actor: Mapped[User] = relationship(lazy="joined")
 
 
 class DoctorAssignment(Base):

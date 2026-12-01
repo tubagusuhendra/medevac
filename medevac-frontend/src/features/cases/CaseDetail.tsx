@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { useCase, useCaseEvents, usePriorities } from './api'
 import { CaseActions } from './CaseActions'
-import { EVENT_LABEL, PRIORITY_CLASS, STATUS_LABEL, TIME_SOURCE_LABEL, formatTime } from './labels'
+import { EVENT_LABEL, PRIORITY_CLASS, STATUS_LABEL, TIME_SOURCE_LABEL, elapsed, formatTime } from './labels'
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -13,6 +13,17 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
+/** Ticks once a second only while the case is open; a closed case shows a fixed duration. */
+function useNow(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!running) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [running])
+  return now
+}
+
 /** Right panel for the selected case (status, PIC, history, actions). Clinical content is not here. */
 export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () => void }) {
   const detail = useCase(caseId)
@@ -20,6 +31,7 @@ export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () =>
   const priorities = new Map((usePriorities().data ?? []).map((p) => [p.code, p.label]))
   const heading = useRef<HTMLHeadingElement>(null)
   const c = detail.data
+  const now = useNow(!!c && !c.closed_at)
 
   // Move focus to the panel when another case is chosen, so keyboard and screen reader users follow.
   useEffect(() => {
@@ -68,6 +80,12 @@ export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () =>
             <Fact label="PIC">{c.pic?.full_name ?? 'Belum ada'}</Fact>
             <Fact label="Laporan pertama">{c.reported_at ? formatTime(c.reported_at) : '—'}</Fact>
             <Fact label="Dibuka">{formatTime(c.created_at)}</Fact>
+            {c.reported_at && (
+              <Fact label={c.closed_at ? 'Durasi (berhenti saat ditutup)' : 'Durasi berjalan'}>
+                <span className="tabular-nums">{elapsed(c.reported_at, now, c.closed_at)}</span>
+              </Fact>
+            )}
+            {c.closed_at && <Fact label="Ditutup">{formatTime(c.closed_at)}</Fact>}
           </dl>
 
           <CaseActions c={c} />

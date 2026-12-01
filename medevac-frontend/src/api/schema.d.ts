@@ -942,6 +942,11 @@ export interface components {
              */
             reported_at: string | null;
             /**
+             * Closed At
+             * @description Waktu kasus ditutup; akhir durasi antrean. null selama kasus belum ditutup
+             */
+            closed_at: string | null;
+            /**
              * Created At
              * Format: date-time
              */

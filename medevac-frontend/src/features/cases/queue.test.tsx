@@ -26,6 +26,7 @@ const kase = (over: Record<string, unknown>) => ({
   pic: null,
   related_case_id: null,
   reported_at: ago(6),
+  closed_at: null,
   created_at: ago(5),
   updated_at: ago(5),
   ...over,
@@ -380,10 +381,46 @@ describe('catat telepon masuk', () => {
   })
 })
 
+describe('durasi berhenti saat kasus ditutup', () => {
+  it('a closed case shows a fixed duration while an open one keeps running', async () => {
+    const open = kase({ case_no: 'MDS-2026-000001', operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' }, reported_at: ago(60) })
+    const closed = kase({
+      case_no: 'MDS-2026-000002',
+      operational_status: 'CLOSED',
+      pic: { id: 'u2', full_name: '[Operator 2]' },
+      reported_at: ago(120), // reported 2 h ago ...
+      closed_at: ago(90), // ... closed 90 min ago: the duration is 30 min, not 2 h
+    })
+    routes['GET /v1/cases'] = () => ok([open, closed])
+    render(<App />)
+    const closedRow = await rowOf('MDS-2026-000002')
+    expect(closedRow).toHaveTextContent('00:30:00')
+    expect(closedRow.querySelector('.text-warn')).toBeNull() // not styled as waiting
+    expect(await rowOf('MDS-2026-000001')).toHaveTextContent(/01:00:0\d/)
+    // Still 00:30:00 after time passes: it does not tick.
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(closedRow).toHaveTextContent('00:30:00')
+  })
+
+  it('the detail panel stops the duration at the close time too', async () => {
+    const c = kase({ operational_status: 'CLOSED', reported_at: ago(120), closed_at: ago(100) })
+    routes['GET /v1/cases'] = () => ok([c])
+    routes[`GET /v1/cases/${c.id}`] = () => ok(c)
+    routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
+    window.history.pushState({}, '', `/?case=${c.id}`)
+    render(<App />)
+    const panel = (await screen.findByText('Durasi (berhenti saat ditutup)')).closest('dl') as HTMLElement
+    expect(within(panel).getByText('00:20:00')).toBeInTheDocument()
+    expect(within(panel).getByText('Ditutup', { selector: 'dt' })).toBeInTheDocument() // the close time is listed
+  })
+})
+
 describe('elapsed', () => {
   it('formats hh:mm:ss and never goes negative', () => {
     const now = Date.parse('2026-12-01T10:00:00Z')
     expect(elapsed('2026-12-01T08:58:55Z', now)).toBe('01:01:05')
     expect(elapsed('2026-12-01T10:00:05Z', now)).toBe('00:00:00')
+    expect(elapsed('2026-12-01T08:00:00Z', now, '2026-12-01T08:30:00Z')).toBe('00:30:00') // stops at `until`
+    expect(elapsed('2026-12-01T08:00:00Z', now, null)).toBe('02:00:00') // open: runs to now
   })
 })

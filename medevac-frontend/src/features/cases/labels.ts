@@ -22,9 +22,13 @@ export const PRIORITY_CLASS: Record<string, string> = {
   GREEN: 'bg-prio-green-bg text-prio-green',
 }
 
-/** hh:mm:ss since `from`; never negative (client clock may lag the server). */
-export function elapsed(from: string, now: number): string {
-  const s = Math.max(0, Math.floor((now - Date.parse(from)) / 1000))
+/**
+ * hh:mm:ss from `from` until `until` (the close time) or, while open, until `now`.
+ * Never negative: the client clock may lag the server.
+ */
+export function elapsed(from: string, now: number, until?: string | null): string {
+  const end = until ? Date.parse(until) : now
+  const s = Math.max(0, Math.floor((end - Date.parse(from)) / 1000))
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`
 }

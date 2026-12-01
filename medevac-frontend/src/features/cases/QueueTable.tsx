@@ -119,7 +119,7 @@ function CaseRow({ row: c, now, onError, priority, selected, onSelect }: CaseRow
       <td className={cell}>{STATUS_LABEL[s]}</td>
       <td className={`${cell} pic-col`}>{c.pic?.full_name ?? none}</td>
       <td className={`${cell} text-right tabular-nums ${waiting ? 'font-semibold text-warn' : ''}`}>
-        {c.reported_at ? elapsed(c.reported_at, now) : '—'}
+        {c.reported_at ? elapsed(c.reported_at, now, c.closed_at) : '—'}
       </td>
       <td className={last}>
         {s === 'AWAITING_PIC' && (

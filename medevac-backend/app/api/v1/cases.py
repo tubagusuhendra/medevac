@@ -198,6 +198,9 @@ class CaseOut(BaseModel):
     pic: UserRef | None
     related_case_id: Uuid | None
     reported_at: datetime | None = Field(description="Laporan pertama; awal durasi antrean")
+    closed_at: datetime | None = Field(
+        description="Waktu kasus ditutup; akhir durasi antrean. null selama kasus belum ditutup"
+    )
     created_at: datetime
     updated_at: datetime
 

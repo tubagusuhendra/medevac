@@ -467,3 +467,37 @@ def test_parallel_claim_one_wins(engine: Engine) -> None:
         n = c.execute(text("SELECT count(*) FROM case_events WHERE case_id = :c "
                            "AND event_type = 'CLAIM'"), {"c": cid}).scalar_one()  # fmt: skip
     assert n == 1
+
+
+# ---------------------------------------------------------------- queue duration stops at CLOSE
+
+
+def test_closed_at_stops_the_duration_and_reopen_restarts_it(
+    client: TestClient, alarm: H, vessel: uuid.UUID
+) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
+    cid = case["id"]
+    assert case["closed_at"] is None
+    assert client.get(f"/v1/cases/{cid}", headers=alarm).json()["data"]["closed_at"] is None
+
+    _act(client, alarm, cid, action="MARK_READY")
+    closed_at = datetime.now(UTC) - timedelta(minutes=3)  # operator reports it closed 3 min ago
+    r = _act(client, alarm, cid, action="CLOSE", reason="Selesai", follow_up="Kontrol",
+             event_at=closed_at.isoformat(), time_source="REPORTED")  # fmt: skip
+    assert r.status_code == 200
+    # The CLOSE response itself already carries the stop time, not the pre-close value.
+    assert datetime.fromisoformat(r.json()["data"]["closed_at"]) == closed_at
+    for url in (f"/v1/cases/{cid}", "/v1/cases?status=CLOSED&limit=100"):
+        body = client.get(url, headers=alarm).json()["data"]
+        got = body if isinstance(body, dict) else next(c for c in body if c["id"] == cid)
+        assert datetime.fromisoformat(got["closed_at"]) == closed_at
+
+    reopened = _act(client, alarm, cid, action="REOPEN", reason="Gejala muncul lagi").json()["data"]
+    assert reopened["closed_at"] is None  # open again: the duration runs again
+    assert client.get(f"/v1/cases/{cid}", headers=alarm).json()["data"]["closed_at"] is None
+
+    # Closing a second time uses the latest CLOSE, not the first one.
+    _act(client, alarm, cid, action="MARK_READY")
+    _act(client, alarm, cid, action="CLOSE", reason="Selesai lagi", follow_up="Kontrol")
+    second = client.get(f"/v1/cases/{cid}", headers=alarm).json()["data"]["closed_at"]
+    assert datetime.fromisoformat(second) > closed_at
