@@ -23,6 +23,8 @@ Aturan kerja ada di `CLAUDE.md`; desain teknis di `docs/TECHNICAL.md`.
 | D6 Sen 7 Des | Layar 1 antrean — **Gate 1** | Belum mulai |
 | D7 Sel 8 Des | Master data (didahulukan) | BE di `be/d7-master-data` (belum di-commit): RS rujukan, kapal, operator + aset evakuasi, kode operasional; REST per resource, soft delete, audit, test otorisasi. FE menyusul di `fe/d7-master-data` |
 | D7b | API pasien, vital, form template, penugasan dokter | Belum mulai (bergeser karena master data) |
+| D6 Sen 7 Des | Layar 1 antrean — **Gate 1** | Selesai FE di `fe/d6-queue` (stack di atas `be/d5-cases`): antrean + filter/cari + polling 10 detik, buka/ambil kasus dari laporan, konfirmasi kapal, form catat telepon (saran kapal dari nomor, tautkan ke kasus aktif, idempotency key per form). Klik kasus membuka detail di panel kanan (`?case=<id>`): status, PIC, riwayat, aksi TAKEOVER/ubah prioritas/siap ditutup/tutup/buka kembali/lanjutkan. Nama pengguna di header. Lolos axe (0 pelanggaran) di 320–1600 px |
+| D7 Sel 8 Des | API pasien, vital, form template, penugasan dokter | Belum mulai |
 | D8 Rab 9 Des | API catatan, sign, addendum, instruksi, ack | Belum mulai |
 | D9 Kam 10 Des | Layar 2 + 3 (Site Medic) | Belum mulai |
 | D10 Jum 11 Des | Layar 4 dokter, staging — **Gate 2: demo** | Belum mulai |
@@ -50,3 +52,6 @@ Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test oto
 | 2026-12-01 | Kasus di luar cakupan dibalas 404 (bukan 403) agar keberadaan tidak bocor; kasus tanpa kapal terverifikasi hanya terlihat oleh cakupan semua kapal |
 | 2026-12-01 | Guard MARK_READY "konsultasi selesai" lewat env `MARK_READY_REQUIRES_CONSULTATION_DONE` (TODO SOP). REOPEN sementara hanya Alarm Center |
 | 2026-12-01 | Koneksi DB memakai `timezone=UTC` agar semua waktu di API keluar UTC |
+| 2026-12-01 | FE "Simpan dan ambil kasus" = 2 request (intake lalu `POST /cases` dengan `claim`). Bila langkah kedua gagal, laporan tetap tersimpan dan muncul di antrean sebagai laporan belum tertaut. Menautkan ke kasus yang sudah ber-PIC tidak menjalankan CLAIM/TAKEOVER |
+| 2026-12-01 | Endpoint backend, rute frontend, dan query param bahasa Inggris (`/login`, `/select-context`, `?case=`); label UI tetap bahasa Indonesia |
+| 2026-12-01 | FE: `QueryClient` dibuat per mount `App` (bukan modul), agar cache tidak bocor antar test |

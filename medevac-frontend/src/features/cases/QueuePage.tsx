@@ -1,0 +1,111 @@
+import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { ErrorNotice } from '../../components/ErrorNotice'
+import { useCases, useUnlinkedIntakes, type CaseStatus } from './api'
+import { CallForm } from './CallForm'
+import { CaseDetail } from './CaseDetail'
+import { STATUS_LABEL } from './labels'
+import { QueueTable } from './QueueTable'
+
+const FILTERS: (CaseStatus | '')[] = ['', 'NEW_REPORT', 'AWAITING_PIC', 'IN_PROGRESS', 'READY_TO_CLOSE', 'CLOSED']
+const control = 'h-9 rounded-md border border-line bg-white px-3 text-sm'
+
+/** Layar 1 Alarm Center (docs/mockup-medsa/Main.html): case queue + record an incoming call. */
+export function QueuePage() {
+  const [status, setStatus] = useState<CaseStatus | ''>('')
+  const [q, setQ] = useState('')
+  const [actionError, setActionError] = useState<unknown>(null)
+  // Selected case lives in the URL so reload and back/forward keep the panel.
+  const [params, setParams] = useSearchParams()
+  const selected = params.get('case')
+  const select = (id: string | null) => setParams(id ? { case: id } : {})
+  const search = q.trim()
+  const cases = useCases(status, search)
+  // Unlinked reports have no case number yet, so they only show when no search/other filter is set.
+  const showIntakes = !search && (status === '' || status === 'NEW_REPORT')
+  const intakes = useUnlinkedIntakes(showIntakes)
+
+  const rows = cases.data ?? []
+  const intakeRows = showIntakes ? (intakes.data ?? []) : []
+  const waiting = rows.filter((c) => c.operational_status === 'AWAITING_PIC').length
+  const empty = !cases.isPending && !cases.error && rows.length === 0 && intakeRows.length === 0
+  const error = actionError ?? cases.error ?? intakes.error
+
+  return (
+    <div className="flex flex-col gap-6 min-[1360px]:flex-row min-[1360px]:items-start">
+      <section aria-labelledby="queue-title" className="min-w-0 flex-1 rounded-lg border border-line-soft bg-white">
+        <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-4">
+          <h1 id="queue-title" className="text-lg font-semibold">
+            Antrean kasus
+          </h1>
+          {waiting > 0 && (
+            <span className="rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger">
+              {waiting} menunggu PIC
+            </span>
+          )}
+          <div className="flex-1" />
+          <label htmlFor="q" className="sr-only">
+            Cari no. kasus
+          </label>
+          <input
+            id="q"
+            type="search"
+            placeholder="Cari no. kasus"
+            className={`${control} w-full sm:w-56`}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <select
+            aria-label="Filter status"
+            className={`${control} w-full sm:w-44`}
+            value={status}
+            onChange={(e) => setStatus(e.target.value as CaseStatus | '')}
+          >
+            {FILTERS.map((s) => (
+              <option key={s} value={s}>
+                {s ? STATUS_LABEL[s] : 'Semua status'}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {error ? (
+          <div className="px-5 pt-4">
+            <ErrorNotice error={error} />
+          </div>
+        ) : null}
+
+        {/* relative: keeps absolutely positioned sr-only text inside the scroll box */}
+        <div className="relative overflow-x-auto">
+          <QueueTable
+            cases={rows}
+            intakes={intakeRows}
+            selected={selected}
+            onSelect={select}
+            onError={setActionError}
+            narrow={!!selected}
+          />
+          {cases.isPending && (
+            <p role="status" className="px-5 py-6 text-sm text-muted">
+              Memuat antrean…
+            </p>
+          )}
+          {empty && (
+            <p role="status" className="px-5 py-6 text-sm text-muted">
+              {search || status ? 'Tidak ada kasus yang cocok dengan filter.' : 'Belum ada kasus atau laporan masuk.'}
+            </p>
+          )}
+        </div>
+        <p className="border-t border-line-soft px-5 py-3 text-xs text-muted">
+          Durasi dihitung dari waktu laporan dan tidak diulang saat ganti shift atau ganti PIC.
+        </p>
+      </section>
+
+      {selected ? (
+        <CaseDetail key={selected} caseId={selected} onClose={() => select(null)} />
+      ) : (
+        <CallForm onSaved={() => setActionError(null)} />
+      )}
+    </div>
+  )
+}
