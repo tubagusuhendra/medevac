@@ -1,5 +1,6 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, unwrap } from '../../api/client'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { api, unwrap, unwrapPage } from '../../api/client'
 import type { components } from '../../api/schema'
 
 export type CaseOut = components['schemas']['CaseOut']
@@ -16,19 +17,34 @@ export const keys = {
   intakes: ['intake-reports', 'unlinked'] as const,
 }
 
+const PAGE_SIZE = 50
+
+/**
+ * Case queue with cursor paging. The first page is polled every 10 s; later pages are fetched only
+ * on "Muat lebih banyak" and refetched with it. `rows` is the flattened list, newest first.
+ */
 export function useCases(status: CaseStatus | '', q: string) {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: keys.cases(status, q),
-    queryFn: () =>
-      unwrap(
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      unwrapPage(
         api.GET('/v1/cases', {
-          // shortcut: first 100 only; add "load more" with meta.next_cursor when queues grow.
-          params: { query: { status: status ? [status] : undefined, q: q || undefined, limit: 100 } },
+          params: { query: { status: status ? [status] : undefined, q: q || undefined, limit: PAGE_SIZE, cursor: pageParam } },
         }),
       ),
+    getNextPageParam: (last) => last.next,
     refetchInterval: POLL_MS,
     placeholderData: keepPreviousData,
   })
+  const rows = useMemo(() => dedupe(query.data?.pages.flatMap((p) => p.rows) ?? []), [query.data])
+  return { ...query, rows }
+}
+
+/** New cases arrive while paging, so a row can appear on two pages; keep the first occurrence. */
+function dedupe<T extends { id: string }>(rows: T[]): T[] {
+  const seen = new Set<string>()
+  return rows.filter((r) => !seen.has(r.id) && seen.add(r.id))
 }
 
 export function useCase(caseId: string | null) {
@@ -50,13 +66,17 @@ export function useCaseEvents(caseId: string | null) {
 }
 
 export function useUnlinkedIntakes(enabled: boolean) {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: keys.intakes,
-    queryFn: () =>
-      unwrap(api.GET('/v1/intake-reports', { params: { query: { unlinked: true, limit: 100 } } })),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      unwrapPage(api.GET('/v1/intake-reports', { params: { query: { unlinked: true, limit: PAGE_SIZE, cursor: pageParam } } })),
+    getNextPageParam: (last) => last.next,
     refetchInterval: POLL_MS,
     enabled,
   })
+  const rows = useMemo(() => dedupe(query.data?.pages.flatMap((p) => p.rows) ?? []), [query.data])
+  return { ...query, rows }
 }
 
 export function useVessels(phone?: string) {
