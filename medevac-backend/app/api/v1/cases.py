@@ -3,6 +3,7 @@
 import base64
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, Header, Query, Response
@@ -14,6 +15,7 @@ from app.core.response import ApiResponse, PageMeta, ok
 from app.domain.state_machines import CaseAction, CaseStatus
 from app.models.cases import Case, CaseEvent
 from app.repositories import cases as repo
+from app.repositories import positions as pos_repo
 from app.services import case_service as svc
 from app.services.case_service import ActionData, EventTime, IntakeData
 
@@ -205,6 +207,31 @@ class CaseOut(BaseModel):
     updated_at: datetime
 
 
+class PositionOut(BaseModel):
+    """Vessel position when the case opened (snapshot). Vessel coordinates only, no patient data."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    lat: Decimal = Field(examples=["-1.274100"])
+    lon: Decimal = Field(examples=["117.392000"])
+    source_type: Literal["DEVICE", "MANUAL"]
+    measured_at: datetime = Field(description="Waktu kejadian posisi (bukan waktu input)")
+    entered_at: datetime
+
+
+class CaseDetailOut(CaseOut):
+    position: PositionOut | None = Field(
+        description="Snapshot posisi terakhir; null = posisi belum tersedia"
+    )
+
+
+class PositionIn(BaseModel):
+    lat: Decimal = Field(ge=-90, le=90, max_digits=9, decimal_places=6, examples=["-1.274100"])
+    lon: Decimal = Field(ge=-180, le=180, max_digits=9, decimal_places=6, examples=["117.392000"])
+    measured_at: AwareDatetime | None = Field(None, description="null = sekarang (SYSTEM)")
+    time_source: Literal["REPORTED", "ESTIMATED"] | None = None
+
+
 class CaseCreateIn(BaseModel):
     intake_report_id: Uuid
     vessel_id: Uuid | None = Field(None, description="Diisi = VERIFY_VESSEL sekaligus")
@@ -281,9 +308,30 @@ def list_cases(
     return ok([_case(c) for c in rows], meta)
 
 
-@router.get("/cases/{case_id}", summary="Detail kasus")
-def get_case(case_id: Uuid, p: CaseReader, db: DbDep) -> ApiResponse[CaseOut]:
-    return ok(_case(svc.visible_case(db, p, case_id)))
+def _detail(db: DbDep, c: Case) -> CaseDetailOut:
+    snap = pos_repo.latest_snapshot(db, c.id)
+    return CaseDetailOut(
+        **_case(c).model_dump(), position=PositionOut.model_validate(snap) if snap else None
+    )
+
+
+@router.get("/cases/{case_id}", summary="Detail kasus (+ snapshot posisi)")
+def get_case(case_id: Uuid, p: CaseReader, db: DbDep) -> ApiResponse[CaseDetailOut]:
+    return ok(_detail(db, svc.visible_case(db, p, case_id)))
+
+
+@router.post(
+    "/cases/{case_id}/position",
+    status_code=201,
+    summary="Catat posisi kapal manual (selama belum ada data GPS)",
+)
+def record_position(
+    case_id: Uuid, body: PositionIn, p: AlarmCenter, db: DbDep
+) -> ApiResponse[PositionOut]:
+    when = EventTime.resolve(body.measured_at, body.time_source, "measured_at")
+    return ok(
+        PositionOut.model_validate(svc.record_position(db, p, case_id, body.lat, body.lon, when))
+    )
 
 
 @router.get("/cases/{case_id}/events", summary="Riwayat kasus (urut waktu kejadian)")

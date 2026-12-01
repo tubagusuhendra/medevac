@@ -501,3 +501,122 @@ def test_closed_at_stops_the_duration_and_reopen_restarts_it(
     _act(client, alarm, cid, action="CLOSE", reason="Selesai lagi", follow_up="Kontrol")
     second = client.get(f"/v1/cases/{cid}", headers=alarm).json()["data"]["closed_at"]
     assert datetime.fromisoformat(second) > closed_at
+
+
+# ---------------------------------------------------------------- position snapshot
+
+
+def _pos(lat: str = "-1.274100", lon: str = "117.392000", **extra: Any) -> dict[str, Any]:
+    return {"lat": lat, "lon": lon, **extra}
+
+
+def test_case_opens_without_a_position_and_says_so(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    """No GPS feed exists yet: opening a case must still work, with position = null."""
+    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
+    detail = client.get(f"/v1/cases/{case['id']}", headers=alarm).json()["data"]
+    assert detail["position"] is None
+    events = client.get(f"/v1/cases/{case['id']}/events", headers=alarm).json()["data"]
+    verify = next(e for e in events if e["event_type"] == "VERIFY_VESSEL")
+    assert verify["data"]["position"] == "UNAVAILABLE"
+    assert db.scalar(text("SELECT count(*) FROM case_position_snapshots")) == 0
+
+
+def test_device_fix_is_snapshotted_when_the_vessel_is_confirmed(
+    client: TestClient,
+    db: Session,
+    alarm: H,
+    vessel: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decimal import Decimal
+
+    from app.repositories import positions
+
+    fix_time = datetime.now(UTC) - timedelta(minutes=3)
+    monkeypatch.setattr(
+        positions,
+        "latest_position",
+        lambda _db, _v: positions.Fix(Decimal("-1.2741"), Decimal("117.392"), fix_time),
+    )
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    pos = client.get(f"/v1/cases/{case['id']}", headers=alarm).json()["data"]["position"]
+    assert pos["source_type"] == "DEVICE" and float(pos["lat"]) == -1.2741
+    assert datetime.fromisoformat(pos["measured_at"]) == fix_time  # event time, not entry time
+    assert datetime.fromisoformat(pos["entered_at"]) > fix_time
+
+
+def test_manual_position_is_recorded_and_the_latest_measured_wins(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
+    url = f"/v1/cases/{case['id']}/position"
+    assert client.post(url, json=_pos("-1.1", "117.1"), headers=alarm).status_code == 201
+    two_min_ago = (datetime.now(UTC) - timedelta(minutes=2)).isoformat()
+    body = _pos("-1.2", "117.2", measured_at=two_min_ago, time_source="REPORTED")
+    r = client.post(url, json=body,
+                    headers=alarm)  # fmt: skip
+    assert r.status_code == 201 and r.json()["data"]["source_type"] == "MANUAL"
+    # The second fix was entered later but measured EARLIER, so it must not replace the first.
+    latest = client.get(f"/v1/cases/{case['id']}", headers=alarm).json()["data"]["position"]
+    assert float(latest["lat"]) == -1.1
+    # Append-only: both rows are kept, the history is not overwritten.
+    assert db.scalar(text("SELECT count(*) FROM case_position_snapshots WHERE case_id = :c"),
+                     {"c": case["id"]}) == 2  # fmt: skip
+    events = client.get(f"/v1/cases/{case['id']}/events", headers=alarm).json()["data"]
+    assert [e["event_type"] for e in events].count("POSITION_RECORDED") == 2
+    audit = db.scalars(
+        select(AuditEvent.action).where(AuditEvent.entity_id == uuid.UUID(case["id"]))
+    )
+    assert "CASE_POSITION_RECORDED" in audit.all()
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [(_pos("91", "117"), "VALIDATION_ERROR"), (_pos("-1", "181"), "VALIDATION_ERROR"),
+     (_pos("abc", "117"), "VALIDATION_ERROR"),
+     (_pos(measured_at=(datetime.now(UTC) + timedelta(hours=2)).isoformat()), "VALIDATION_ERROR")],
+)  # fmt: skip
+def test_manual_position_validation(
+    client: TestClient, alarm: H, vessel: uuid.UUID, body: dict[str, Any], code: str
+) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    assert _err(client.post(f"/v1/cases/{case['id']}/position", json=body, headers=alarm)) == (
+        422,
+        code,
+    )
+
+
+def test_manual_position_needs_a_confirmed_vessel(client: TestClient, alarm: H) -> None:
+    case = _case(client, alarm, None)  # vessel not yet verified
+    resp = client.post(f"/v1/cases/{case['id']}/position", json=_pos(), headers=alarm)
+    assert _err(resp) == (422, "VESSEL_REQUIRED")
+
+
+@pytest.mark.parametrize("role", ["SITE_MEDIC", "DOCTOR", "PJ_KLINIK", "ADMIN", "VIEWER"])
+def test_only_alarm_center_records_a_position(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, role: str
+) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    h = _auth(db, role, vessel if role == "SITE_MEDIC" else None)
+    assert _err(client.post(f"/v1/cases/{case['id']}/position", json=_pos(), headers=h)) == (
+        403, "FORBIDDEN_ROLE",
+    )  # fmt: skip
+
+
+def test_position_respects_vessel_scope(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    outsider = _auth(db, "ALARM_CENTER", _vessel(db))
+    assert _err(client.post(f"/v1/cases/{case['id']}/position", json=_pos(), headers=outsider)) == (
+        404, "NOT_FOUND",
+    )  # fmt: skip
+
+
+def test_list_does_not_carry_the_position(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
+    """Only the detail view loads the snapshot, so the 50-row queue costs no extra queries."""
+    _case(client, alarm, None, vessel_id=str(vessel))
+    row = client.get("/v1/cases?limit=1", headers=alarm).json()["data"][0]
+    assert "position" not in row

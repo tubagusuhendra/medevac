@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import FetchedValue, ForeignKey, func, select, text
@@ -110,6 +111,24 @@ class Case(Base):
 
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
     pic: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[pic_user_id])
+
+
+class CasePositionSnapshot(Base):
+    """Where the vessel was when the case opened. Append-only (DB trigger); `lat`/`lon` are vessel
+    coordinates, not patient data."""
+
+    __tablename__ = "case_position_snapshots"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
+    vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("vessels.id"))
+    lat: Mapped[Decimal]
+    lon: Mapped[Decimal]
+    source_type: Mapped[str]  # DEVICE | MANUAL
+    measured_at: Mapped[datetime]  # event time of the fix
+    entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    time_source: Mapped[str]
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
 
 
 class DoctorAssignment(Base):

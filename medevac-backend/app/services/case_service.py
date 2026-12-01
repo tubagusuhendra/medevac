@@ -8,6 +8,7 @@ committed and the request session rolls back.
 import uuid
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -19,9 +20,10 @@ from app.core.errors import AppError
 from app.core.request_id import request_id_ctx
 from app.domain.state_machines import REASON_REQUIRED, case_transition
 from app.models.access import Vessel
-from app.models.cases import Case, CaseEvent, IntakeReport
+from app.models.cases import Case, CaseEvent, CasePositionSnapshot, IntakeReport
 from app.repositories import access as access_repo
 from app.repositories import cases as repo
+from app.repositories import positions as pos_repo
 
 CLOCK_SKEW = timedelta(minutes=2)
 
@@ -254,6 +256,11 @@ def _apply(db: Session, p: Principal, case: Case, a: ActionData) -> None:
             _check_vessel(db, p, a.vessel_id)
             case.vessel_id = a.vessel_id
             data["vessel_id"] = str(a.vessel_id)
+            # Position at the moment the vessel is known; opening never fails for lack of a fix.
+            fix = pos_repo.latest_position(db, a.vessel_id)
+            if fix is not None:
+                pos_repo.add_snapshot(db, case.id, a.vessel_id, fix, "DEVICE", "SYSTEM", None)
+            data["position"] = "SNAPSHOT" if fix is not None else "UNAVAILABLE"
         case "CLAIM":
             case.pic_user_id = p.user.id
         case "TAKEOVER":
@@ -365,3 +372,32 @@ def run_action(db: Session, p: Principal, case_id: uuid.UUID, a: ActionData) -> 
     _apply(db, p, case, a)
     db.commit()
     return case
+
+
+def record_position(
+    db: Session, p: Principal, case_id: uuid.UUID, lat: Decimal, lon: Decimal, when: EventTime
+) -> CasePositionSnapshot:
+    """Manual position for a case (Alarm Center) while no GPS feed exists. Adds a snapshot row."""
+    case = visible_case(db, p, case_id)
+    if case.vessel_id is None:
+        raise AppError(422, "VESSEL_REQUIRED", "Konfirmasi kapal dulu sebelum mencatat posisi")
+    snap = pos_repo.add_snapshot(
+        db,
+        case.id,
+        case.vessel_id,
+        pos_repo.Fix(lat, lon, when.at),
+        "MANUAL",
+        when.source,
+        p.user.id,
+    )
+    _event(db, p, case, "POSITION_RECORDED", when, None, {"source": "MANUAL"})
+    access_repo.add_audit(
+        db,
+        "CASE_POSITION_RECORDED",
+        actor_id=p.user.id,
+        ctx_scope_id=p.scope.id if p.scope else None,
+        entity_type="case",
+        entity_id=case.id,
+    )
+    db.commit()
+    return snap
