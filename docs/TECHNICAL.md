@@ -235,7 +235,7 @@ Tabel: `refresh_tokens(id, user_id, family_id, token_hash, ctx_scope_id, expires
 ### Alur FE
 
 Saat start: panggil `/auth/refresh` diam-diam. Interceptor menangkap 401 → satu refresh (single-flight, request lain antre) → ulang request. Gagal → ke halaman login.
-Layar 1 Alarm Center (`src/features/cases/`): `QueuePage` (antrean, filter, polling 10 detik), `QueueTable` (aksi baris), `CallForm` + `VesselSuggestion` (catat telepon), `CaseDetail` + `CaseActions` (panel kanan saat kasus dipilih, `?case=<id>` di URL; menggantikan form telepon). Saran kapal tidak pernah memilih otomatis. Panel tidak menampilkan isi klinis.
+Layar 1 Alarm Center (`src/features/cases/`): `QueuePage` (antrean, filter, polling 10 detik), `QueueTable` (aksi baris), `CallForm` + `VesselSuggestion` (catat telepon), `CaseDetail` + `CaseActions` (panel kanan saat kasus dipilih, `?case=<id>` di URL; menggantikan form telepon). Saran kapal tidak pernah memilih otomatis. Panel tidak menampilkan isi klinis. Antrean memakai `useInfiniteQuery` + `unwrapPage()` (cursor dari `meta.next_cursor`); tombol "Muat lebih banyak", bukan infinite scroll otomatis (daftar dipolling dan tidak boleh melompat; tombol bisa difokuskan keyboard).
 
 Implementasi: `src/api/client.ts` (middleware `openapi-fetch`, `unwrap()` melempar `ApiError` berisi `code` + `requestId`), `src/features/auth/AuthProvider.tsx`. Rute: `/login`, `/select-context`, `/` (layout desktop).
 

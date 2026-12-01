@@ -46,7 +46,7 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
   const [key, setKey] = useState(() => crypto.randomUUID())
 
   const active = vesselId
-    ? (all.data ?? []).filter((c) => c.vessel?.id === vesselId && c.operational_status !== 'CLOSED')
+    ? all.rows.filter((c) => c.vessel?.id === vesselId && c.operational_status !== 'CLOSED')
     : []
   // A link chosen for another vessel no longer applies once the vessel changes.
   const linked = active.find((c) => c.id === link)
