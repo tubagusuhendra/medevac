@@ -190,6 +190,7 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `NOT_FOUND` | 404 | Resource tidak ada atau tidak terlihat oleh user |
 | `NOT_PIC` | 403 | Aksi hanya untuk PIC kasus (MARK_READY) |
 | `CASE_ALREADY_CLAIMED` | 409 | Kasus sudah punya PIC |
+| `CONFLICT` | 409 | Kode/registrasi master data sudah dipakai |
 | `INTAKE_ALREADY_LINKED` | 409 | Laporan sudah ditautkan ke kasus |
 | `ACTIVE_DOCTOR_EXISTS` | 409 | Sudah ada dokter aktif |
 | `DUPLICATE_REQUEST` | 409 | Idempotency key sudah dipakai dengan payload berbeda |
@@ -369,6 +370,20 @@ List memakai cursor pagination `?cursor=&limit=50` (maks 100).
 | `POST /instructions/{id}/acks` | Site Medic |
 | `GET /rme/unsigned-notes` | PJ Klinik |
 | `GET /audit-events` | Admin |
+
+### Master data (`app/api/v1/master.py`, mockup `MasterData.html`)
+
+| Resource | Endpoint | Baca | Tulis |
+| --- | --- | --- | --- |
+| RS rujukan | `GET/POST /referral-facilities`, `GET/PUT /referral-facilities/{id}`, `POST/DELETE /referral-facilities/{id}/contacts[/{contact_id}]` | Admin, Alarm Center | Admin |
+| Kapal | `GET/POST /vessels`, `GET/PUT /vessels/{id}`, `POST/DELETE /vessels/{id}/contacts[/{contact_id}]`; `?phone=` saran kapal dari nomor | Semua role (sesuai cakupan) | Admin |
+| Operator aset | `GET/POST /asset-operators`, `GET/PUT /asset-operators/{id}`, kontak sama seperti RS | Admin, Alarm Center | Admin |
+| Aset evakuasi | `GET/POST /transport-assets`, `GET/PUT /transport-assets/{id}` | Admin, Alarm Center | Admin |
+| Kode operasional | `GET/POST /ref-codes`, `PUT /ref-codes/{code_group}/{code}` | Semua role | Admin |
+
+Aturan: `PUT` mengganti semua field yang bisa diubah (kode/registrasi tetap). Tidak ada `DELETE` master; nonaktifkan dengan `active=false` karena kasus lama merujuknya. Kontak dihapus secara soft delete. `?status=active|inactive|all` (default list operasional = `active`; selain itu hanya Admin). List master dikembalikan utuh (maks 500, kecil) dan dicari di browser, tanpa cursor. Setiap tulis = satu transaksi + `audit_events` berisi nama field yang berubah (bukan nilai). Kode unik ganda = 409 `CONFLICT`.
+
+Belum dibuat (layar khusus, bukan form sederhana): pengguna dan cakupan role, jadwal dokter, perangkat dan penempatan, formulir klinis. Aturan SLA dan GPS menunggu keputusan SOP.
 
 Konvensi: path plural kebab-case, field JSON snake_case, waktu ISO 8601 UTC, ID UUID.
 

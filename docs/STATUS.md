@@ -21,7 +21,8 @@ Aturan kerja ada di `CLAUDE.md`; desain teknis di `docs/TECHNICAL.md`.
 | D4 Kam 3 Des | Skeleton frontend, login, pilih konteks, refresh | Selesai FE di `fe/d4-login`: login, pilih peran, refresh diam-diam + single-flight, layout desktop per role, `make gen-client`, CI frontend. PR dibuka setelah `be/d3-auth` di-merge |
 | D5 Jum 4 Des | API intake + kasus + aksi | Belum mulai |
 | D6 Sen 7 Des | Layar 1 antrean — **Gate 1** | Belum mulai |
-| D7 Sel 8 Des | API pasien, vital, form template, penugasan dokter | Belum mulai |
+| D7 Sel 8 Des | Master data (didahulukan) | BE di `be/d7-master-data` (belum di-commit): RS rujukan, kapal, operator + aset evakuasi, kode operasional; REST per resource, soft delete, audit, test otorisasi. FE menyusul di `fe/d7-master-data` |
+| D7b | API pasien, vital, form template, penugasan dokter | Belum mulai (bergeser karena master data) |
 | D8 Rab 9 Des | API catatan, sign, addendum, instruksi, ack | Belum mulai |
 | D9 Kam 10 Des | Layar 2 + 3 (Site Medic) | Belum mulai |
 | D10 Jum 11 Des | Layar 4 dokter, staging — **Gate 2: demo** | Belum mulai |

@@ -29,7 +29,8 @@ class VesselContact(Base):
     vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("vessels.id"))
     label: Mapped[str]
     phone: Mapped[str]
-    active: Mapped[bool]
+    active: Mapped[bool] = mapped_column(server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
 
 
 class IntakeReport(Base):

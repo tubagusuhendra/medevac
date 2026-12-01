@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from app.auth.deps import DbDep, Principal, PrincipalDep, require_role
+from app.auth.deps import DbDep, Principal, require_role
 from app.core.errors import AppError
 from app.core.response import ApiResponse, PageMeta, ok
 from app.domain.state_machines import CaseAction, CaseStatus
@@ -59,32 +59,6 @@ class VesselOut(BaseModel):
     id: Uuid
     code: str = Field(examples=["VSL-003"])
     name: str
-
-
-class RefCodeOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    code_group: str = Field(examples=["PRIORITY"])
-    code: str = Field(examples=["RED"])
-    label: str = Field(examples=["Merah"])
-    sort_order: int
-
-
-@router.get("/vessels", summary="Kapal dalam cakupan; `phone` = saran kapal dari nomor penelepon")
-def list_vessels(
-    p: PrincipalDep,
-    db: DbDep,
-    phone: Annotated[str | None, Query(max_length=40, examples=["+62-000-003"])] = None,
-) -> ApiResponse[list[VesselOut]]:
-    assert p.scope is not None
-    return ok([VesselOut.model_validate(v) for v in repo.list_vessels(db, p.scope, phone)])
-
-
-@router.get("/ref-codes", summary="Kode referensi aktif (mis. PRIORITY)")
-def list_ref_codes(
-    _: PrincipalDep, db: DbDep, group: Annotated[str | None, Query(examples=["PRIORITY"])] = None
-) -> ApiResponse[list[RefCodeOut]]:
-    return ok([RefCodeOut.model_validate(r) for r in repo.list_ref_codes(db, group)])
 
 
 # ---------------------------------------------------------------- intake
