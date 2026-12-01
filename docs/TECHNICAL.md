@@ -349,7 +349,7 @@ Terikat ke catatan SIGNED. Perubahan lewat addendum → versi baru menggantikan 
 ## 7. Kontrak API (sprint ini)
 
 Prefix `/v1`. Aksi status lewat `POST …/actions` dengan body `{action, reason?, event_at?, time_source?, …}`.
-List memakai cursor pagination `?cursor=&limit=50` (maks 100).
+List memakai cursor pagination (keyset) `?cursor=&limit=50` (maks 100). Repository mengambil `limit + 1` baris; `meta.next_cursor` hanya terisi bila ada halaman berikutnya (tidak ada halaman kosong di akhir). Tidak ada total baris (COUNT per request mahal); UI menulis "N kasus ditampilkan".
 
 | Method & path | Role |
 | --- | --- |
