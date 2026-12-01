@@ -3,6 +3,7 @@ import { ErrorNotice } from '../../components/ErrorNotice'
 import { useAuth } from '../auth/AuthProvider'
 import { useCase, useCaseEvents, usePriorities } from './api'
 import { CaseActions } from './CaseActions'
+import { DoctorCard } from './DoctorCard'
 import { PositionCard } from './PositionCard'
 import { EVENT_LABEL, PRIORITY_CLASS, STATUS_LABEL, TIME_SOURCE_LABEL, elapsed, formatTime } from './labels'
 
@@ -90,6 +91,8 @@ export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () =>
             )}
             {c.closed_at && <Fact label="Ditutup">{formatTime(c.closed_at)}</Fact>}
           </dl>
+
+          <DoctorCard c={c} canAssign={session?.context?.role_code === 'ALARM_CENTER'} />
 
           <PositionCard caseId={c.id} position={c.position} canRecord={session?.context?.role_code === 'ALARM_CENTER' && !!c.vessel && c.operational_status !== 'CLOSED'} />
 

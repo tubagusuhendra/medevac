@@ -9,6 +9,15 @@ export const STATUS_LABEL: Record<CaseStatus, string> = {
   CLOSED: 'Ditutup',
 }
 
+export const ASSIGNMENT_LABEL: Record<string, string> = {
+  ASSIGNED: 'Ditugaskan',
+  ACCEPTED: 'Diterima',
+  IN_CONSULTATION: 'Konsultasi',
+  COMPLETED: 'Selesai',
+  REASSIGNED: 'Dialihkan',
+  REJECTED: 'Ditolak',
+}
+
 export const CHANNEL_LABEL: Record<string, string> = {
   QUICK_REPORT: 'Lapor Cepat',
   PHONE: 'Telepon',
@@ -45,6 +54,12 @@ export const EVENT_LABEL: Record<string, string> = {
   REOPEN: 'Dibuka kembali',
   RESUME: 'Dilanjutkan',
   POSITION_RECORDED: 'Posisi kapal dicatat',
+  DOCTOR_ASSIGNED: 'Dokter ditugaskan',
+  DOCTOR_ACCEPT: 'Dokter menerima',
+  DOCTOR_DECLINE: 'Dokter menolak',
+  DOCTOR_START_CONSULT: 'Konsultasi dimulai',
+  DOCTOR_COMPLETE: 'Konsultasi selesai',
+  DOCTOR_REASSIGN: 'Dokter dialihkan',
 }
 
 export const TIME_SOURCE_LABEL: Record<string, string> = {

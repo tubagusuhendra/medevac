@@ -193,6 +193,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/doctors/on-duty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dokter jaga sekarang (utama dulu, lalu cadangan) */
+        get: operations["doctors_on_duty_v1_doctors_on_duty_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/doctor-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Riwayat penugasan dokter kasus */
+        get: operations["list_assignments_v1_cases__case_id__doctor_assignments_get"];
+        put?: never;
+        /** Tugaskan dokter jaga ke kasus */
+        post: operations["assign_doctor_v1_cases__case_id__doctor_assignments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/doctor-assignments/{assignment_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dokter: ACCEPT/DECLINE/START_CONSULT/COMPLETE · Alarm Center: REASSIGN */
+        post: operations["assignment_action_v1_doctor_assignments__assignment_id__actions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/doctors/me/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kasus penugasan saya (aktif dan riwayat) */
+        get: operations["my_cases_v1_doctors_me_cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/referral-facilities": {
         parameters: {
             query?: never;
@@ -497,6 +566,19 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[AssignmentOut] */
+        ApiResponse_AssignmentOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["AssignmentOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[CaseDetailOut] */
         ApiResponse_CaseDetailOut_: {
             /**
@@ -642,6 +724,20 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[list[AssignmentOut]] */
+        ApiResponse_list_AssignmentOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["AssignmentOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[list[CaseEventOut]] */
         ApiResponse_list_CaseEventOut__: {
             /**
@@ -695,6 +791,34 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["IntakeOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[MyCaseOut]] */
+        ApiResponse_list_MyCaseOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["MyCaseOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[OnDutyOut]] */
+        ApiResponse_list_OnDutyOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["OnDutyOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -849,6 +973,96 @@ export interface components {
              */
             updated_at: string;
         };
+        /** AssignIn */
+        AssignIn: {
+            /**
+             * Doctor Id
+             * Format: uuid
+             */
+            doctor_id: string;
+            /**
+             * Event At
+             * @description null = sekarang (SYSTEM)
+             */
+            event_at?: string | null;
+            /** Time Source */
+            time_source?: ("REPORTED" | "ESTIMATED") | null;
+        };
+        /**
+         * AssignmentActionIn
+         * @example {
+         *       "action": "ACCEPT"
+         *     }
+         * @example {
+         *       "action": "REASSIGN",
+         *       "reason": "Tidak merespons dalam 10 menit",
+         *       "replacement_doctor_id": "0193a1f2-0000-7000-8000-0000000000d2"
+         *     }
+         */
+        AssignmentActionIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "ACCEPT" | "DECLINE" | "START_CONSULT" | "COMPLETE" | "REASSIGN";
+            /**
+             * Reason
+             * @description Wajib: DECLINE, REASSIGN
+             */
+            reason?: string | null;
+            /**
+             * Replacement Doctor Id
+             * @description Wajib untuk REASSIGN
+             */
+            replacement_doctor_id?: string | null;
+            /** Event At */
+            event_at?: string | null;
+            /** Time Source */
+            time_source?: ("REPORTED" | "ESTIMATED") | null;
+        };
+        /** AssignmentOut */
+        AssignmentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            /**
+             * Doctor Id
+             * Format: uuid
+             */
+            doctor_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ASSIGNED" | "ACCEPTED" | "IN_CONSULTATION" | "COMPLETED" | "REASSIGNED" | "REJECTED";
+            /** Previous Assignment Id */
+            previous_assignment_id: string | null;
+            /**
+             * Assigned At
+             * Format: date-time
+             * @description Waktu penugasan (waktu kejadian)
+             */
+            assigned_at: string;
+            /** Responded At */
+            responded_at: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description Waktu input
+             */
+            created_at: string;
+        };
         /**
          * CaseActionIn
          * @example {
@@ -967,6 +1181,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** @description Dokter aktif; null = belum ditugaskan */
+            doctor?: components["schemas"]["DoctorRef"] | null;
             /** @description Snapshot posisi terakhir; null = posisi belum tersedia */
             position: components["schemas"]["PositionOut"] | null;
         };
@@ -1049,6 +1265,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** @description Dokter aktif; null = belum ditugaskan */
+            doctor?: components["schemas"]["DoctorRef"] | null;
         };
         /** ContactIn */
         ContactIn: {
@@ -1109,6 +1327,37 @@ export interface components {
             vessel_id: string | null;
             /** Vessel Name */
             vessel_name: string | null;
+        };
+        /**
+         * DoctorRef
+         * @description Doctor currently handling the case (active assignment); null = none assigned.
+         */
+        DoctorRef: {
+            /**
+             * Assignment Id
+             * Format: uuid
+             */
+            assignment_id: string;
+            /**
+             * Doctor Id
+             * Format: uuid
+             */
+            doctor_id: string;
+            /**
+             * Full Name
+             * @example dr. Andi
+             */
+            full_name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ASSIGNED" | "ACCEPTED" | "IN_CONSULTATION";
+            /**
+             * Duty Type
+             * @description Jaga utama atau cadangan
+             */
+            duty_type: ("MAIN" | "BACKUP") | null;
         };
         /** ErrorBody */
         ErrorBody: {
@@ -1404,6 +1653,39 @@ export interface components {
              * @example ********
              */
             password: string;
+        };
+        /** MyCaseOut */
+        MyCaseOut: {
+            assignment: components["schemas"]["AssignmentOut"];
+            /** Case No */
+            case_no: string;
+            /** Vessel Name */
+            vessel_name: string | null;
+            /** Case Status */
+            case_status: string;
+        };
+        /** OnDutyOut */
+        OnDutyOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Full Name
+             * @example dr. Andi
+             */
+            full_name: string;
+            /**
+             * Duty Type
+             * @enum {string}
+             */
+            duty_type: "MAIN" | "BACKUP";
+            /**
+             * Busy
+             * @description Sudah menangani kasus aktif lain (informasi, bukan larangan)
+             */
+            busy: boolean;
         };
         /** OperatorCreateIn */
         OperatorCreateIn: {
@@ -2174,6 +2456,164 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    doctors_on_duty_v1_doctors_on_duty_get: {
+        parameters: {
+            query?: {
+                /** @description Kapal kasus */
+                vessel_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_OnDutyOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_assignments_v1_cases__case_id__doctor_assignments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_AssignmentOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_doctor_v1_cases__case_id__doctor_assignments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AssignmentOut_"];
+                };
+            };
+            /** @description ACTIVE_DOCTOR_EXISTS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Syarat tugas */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    assignment_action_v1_doctor_assignments__assignment_id__actions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentActionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AssignmentOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_cases_v1_doctors_me_cases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_MyCaseOut__"];
+                };
             };
         };
     };

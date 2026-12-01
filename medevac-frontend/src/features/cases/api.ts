@@ -9,6 +9,8 @@ export type IntakeIn = components['schemas']['IntakeIn']
 export type CaseStatus = CaseOut['operational_status']
 export type CaseActionIn = components['schemas']['CaseActionIn']
 export type PositionOut = components['schemas']['PositionOut']
+export type OnDuty = components['schemas']['OnDutyOut']
+export type Assignment = components['schemas']['AssignmentOut']
 
 // Tahap 1 refreshes screens by polling 5–10 s (TECHNICAL.md §10).
 const POLL_MS = 10_000
@@ -132,6 +134,49 @@ export function useRecordPosition() {
     onSettled: (_d, _e, v) =>
       qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'cases' && q.queryKey[2] === v.caseId }),
   })
+}
+
+export function useOnDuty(vesselId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['doctors', 'on-duty', vesselId],
+    queryFn: () => unwrap(api.GET('/v1/doctors/on-duty', { params: { query: { vessel_id: vesselId } } })),
+    enabled,
+    refetchInterval: POLL_MS, // who is busy changes while the form is open
+  })
+}
+
+export function useCaseAssignments(caseId: string) {
+  return useQuery({
+    queryKey: ['cases', 'assignments', caseId],
+    queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/doctor-assignments', { params: { path: { case_id: caseId } } })),
+    refetchInterval: POLL_MS,
+  })
+}
+
+/** Assign or reassign; the queue, the case and its history all change, so refresh all of them. */
+export function useAssignDoctor(caseId: string) {
+  const qc = useQueryClient()
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['cases'] }),
+      qc.invalidateQueries({ queryKey: ['doctors'] }),
+    ])
+  const assign = useMutation({
+    mutationFn: (doctorId: string) =>
+      unwrap(api.POST('/v1/cases/{case_id}/doctor-assignments', { params: { path: { case_id: caseId } }, body: { doctor_id: doctorId } })),
+    onSettled: refresh,
+  })
+  const reassign = useMutation({
+    mutationFn: (v: { assignmentId: string; doctorId: string; reason: string }) =>
+      unwrap(
+        api.POST('/v1/doctor-assignments/{assignment_id}/actions', {
+          params: { path: { assignment_id: v.assignmentId } },
+          body: { action: 'REASSIGN', reason: v.reason, replacement_doctor_id: v.doctorId },
+        }),
+      ),
+    onSettled: refresh,
+  })
+  return { assign, reassign }
 }
 
 export function useOpenCase() {

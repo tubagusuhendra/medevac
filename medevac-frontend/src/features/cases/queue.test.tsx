@@ -28,6 +28,7 @@ const kase = (over: Record<string, unknown>) => ({
   reported_at: ago(6),
   closed_at: null,
   position: null,
+  doctor: null,
   created_at: ago(5),
   updated_at: ago(5),
   ...over,
@@ -76,7 +77,7 @@ beforeEach(() => {
     vi.fn(async (req: Request) => {
       const url = new URL(req.url)
       const exact = `${req.method} ${url.pathname}`
-      const key = routes[exact] ? exact : `${req.method} ${url.pathname.replace(/\/v1\/cases\/[^/]+\/(actions|position)$/, '/v1/cases/:id/$1')}`
+      const key = routes[exact] ? exact : `${req.method} ${url.pathname.replace(/\/v1\/cases\/[^/]+\/(actions|position|doctor-assignments)$/, '/v1/cases/:id/$1').replace(/\/v1\/doctor-assignments\/[^/]+\/actions$/, '/v1/doctor-assignments/:id/actions')}`
       const text = req.method === 'GET' ? '' : await req.clone().text()
       calls.push({ method: req.method, path: url.pathname, search: url.search, body: text ? JSON.parse(text) : null, headers: req.headers })
       const route = routes[key]
@@ -379,6 +380,91 @@ describe('catat telepon masuk', () => {
     const keys = sent('POST', '/v1/intake-reports').map((c) => c.headers.get('Idempotency-Key'))
     expect(keys).toHaveLength(2)
     expect(keys[0]).toBe(keys[1])
+  })
+})
+
+describe('dokter di antrean dan panel', () => {
+  const DOCS = [
+    { id: 'd1', full_name: 'dr. Andi', duty_type: 'MAIN', busy: false },
+    { id: 'd2', full_name: 'dr. Sari', duty_type: 'BACKUP', busy: true },
+  ]
+  const inProgress = (over: Record<string, unknown> = {}) =>
+    kase({ operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' }, ...over })
+  const openPanel = (c: ReturnType<typeof kase>) => {
+    routes['GET /v1/cases'] = () => ok([c])
+    routes[`GET /v1/cases/${c.id}`] = () => ok(c)
+    routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
+    routes['GET /v1/doctors/on-duty'] = () => ok(DOCS)
+    window.history.pushState({}, '', `/?case=${c.id}`)
+  }
+
+  it('shows the doctor and the assignment status as a queue column', async () => {
+    const c = inProgress({ doctor: { assignment_id: 'a1', doctor_id: 'd1', full_name: 'dr. Andi', status: 'ACCEPTED', duty_type: null } })
+    routes['GET /v1/cases'] = () => ok([c, inProgress({ case_no: 'MDS-2026-000002' })])
+    render(<App />)
+    expect(await screen.findByRole('columnheader', { name: 'Dokter' })).toBeInTheDocument()
+    expect(await rowOf('MDS-2026-000001')).toHaveTextContent('dr. AndiDiterima')
+    expect(await rowOf('MDS-2026-000002')).not.toHaveTextContent('dr.')
+  })
+
+  it('suggests the main doctor but lets the operator choose, then assigns', async () => {
+    const c = inProgress()
+    openPanel(c)
+    routes['POST /v1/cases/:id/doctor-assignments'] = () => ok({ id: 'a1' }, 201)
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Tugaskan dokter' }))
+    const pick = (await screen.findByLabelText('Dokter jaga')) as HTMLSelectElement
+    expect(pick.value).toBe('d1') // main doctor preselected, nothing sent yet
+    expect(sent('POST', `/v1/cases/${c.id}/doctor-assignments`)).toHaveLength(0)
+    expect(screen.getByRole('option', { name: /dr. Sari \(cadangan\), sedang menangani kasus lain/ })).toBeInTheDocument()
+    await userEvent.selectOptions(pick, 'd2')
+    await userEvent.click(screen.getByRole('button', { name: 'Tugaskan' }))
+    await waitFor(() => expect(sent('POST', `/v1/cases/${c.id}/doctor-assignments`)).toHaveLength(1))
+    expect(sent('POST', `/v1/cases/${c.id}/doctor-assignments`)[0].body).toEqual({ doctor_id: 'd2' })
+  })
+
+  it('cannot assign before the case has a PIC, and explains why', async () => {
+    openPanel(kase({ operational_status: 'AWAITING_PIC' }))
+    render(<App />)
+    expect(await screen.findByText('Dokter dapat ditugaskan setelah kasus diambil PIC.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Tugaskan dokter' })).not.toBeInTheDocument()
+  })
+
+  it('reassigns with a required reason and offers only the other doctors', async () => {
+    const c = inProgress({ doctor: { assignment_id: 'a1', doctor_id: 'd1', full_name: 'dr. Andi', status: 'ASSIGNED', duty_type: null } })
+    openPanel(c)
+    routes['POST /v1/doctor-assignments/:id/actions'] = () => ok({ id: 'a2' })
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Alihkan dokter' }))
+    const pick = (await screen.findByLabelText('Dokter jaga')) as HTMLSelectElement
+    expect([...pick.options].map((o) => o.value)).toEqual(['d2']) // the current doctor is not offered
+    await userEvent.type(screen.getByLabelText('Alasan (wajib)'), 'Tidak merespons 10 menit')
+    await userEvent.click(screen.getByRole('button', { name: 'Alihkan' }))
+    await waitFor(() => expect(sent('POST', '/v1/doctor-assignments/a1/actions')).toHaveLength(1))
+    expect(sent('POST', '/v1/doctor-assignments/a1/actions')[0].body).toEqual({
+      action: 'REASSIGN',
+      reason: 'Tidak merespons 10 menit',
+      replacement_doctor_id: 'd2',
+    })
+  })
+
+  it('shows the 409 message with the request id when another operator assigned first', async () => {
+    openPanel(inProgress())
+    routes['POST /v1/cases/:id/doctor-assignments'] = () => fail(409, 'ACTIVE_DOCTOR_EXISTS', 'Kasus sudah punya dokter aktif')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Tugaskan dokter' }))
+    await screen.findByLabelText('Dokter jaga')
+    await userEvent.click(screen.getByRole('button', { name: 'Tugaskan' }))
+    expect((await screen.findByText('Kasus sudah punya dokter aktif')).closest('[role=alert]')).toHaveTextContent(RID)
+  })
+
+  it('says so when no doctor is on duty and blocks the submit', async () => {
+    openPanel(inProgress())
+    routes['GET /v1/doctors/on-duty'] = () => ok([])
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Tugaskan dokter' }))
+    expect(await screen.findByText('Tidak ada dokter jaga yang tersedia untuk kapal ini.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tugaskan' })).toBeDisabled()
   })
 })
 
