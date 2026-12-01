@@ -1,6 +1,6 @@
 # Spec: Alur laporan → kasus dibuka → dokter (Lapor Cepat, kasus, snapshot posisi, penugasan, kirim ke dokter)
 
-Status: **draf rev. 2, menunggu persetujuan** · Tiket: P0.02 (lanjutan D5/D6) + D7b · Branch: `feat/d8-case-open-flow`
+Status: **rev. 3, disetujui dengan koreksi (lihat §0.1)** · Tiket: P0.02 (lanjutan D5/D6) + D7b · Branch: `feat/d8-case-open-flow`
 
 Sumber: `docs/Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` (langkah 1–4 alur kerja, state machine penugasan, ERD 2),
 `docs/schema/alur-kerja-kasus.png`, `docs/schema/sm-penugasan-dokter.png`, dan mockup
@@ -9,14 +9,26 @@ Sumber: `docs/Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` (langkah 1–4 alur ker
 Perubahan dari rev. 1: jawaban Anda "ikuti saran" untuk 5 pertanyaan sudah dimasukkan (§11); dua mockup baru
 menambah **layar Site Medic** (ponsel) sehingga cakupan dipecah menjadi 3 modul (§0) agar bisa dikirim dan diuji bertahap.
 
-## 0. Peta kemampuan (usulan, mohon disetujui dulu)
+## 0.1 Koreksi dari review (rev. 3, mengalahkan teks lain di dokumen ini)
+
+Sumber kebenaran: `Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` dan mockup `docs/mockup-medsa/*.html`.
+
+1. **Desain browser, bukan ponsel.** `LaporCepat.html` dan `Assessment.html` hanya acuan tampilan isi layar. Di ponsel pun yang tampil tetap desain browser (menu samping `DesktopLayout`, token `index.css`, responsif biasa). **Tidak ada `MobileLayout`.**
+2. **Dokter diisi dan ditugaskan oleh Alarm Center**: kolom Dokter di antrean `Main.html`, kartu Dokter di panel kasus.
+3. **Jenis kejadian = kotak centang (boleh lebih dari satu)** seperti `LaporCepat.html`. Kolom `incident_type` (satu nilai) diganti `incident_types` (larik) lewat migrasi `006`. Kode: `INJURY`, `ILLNESS`, `POISONING`, `OTHER`.
+4. **Alarm Center yang membuka kasus** (`POST /cases` tetap hanya Alarm Center).
+5. **Offline di ponsel ditunda**: Rancangan Teknis menaruh "rekonsiliasi offline" di Tahap 2 (P0.08). Sekarang: gagal kirim → pesan "belum terkirim, coba lagi" dengan kunci idempotensi dipertahankan.
+6. Peta kemampuan §0 dipakai apa adanya. Tanpa pengurutan khusus untuk "Gawat": `Main.html` tidak memilikinya; kondisi hanya ditampilkan.
+7. Posisi manual memakai `POST /cases/{id}/position` (bukan `PUT`): tabel snapshot append-only.
+
+## 0. Peta kemampuan
 
 Satu permintaan kini mencakup tiga kemampuan yang bisa dikirim dan diuji sendiri-sendiri, jadi dipecah:
 
 | Modul | Tanggung jawab | Bergantung pada | Mockup |
 | --- | --- | --- | --- |
 | `case-open` | Laporan jadi kasus: konfirmasi kapal, buat/tautkan, PIC, **snapshot posisi** | (sudah ada D5/D6) | `Main.html`, `LaporCepat.html` (sisi penerima) |
-| `lapor-cepat` | **Layar ponsel Site Medic** untuk membuat laporan → membuat kasus | `case-open` | `LaporCepat.html` |
+| `lapor-cepat` | **Layar Site Medic (desain browser)** untuk membuat laporan → membuat kasus | `case-open` | `LaporCepat.html` |
 | `doctor-handoff` | **Menugaskan dokter**, respons dokter, REASSIGN; **assessment Site Medic + vital → "Kirim ke dokter"**; layar dokter | `case-open`, `lapor-cepat` | `Assessment.html`, `DetailKasus.html`, `sm-penugasan-dokter.png` |
 
 Urutan: `case-open` → `lapor-cepat` → `doctor-handoff`. Tiap modul diuji dan di-commit sebelum yang berikut.
@@ -36,7 +48,7 @@ Yang **belum ada** dan dibangun:
 | # | Kemampuan | Pengguna | Modul |
 | --- | --- | --- | --- |
 | A | **Snapshot posisi** saat kasus dibuka / kapal dikonfirmasi | Sistem | `case-open` |
-| B | **Layar Lapor Cepat** (ponsel): kondisi, jenis kejadian, keluhan, pasien (opsional), waktu kejadian, nomor balik → kirim | Site Medic | `lapor-cepat` |
+| B | **Layar Lapor Cepat** (desain browser): kondisi, jenis kejadian, keluhan, pasien (opsional), waktu kejadian, nomor balik → kirim | Site Medic | `lapor-cepat` |
 | C | **Antrean laporan Lapor Cepat** di Alarm Center menjadi kasus (sudah ada sebagian) + penanda kondisi Gawat | Alarm Center | `case-open` |
 | D | **Penugasan dokter** dari panel kasus + kolom Dokter di antrean | Alarm Center | `doctor-handoff` |
 | E | **Respons dokter** terima/tolak/mulai/selesai + layar "Kasus saya" | Dokter | `doctor-handoff` |
@@ -83,7 +95,6 @@ medevac-backend/app/
   services/case_service.py        snapshot di create_case / VERIFY_VESSEL
   api/v1/assignments.py           (baru)
 medevac-frontend/src/
-  layouts/MobileLayout.tsx        (baru) layout Site Medic, mobile-first (TECHNICAL §1)
   features/lapor/                 (baru) LaporCepatPage.tsx, api.ts
   features/assessment/            (baru, modul doctor-handoff) AssessmentPage.tsx
   features/cases/                 CaseDetail (+Posisi, +Dokter), AssignDoctor.tsx, QueueTable (+kolom Dokter)
@@ -96,7 +107,7 @@ medevac-frontend/src/
 
 | Method & path | Role | Catatan |
 | --- | --- | --- |
-| `PUT /cases/{id}/position` `{lat, lon, measured_at?}` | Alarm Center | Posisi manual (`MANUAL`) bila belum ada posisi perangkat |
+| `POST /cases/{id}/position` `{lat, lon, measured_at?}` | Alarm Center | Posisi manual (`MANUAL`), menambah baris snapshot (append-only) |
 | `GET /cases/{id}` | (ada) | `CaseOut` + `position` (snapshot terakhir: lat, lon, `measured_at`, `source_type`) atau `null` |
 | `POST /cases`, `POST /cases/{id}/actions` | (ada) | Menulis snapshot bila posisi tersedia; tidak pernah gagal karena posisi |
 
@@ -121,19 +132,19 @@ Tiap aksi: lock `FOR UPDATE` → validasi → update → `case_events` (`event_a
 
 ## 6. Layar Lapor Cepat (`lapor-cepat`, dari `LaporCepat.html`)
 
-Ponsel, satu kolom, tombol utama menempel di bawah:
+Desain browser (koreksi 1): `DesktopLayout`, kartu satu kolom ber-lebar-maks, tombol "Kirim ke Alarm Center" di akhir form:
 
 - Header: "Lapor Cepat", `VSL-003, [Nama kapal], Hendra (Site Medic)` dan tombol kembali.
 - Banner: "Kirim laporan singkat dulu. Assessment dan vital bisa dilengkapi setelah kasus dibuka."
 - **Kondisi pasien**: pilihan tunggal **Gawat / Butuh dokter / Stabil** (`CRITICAL`/`NEEDS_DOCTOR`/`STABLE`), tanpa nilai awal; tidak boleh kosong (laporan tanpa kondisi tidak dikirim).
-- **Jenis kejadian**: Cedera / Sakit / Keracunan / Lainnya (`INJURY`/`ILLNESS`/`POISONING`/`OTHER`).
+- **Jenis kejadian**: kotak centang Cedera / Sakit / Keracunan / Lainnya (`incident_types`, boleh lebih dari satu; migrasi `006`).
 - **Keluhan singkat** (wajib, maks 2000), **Pasien (bila sudah tahu)** (opsional, `patient_hint`), **Waktu kejadian** (default sekarang, `incident_at`, tidak boleh di masa depan), **Nomor yang bisa dihubungi balik** (`callback_phone`).
 - Catatan di bawah waktu: "Waktu kirim dicatat terpisah." (`received_at` dari server; `reported_at` = waktu kejadian dilaporkan).
 - Tombol **"Kirim ke Alarm Center"**; sukses → layar konfirmasi "Laporan terkirim" + tombol "Buat laporan baru".
 - Kunci idempotensi satu per isian (pola yang sama dengan `CallForm`): kirim ulang setelah gagal tidak menggandakan laporan.
 - Teks posisi: "Posisi kapal: …" hanya bila ada data; jika tidak "Posisi kapal belum tersedia" (lihat asumsi 1).
-- A11y: tombol radio berkelompok dengan `fieldset`/`legend`, target sentuh ≥ 44 px, label terlihat, error di samping kolom, `aria-live` untuk status kirim. Diuji di 320 px, 430 px, 768 px.
-- Menu `SITE_MEDIC`: "Lapor Cepat" dan "Kasus aktif" (daftar kasus kapalnya, baca saja).
+- A11y: tombol radio berkelompok dengan `fieldset`/`legend`, target sentuh ≥ 44 px, label terlihat, error di samping kolom, `aria-live` untuk status kirim. Diuji di 320, 768, 1440 px.
+- Menu `SITE_MEDIC`: "Lapor Cepat" (halaman awal). "Kasus aktif" (daftar kasus kapalnya, jalan masuk ke Assessment) menyusul di modul `doctor-handoff`.
 
 ## 7. Layar Assessment & "Kirim ke dokter" (`doctor-handoff`, dari `Assessment.html`)
 
@@ -174,7 +185,7 @@ Ikuti pola D5/D6: `XxxIn`/`XxxOut`, service memegang transaksi dan `commit()`, r
 ## 12. Urutan kerja (irisan vertikal; tiap irisan diuji, lalu di-commit)
 
 1. **`case-open`**: snapshot posisi (model, repo, dipanggil di `create_case`/`VERIFY_VESSEL`, `PUT /cases/{id}/position`, kartu "Posisi" di panel).
-2. **`lapor-cepat`**: `MobileLayout` + `LaporCepatPage` + menu Site Medic + test.
+2. **`lapor-cepat`**: `LaporCepatPage` di `DesktopLayout` + menu Site Medic + test (+ migrasi `006` jenis kejadian ganda).
 3. **`doctor-handoff` a**: state machine + `assignment_service` + `POST /cases/{id}/doctor-assignments` + `GET /doctors/on-duty`.
 4. **`doctor-handoff` b**: aksi dokter + REASSIGN + akses dokter ke kasus.
 5. **`doctor-handoff` c**: kartu Dokter di panel + kolom Dokter di antrean.
@@ -183,7 +194,7 @@ Ikuti pola D5/D6: `XxxIn`/`XxxOut`, service memegang transaksi dan `commit()`, r
 
 ## 13. Kriteria sukses
 
-- Site Medic dapat mengirim Lapor Cepat dari ponsel (≥ 320 px) dan laporan muncul di antrean Alarm Center; kirim ulang tidak menggandakan.
+- Site Medic dapat mengirim Lapor Cepat dari layar browser (320–1440 px) dan laporan muncul di antrean Alarm Center; kirim ulang tidak menggandakan.
 - Membuka kasus menyimpan snapshot posisi atau menandainya belum tersedia, tanpa memblokir.
 - Alarm Center dapat menugaskan dokter jaga; dua penugasan aktif pada satu kasus mustahil (diuji di DB); `REASSIGN` satu transaksi dengan alasan + pengganti; riwayat tetap.
 - Dokter hanya melihat dan menindak kasus penugasannya; kehilangan akses tulis setelah dialihkan.
@@ -191,10 +202,6 @@ Ikuti pola D5/D6: `XxxIn`/`XxxOut`, service memegang transaksi dan `commit()`, r
 - Durasi antrean berhenti saat kasus ditutup (sudah).
 - `ruff`, `mypy`, `pytest`, `npm run lint`, `npm run test`, `npm run build` hijau; axe 0 pelanggaran; tidak ada data pasien di log/audit/outbox.
 
-## 14. Pertanyaan terbuka (butuh keputusan Anda)
+## 14. Pertanyaan terbuka
 
-1. **Peta kemampuan §0**: setuju memecah menjadi `case-open` → `lapor-cepat` → `doctor-handoff` dan mengirim bertahap?
-2. **Antrean offline di ponsel** (mockup: "Kalau tidak ada sinyal, laporan disimpan dan dikirim saat terhubung"): ini butuh penyimpanan lokal laporan di perangkat. Aturan CLAUDE.md melarang token di `localStorage`, tetapi isi laporan (data kesehatan, nomor telepon) di penyimpanan peramban juga sensitif. Saran: **tunda** ke fase rekonsiliasi offline (Tahap 2, P0.08); sekarang pesan jelas "tidak terkirim, coba lagi" dengan kunci idempotensi dipertahankan di memori. Setuju?
-3. **Jenis kejadian lebih dari satu**: mockup memakai kotak centang, tetapi kolom `incident_type` hanya satu nilai. Pilihan: (a) ubah mockup jadi pilihan tunggal (tanpa skema baru, saran saya), atau (b) migrasi `006` ke larik. Pilih mana?
-4. **Siapa membuat kasus dari Lapor Cepat**: tetap Alarm Center membuka kasus (dokumen: "Alarm Center ... membuat kasus"), bukan otomatis saat Site Medic mengirim. Setuju? (Alternatif: kasus langsung terbuka berstatus `AWAITING_PIC`; ini mengubah alur dokumen.)
-5. **Kondisi "Gawat"**: apakah laporan Gawat perlu ditandai mencolok di antrean Alarm Center (urut paling atas, label merah)? Ini bukan keputusan medis, hanya tampilan; kode prioritas Merah/Kuning/Hijau masih placeholder SOP.
+Tidak ada yang menahan pekerjaan. Dicatat untuk nanti: kode prioritas Merah/Kuning/Hijau masih placeholder SOP; batas waktu respons dokter belum diputuskan (REASSIGN manual); sumber posisi nyata menunggu P0.06.
