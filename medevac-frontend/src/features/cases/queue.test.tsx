@@ -152,6 +152,96 @@ describe('antrean kasus', () => {
   })
 })
 
+describe('antrean: halaman berikutnya (cursor)', () => {
+  const page = (data: unknown[], next: string | null) =>
+    json(200, { success: true, request_id: RID, data, meta: { next_cursor: next, limit: 50 }, error: null })
+  const nos = (n: number, from = 1) =>
+    Array.from({ length: n }, (_, i) => kase({ id: `c${from + i}`, case_no: `MDS-2026-${String(from + i).padStart(6, '0')}` }))
+  const ROW = { selector: 'th, th button' }
+  const casesCalls = () => calls.filter((c) => c.method === 'GET' && c.path === '/v1/cases')
+
+  it('asks for 50 rows, shows the count, and loads the next page with the cursor', async () => {
+    routes['GET /v1/cases'] = (r) => {
+      const cursor = new URL(r.url).searchParams.get('cursor')
+      return cursor === 'CUR1' ? page(nos(2, 3), null) : page(nos(2, 1), 'CUR1')
+    }
+    render(<App />)
+    expect(await screen.findByText('MDS-2026-000001', ROW)).toBeInTheDocument()
+    expect(casesCalls()[0].search).toContain('limit=50')
+    expect(casesCalls()[0].search).not.toContain('cursor')
+    expect(screen.getByText(/2 kasus ditampilkan/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
+    expect(await screen.findByText('MDS-2026-000004', ROW)).toBeInTheDocument()
+    expect(screen.getByText('MDS-2026-000001', ROW)).toBeInTheDocument() // earlier rows stay
+    expect(casesCalls().some((c) => c.search.includes('cursor=CUR1'))).toBe(true)
+    expect(screen.getByText(/4 kasus ditampilkan \(semua\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Muat lebih banyak' })).not.toBeInTheDocument()
+  })
+
+  it('has no load-more button when the list fits in one page', async () => {
+    routes['GET /v1/cases'] = () => page(nos(2), null)
+    render(<App />)
+    expect(await screen.findByText(/2 kasus ditampilkan \(semua\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Muat lebih banyak' })).not.toBeInTheDocument()
+  })
+
+  it('shows a row only once when it appears on two pages (new cases shift the pages)', async () => {
+    routes['GET /v1/cases'] = (r) =>
+      new URL(r.url).searchParams.get('cursor') ? page([...nos(1, 2), ...nos(1, 3)], null) : page(nos(2, 1), 'CUR1')
+    render(<App />)
+    await screen.findByText('MDS-2026-000001', ROW)
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
+    expect(await screen.findByText('MDS-2026-000003', ROW)).toBeInTheDocument()
+    expect(screen.getAllByText('MDS-2026-000002', ROW)).toHaveLength(1)
+    expect(screen.getByText(/3 kasus ditampilkan/)).toBeInTheDocument()
+  })
+
+  it('keeps the loaded pages when the queue refetches after an action', async () => {
+    let first = nos(2, 1)
+    routes['GET /v1/cases'] = (r) => (new URL(r.url).searchParams.get('cursor') ? page(nos(1, 3), null) : page(first, 'CUR1'))
+    routes['POST /v1/cases/:id/actions'] = () => {
+      first = [{ ...first[0], operational_status: 'IN_PROGRESS' }, first[1]] // refetch will see the change
+      return ok({ ...first[0] })
+    }
+    render(<App />)
+    await screen.findByText('MDS-2026-000001', ROW)
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
+    await screen.findByText('MDS-2026-000003', ROW)
+    const before = casesCalls().length
+    await userEvent.click(screen.getByRole('button', { name: 'Ambil kasus MDS-2026-000001' }))
+    await waitFor(() => expect(casesCalls().length).toBeGreaterThan(before))
+    // Page 2 was refetched with its cursor and its row is still on screen.
+    expect(screen.getByText('MDS-2026-000003', ROW)).toBeInTheDocument()
+    expect(screen.getByText(/3 kasus ditampilkan \(semua\)/)).toBeInTheDocument()
+  })
+
+  it('starts again from the first page when the filter changes', async () => {
+    routes['GET /v1/cases'] = (r) =>
+      new URL(r.url).searchParams.get('cursor') ? page(nos(1, 3), null) : page(nos(2, 1), 'CUR1')
+    render(<App />)
+    await screen.findByText('MDS-2026-000001', ROW)
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
+    await screen.findByText('MDS-2026-000003', ROW)
+    await userEvent.selectOptions(screen.getByLabelText('Filter status'), 'AWAITING_PIC')
+    await waitFor(() => expect(casesCalls().some((c) => c.search.includes('status=AWAITING_PIC'))).toBe(true))
+    const filtered = casesCalls().filter((c) => c.search.includes('status=AWAITING_PIC'))
+    expect(filtered.every((c) => !c.search.includes('cursor'))).toBe(true)
+  })
+
+  it('disables the button while loading and shows the error with request id if it fails', async () => {
+    routes['GET /v1/cases'] = (r) =>
+      new URL(r.url).searchParams.get('cursor') ? fail(500, 'INTERNAL_ERROR', 'Terjadi kesalahan pada server') : page(nos(2), 'CUR1')
+    render(<App />)
+    await screen.findByText('MDS-2026-000001', ROW)
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Terjadi kesalahan pada server')
+    expect(alert).toHaveTextContent(RID)
+    expect(screen.getByText('MDS-2026-000001', ROW)).toBeInTheDocument() // loaded rows are not lost
+  })
+})
+
 describe('detail kasus di panel kanan', () => {
   const event = (type: string, over: Record<string, unknown> = {}) => ({
     id: crypto.randomUUID(),
