@@ -1,6 +1,6 @@
 # Spec: Alur laporan → kasus dibuka → dokter (Lapor Cepat, kasus, snapshot posisi, penugasan, kirim ke dokter)
 
-Status: **rev. 3, disetujui dengan koreksi (lihat §0.1)** · Tiket: P0.02 (lanjutan D5/D6) + D7b · Branch: `feat/d8-case-open-flow`
+Status: **rev. 4, disetujui dengan koreksi (lihat §0.1)** · Tiket: P0.02 (lanjutan D5/D6) + D7b · Branch: `feat/d8-case-open-flow`
 
 Sumber: `docs/Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` (langkah 1–4 alur kerja, state machine penugasan, ERD 2),
 `docs/schema/alur-kerja-kasus.png`, `docs/schema/sm-penugasan-dokter.png`, dan mockup
@@ -9,11 +9,11 @@ Sumber: `docs/Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` (langkah 1–4 alur ker
 Perubahan dari rev. 1: jawaban Anda "ikuti saran" untuk 5 pertanyaan sudah dimasukkan (§11); dua mockup baru
 menambah **layar Site Medic** (ponsel) sehingga cakupan dipecah menjadi 3 modul (§0) agar bisa dikirim dan diuji bertahap.
 
-## 0.1 Koreksi dari review (rev. 3, mengalahkan teks lain di dokumen ini)
+## 0.1 Koreksi dari review (rev. 3/4, mengalahkan teks lain di dokumen ini)
 
 Sumber kebenaran: `Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` dan mockup `docs/mockup-medsa/*.html`.
 
-1. **Desain browser, bukan ponsel.** `LaporCepat.html` dan `Assessment.html` hanya acuan tampilan isi layar. Di ponsel pun yang tampil tetap desain browser (menu samping `DesktopLayout`, token `index.css`, responsif biasa). **Tidak ada `MobileLayout`.**
+1. **Site Medic = tampilan ponsel (mobile-first), role lain desktop.** Sesuai Rancangan Teknis ("Frontend dibagi per role: Site Medic mobile-first, role lain desktop") dan tabel layar (Lapor Cepat dan Assessment untuk "Site Medic (ponsel)"). Layar Site Medic memakai **`MobileLayout`**: header gelap satu baris (kembali, judul, kapal · nama), tanpa menu samping, kartu penuh lebar, tombol aksi utama menempel di bawah layar, target sentuh ≥ 44 px, input 44 px. Alarm Center, Dokter, dst tetap `DesktopLayout`. (Rev. 3 sempat menulis sebaliknya; itu salah tafsir dan dibatalkan.)
 2. **Dokter diisi dan ditugaskan oleh Alarm Center**: kolom Dokter di antrean `Main.html`, kartu Dokter di panel kasus.
 3. **Jenis kejadian = kotak centang (boleh lebih dari satu)** seperti `LaporCepat.html`. Kolom `incident_type` (satu nilai) diganti `incident_types` (larik) lewat migrasi `006`. Kode: `INJURY`, `ILLNESS`, `POISONING`, `OTHER`.
 4. **Alarm Center yang membuka kasus** (`POST /cases` tetap hanya Alarm Center).
@@ -28,7 +28,7 @@ Satu permintaan kini mencakup tiga kemampuan yang bisa dikirim dan diuji sendiri
 | Modul | Tanggung jawab | Bergantung pada | Mockup |
 | --- | --- | --- | --- |
 | `case-open` | Laporan jadi kasus: konfirmasi kapal, buat/tautkan, PIC, **snapshot posisi** | (sudah ada D5/D6) | `Main.html`, `LaporCepat.html` (sisi penerima) |
-| `lapor-cepat` | **Layar Site Medic (desain browser)** untuk membuat laporan → membuat kasus | `case-open` | `LaporCepat.html` |
+| `lapor-cepat` | **Layar Site Medic (tampilan ponsel)** untuk membuat laporan → membuat kasus | `case-open` | `LaporCepat.html` |
 | `doctor-handoff` | **Menugaskan dokter**, respons dokter, REASSIGN; **assessment Site Medic + vital → "Kirim ke dokter"**; layar dokter | `case-open`, `lapor-cepat` | `Assessment.html`, `DetailKasus.html`, `sm-penugasan-dokter.png` |
 
 Urutan: `case-open` → `lapor-cepat` → `doctor-handoff`. Tiap modul diuji dan di-commit sebelum yang berikut.
@@ -48,7 +48,7 @@ Yang **belum ada** dan dibangun:
 | # | Kemampuan | Pengguna | Modul |
 | --- | --- | --- | --- |
 | A | **Snapshot posisi** saat kasus dibuka / kapal dikonfirmasi | Sistem | `case-open` |
-| B | **Layar Lapor Cepat** (desain browser): kondisi, jenis kejadian, keluhan, pasien (opsional), waktu kejadian, nomor balik → kirim | Site Medic | `lapor-cepat` |
+| B | **Layar Lapor Cepat** (tampilan ponsel): kondisi, jenis kejadian, keluhan, pasien (opsional), waktu kejadian, nomor balik → kirim | Site Medic | `lapor-cepat` |
 | C | **Antrean laporan Lapor Cepat** di Alarm Center menjadi kasus (sudah ada sebagian) + penanda kondisi Gawat | Alarm Center | `case-open` |
 | D | **Penugasan dokter** dari panel kasus + kolom Dokter di antrean | Alarm Center | `doctor-handoff` |
 | E | **Respons dokter** terima/tolak/mulai/selesai + layar "Kasus saya" | Dokter | `doctor-handoff` |
@@ -95,6 +95,7 @@ medevac-backend/app/
   services/case_service.py        snapshot di create_case / VERIFY_VESSEL
   api/v1/assignments.py           (baru)
 medevac-frontend/src/
+  layouts/MobileLayout.tsx        (baru) header gelap + isi + bilah aksi bawah (Site Medic)
   features/lapor/                 (baru) LaporCepatPage.tsx, api.ts
   features/assessment/            (baru, modul doctor-handoff) AssessmentPage.tsx
   features/cases/                 CaseDetail (+Posisi, +Dokter), AssignDoctor.tsx, QueueTable (+kolom Dokter)
@@ -132,7 +133,7 @@ Tiap aksi: lock `FOR UPDATE` → validasi → update → `case_events` (`event_a
 
 ## 6. Layar Lapor Cepat (`lapor-cepat`, dari `LaporCepat.html`)
 
-Desain browser (koreksi 1): `DesktopLayout`, kartu satu kolom ber-lebar-maks, tombol "Kirim ke Alarm Center" di akhir form:
+Tampilan ponsel (koreksi 1), `MobileLayout`, satu kolom penuh lebar, tombol "Kirim ke Alarm Center" menempel di bawah layar. Di layar lebar (browser desktop) kolom dipusatkan dengan lebar maksimum ±480 px agar tetap terbaca:
 
 - Header: "Lapor Cepat", `VSL-003, [Nama kapal], Hendra (Site Medic)` dan tombol kembali.
 - Banner: "Kirim laporan singkat dulu. Assessment dan vital bisa dilengkapi setelah kasus dibuka."
@@ -143,8 +144,8 @@ Desain browser (koreksi 1): `DesktopLayout`, kartu satu kolom ber-lebar-maks, to
 - Tombol **"Kirim ke Alarm Center"**; sukses → layar konfirmasi "Laporan terkirim" + tombol "Buat laporan baru".
 - Kunci idempotensi satu per isian (pola yang sama dengan `CallForm`): kirim ulang setelah gagal tidak menggandakan laporan.
 - Teks posisi: "Posisi kapal: …" hanya bila ada data; jika tidak "Posisi kapal belum tersedia" (lihat asumsi 1).
-- A11y: tombol radio berkelompok dengan `fieldset`/`legend`, target sentuh ≥ 44 px, label terlihat, error di samping kolom, `aria-live` untuk status kirim. Diuji di 320, 768, 1440 px.
-- Menu `SITE_MEDIC`: "Lapor Cepat" (halaman awal). "Kasus aktif" (daftar kasus kapalnya, jalan masuk ke Assessment) menyusul di modul `doctor-handoff`.
+- A11y: tombol radio berkelompok dengan `fieldset`/`legend`, target sentuh ≥ 44 px, label terlihat, error di samping kolom, `aria-live` untuk status kirim. Diuji di 320, 430, 768, 1440 px.
+- Navigasi `SITE_MEDIC` tanpa menu samping: halaman awal = Lapor Cepat; tombol kembali di header. "Kasus aktif" (daftar kasus kapalnya, jalan masuk ke Assessment) menyusul di modul `doctor-handoff`.
 
 ## 7. Layar Assessment & "Kirim ke dokter" (`doctor-handoff`, dari `Assessment.html`)
 
@@ -185,7 +186,7 @@ Ikuti pola D5/D6: `XxxIn`/`XxxOut`, service memegang transaksi dan `commit()`, r
 ## 12. Urutan kerja (irisan vertikal; tiap irisan diuji, lalu di-commit)
 
 1. **`case-open`**: snapshot posisi (model, repo, dipanggil di `create_case`/`VERIFY_VESSEL`, `PUT /cases/{id}/position`, kartu "Posisi" di panel).
-2. **`lapor-cepat`**: `LaporCepatPage` di `DesktopLayout` + menu Site Medic + test (+ migrasi `006` jenis kejadian ganda).
+2. **`lapor-cepat`**: `MobileLayout` + `LaporCepatPage` + rute Site Medic + test (+ migrasi `006` jenis kejadian ganda).
 3. **`doctor-handoff` a**: state machine + `assignment_service` + `POST /cases/{id}/doctor-assignments` + `GET /doctors/on-duty`.
 4. **`doctor-handoff` b**: aksi dokter + REASSIGN + akses dokter ke kasus.
 5. **`doctor-handoff` c**: kartu Dokter di panel + kolom Dokter di antrean.
@@ -194,7 +195,7 @@ Ikuti pola D5/D6: `XxxIn`/`XxxOut`, service memegang transaksi dan `commit()`, r
 
 ## 13. Kriteria sukses
 
-- Site Medic dapat mengirim Lapor Cepat dari layar browser (320–1440 px) dan laporan muncul di antrean Alarm Center; kirim ulang tidak menggandakan.
+- Site Medic dapat mengirim Lapor Cepat dari ponsel (≥ 320 px) dan layar lebar (kolom dipusatkan) dan laporan muncul di antrean Alarm Center; kirim ulang tidak menggandakan.
 - Membuka kasus menyimpan snapshot posisi atau menandainya belum tersedia, tanpa memblokir.
 - Alarm Center dapat menugaskan dokter jaga; dua penugasan aktif pada satu kasus mustahil (diuji di DB); `REASSIGN` satu transaksi dengan alasan + pengganti; riwayat tetap.
 - Dokter hanya melihat dan menindak kasus penugasannya; kehilangan akses tulis setelah dialihkan.
