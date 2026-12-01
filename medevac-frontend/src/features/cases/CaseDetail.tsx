@@ -96,7 +96,8 @@ export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () =>
 
           <PositionCard caseId={c.id} position={c.position} canRecord={session?.context?.role_code === 'ALARM_CENTER' && !!c.vessel && c.operational_status !== 'CLOSED'} />
 
-          <CaseActions c={c} />
+          {/* Case status actions belong to Alarm Center; the server refuses them for a doctor. */}
+          {session?.context?.role_code === 'ALARM_CENTER' && <CaseActions c={c} />}
 
           <div>
             <h3 className="text-sm font-semibold">Riwayat</h3>

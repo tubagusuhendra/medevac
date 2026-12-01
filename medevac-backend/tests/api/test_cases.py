@@ -288,13 +288,24 @@ def test_only_alarm_center_runs_case_actions(
                             headers=h)) == (403, "FORBIDDEN_ROLE")  # fmt: skip
 
 
-@pytest.mark.parametrize("role", ["ADMIN", "DOCTOR"])
-def test_admin_and_unassigned_doctor_cannot_read_cases(
-    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, role: str
+def test_admin_cannot_read_cases(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
 ) -> None:
     case = _case(client, alarm, None, vessel_id=str(vessel))
-    h = _auth(db, role)
+    h = _auth(db, "ADMIN")
     assert _err(client.get(f"/v1/cases/{case['id']}", headers=h)) == (403, "FORBIDDEN_ROLE")
+    assert _err(client.get("/v1/cases", headers=h)) == (403, "FORBIDDEN_ROLE")
+
+
+def test_unassigned_doctor_cannot_read_a_case_or_the_queue(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    """A doctor reads only assigned cases: 404 (not 403) on detail so existence is not leaked,
+    and no access to the queue list at all."""
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    h = _auth(db, "DOCTOR")
+    assert _err(client.get(f"/v1/cases/{case['id']}", headers=h)) == (404, "NOT_FOUND")
+    assert _err(client.get(f"/v1/cases/{case['id']}/events", headers=h)) == (404, "NOT_FOUND")
     assert _err(client.get("/v1/cases", headers=h)) == (403, "FORBIDDEN_ROLE")
 
 

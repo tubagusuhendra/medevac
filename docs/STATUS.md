@@ -57,3 +57,5 @@ Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test oto
 | 2026-12-01 | Performa antrean: migrasi `005` (dua index) memangkas `GET /v1/cases` 153 → 8 ms di 50 ribu kasus. Temuan terbuka: polling infinite query me-refetch semua halaman yang sudah dimuat (linear: 5 halaman ≈ 57 ms/107 KB per 10 detik, 40 halaman ≈ 528 ms/853 KB) |
 | 2026-12-02 | Bug: durasi antrean tidak berhenti saat kasus ditutup. Perbaikan: `closed_at` di `CaseOut` (dari event `CLOSE`), durasi berhenti di situ dan jalan lagi setelah `REOPEN` |
 | 2026-12-02 | Satu branch `feat/d8-case-open-flow` memuat FE + BE agar mudah diuji; branch/PR lama (#4–#10) tidak diubah |
+| 2026-12-02 | Penugasan dokter: dokter jaga hanya disarankan (utama dulu), Alarm Center memilih; menugaskan butuh PIC; `DECLINE` tanpa fallback otomatis ke cadangan; dokter membaca kasus lewat penugasan (bukan kapal) |
+| 2026-12-02 | Posisi GPS: snapshot manual + "belum tersedia" sampai P0.06 (`vessel_positions` belum dibuat) |

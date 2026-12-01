@@ -30,7 +30,11 @@ CASE_READERS = ("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK", "VIEWER")
 AlarmCenter = Annotated[Principal, Depends(require_role("ALARM_CENTER"))]
 Reporter = Annotated[Principal, Depends(require_role("SITE_MEDIC", "ALARM_CENTER"))]
 CaseReader = Annotated[Principal, Depends(require_role(*CASE_READERS))]
-EventReader = Annotated[Principal, Depends(require_role("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK"))]
+# Doctors read only the cases assigned to them (visible_case checks the assignment).
+DetailReader = Annotated[Principal, Depends(require_role(*CASE_READERS, "DOCTOR"))]
+EventsReader = Annotated[
+    Principal, Depends(require_role("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK", "DOCTOR"))
+]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Cursor = Annotated[str | None, Query(description="next_cursor dari halaman sebelumnya")]
 
@@ -346,7 +350,7 @@ def _detail(db: DbDep, c: Case) -> CaseDetailOut:
 
 
 @router.get("/cases/{case_id}", summary="Detail kasus (+ snapshot posisi)")
-def get_case(case_id: Uuid, p: CaseReader, db: DbDep) -> ApiResponse[CaseDetailOut]:
+def get_case(case_id: Uuid, p: DetailReader, db: DbDep) -> ApiResponse[CaseDetailOut]:
     return ok(_detail(db, svc.visible_case(db, p, case_id)))
 
 
@@ -365,7 +369,7 @@ def record_position(
 
 
 @router.get("/cases/{case_id}/events", summary="Riwayat kasus (urut waktu kejadian)")
-def list_case_events(case_id: Uuid, p: EventReader, db: DbDep) -> ApiResponse[list[CaseEventOut]]:
+def list_case_events(case_id: Uuid, p: EventsReader, db: DbDep) -> ApiResponse[list[CaseEventOut]]:
     svc.visible_case(db, p, case_id)
     events: list[CaseEvent] = repo.list_case_events(db, case_id)
     return ok([CaseEventOut.model_validate(e) for e in events])

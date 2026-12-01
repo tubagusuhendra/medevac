@@ -335,7 +335,7 @@ Implementasi D5: `domain/state_machines.py` (tabel transisi), `services/case_ser
 `POST /cases` membuka kasus dari laporan (`intake_report_id`), opsional `vessel_id` (= VERIFY_VESSEL) dan `claim` dalam transaksi yang sama.
 `CaseOut.reported_at` (laporan pertama) dan `closed_at` (`event_at` `CLOSE` terbaru selama status `CLOSED`, selain itu `null`): durasi antrean = `(closed_at ?? sekarang) − reported_at`. Durasi berhenti saat `CLOSE` dan berjalan lagi setelah `REOPEN`; FE tidak menghitung dari status.
 Kasus di luar cakupan atau dengan kapal belum terverifikasi (hanya terlihat cakupan semua kapal) → 404, bukan 403, agar keberadaannya tidak bocor.
-Akses baca kasus: Alarm Center, Site Medic, PJ Klinik, Viewer (Viewer tanpa riwayat). Dokter lewat penugasan (D7). Admin ditolak.
+Akses baca kasus: Alarm Center, Site Medic, PJ Klinik, Viewer (Viewer tanpa riwayat). **Dokter** membaca detail dan riwayat hanya untuk kasus yang pernah ditugaskan kepadanya (cakupannya penugasan, bukan kapal; kasus lain di kapal yang sama dibalas 404) dan tidak punya akses ke daftar antrean; aksi tulis hanya lewat penugasannya. Admin ditolak.
 Idempotency intake: key sama + payload sama → 200 dengan laporan lama; payload beda → 409 `DUPLICATE_REQUEST`. Header wajib untuk `QUICK_REPORT`.
 
 ### Penugasan dokter
@@ -452,3 +452,7 @@ Semua dibaca dari `medevac-backend/.env` (salin dari `.env.example`). Tidak ada 
 | PJ Klinik | Akses ringkasan rujukan | Belum diimplementasi |
 | Vendor | Format HL7 Contec, protokol GPS | Belum diimplementasi |
 | Pertamina | Akses peta untuk Viewer, retensi data | Peta nonaktif untuk Viewer |
+
+### Penugasan dokter (`app/api/v1/assignments.py`, `services/assignment_service.py`)
+
+`GET /doctors/on-duty` (Alarm Center, utama dulu lalu cadangan, hanya saran), `POST /cases/{id}/doctor-assignments` (Alarm Center; kasus harus ber-PIC dan `IN_PROGRESS`), `GET /cases/{id}/doctor-assignments`, `POST /doctor-assignments/{id}/actions` (dokter ybs: `ACCEPT`/`DECLINE`/`START_CONSULT`/`COMPLETE`; Alarm Center: `REASSIGN` dengan alasan + pengganti dalam satu transaksi), `GET /doctors/me/cases`. Satu dokter aktif per kasus dijaga index DB `uq_doctor_assignments_active` plus kunci baris kasus (selalu kasus dulu, baru penugasan). `DECLINE` mengembalikan kasus ke menunggu dokter, tanpa eskalasi otomatis (`TODO(SOP)`). `CaseOut.doctor` dimuat dengan satu query per halaman antrean. FE: kolom Dokter di antrean, `DoctorCard` di panel (Alarm Center), `/` untuk role Dokter = `MyCasesPage` ("Kasus saya").

@@ -30,7 +30,7 @@ export function PositionCard({ caseId, position, canRecord }: { caseId: string; 
   }
 
   return (
-    <div className="border-y border-line-soft py-4">
+    <div className="border-b border-line-soft pb-4">
       <h3 className="text-sm font-semibold">Posisi kapal</h3>
       {position ? (
         <p className="mt-1.5 text-sm">

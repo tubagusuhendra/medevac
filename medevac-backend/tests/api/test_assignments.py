@@ -364,6 +364,56 @@ def test_queue_list_carries_the_doctor_without_extra_queries(
     assert rows[without]["doctor"] is None
 
 
+# ---------------------------------------------------------------- doctor reads the case
+
+
+def test_doctor_reads_detail_and_history_only_of_cases_assigned_to_them(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    mine, mine_h = doctor(db, name="dr. Saya")
+    mine_case, other_case = _open_case(client, alarm, vessel), _open_case(client, alarm, vessel)
+    _assign(client, alarm, mine_case, mine)
+
+    detail = client.get(f"/v1/cases/{mine_case}", headers=mine_h)
+    assert detail.status_code == 200 and detail.json()["data"]["doctor"]["full_name"] == "dr. Saya"
+    assert client.get(f"/v1/cases/{mine_case}/events", headers=mine_h).status_code == 200
+    # Another case on the very same vessel is invisible: scope is the assignment, not the vessel.
+    assert err(client.get(f"/v1/cases/{other_case}", headers=mine_h)) == (404, "NOT_FOUND")
+    assert err(client.get(f"/v1/cases/{other_case}/events", headers=mine_h)) == (404, "NOT_FOUND")
+
+
+def test_doctor_keeps_read_but_not_write_access_after_reassign(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    old, old_h = doctor(db, name="dr. Lama")
+    new, _ = doctor(db, name="dr. Baru")
+    cid = _open_case(client, alarm, vessel)
+    aid = _assign(client, alarm, cid, old).json()["data"]["id"]
+    _reassign(client, alarm, aid, reason="Dialihkan", to=new)
+    assert (
+        client.get(f"/v1/cases/{cid}", headers=old_h).status_code == 200
+    )  # history stays readable
+    for action in ("ACCEPT", "START_CONSULT", "COMPLETE"):
+        assert err(_act(client, old_h, aid, action=action)) == (422, "INVALID_TRANSITION")
+    # Doctors never run case actions or touch the position: those stay with Alarm Center.
+    assert err(
+        client.post(f"/v1/cases/{cid}/actions", json={"action": "CLAIM"}, headers=old_h)
+    ) == (
+        403,
+        "FORBIDDEN_ROLE",
+    )
+    pos = {"lat": "-1.1", "lon": "117.1"}
+    assert err(client.post(f"/v1/cases/{cid}/position", json=pos, headers=old_h)) == (
+        403,
+        "FORBIDDEN_ROLE",
+    )
+
+
+def test_doctor_cannot_list_the_whole_queue(client: TestClient, db: Session) -> None:
+    _, dh = doctor(db)
+    assert err(client.get("/v1/cases", headers=dh)) == (403, "FORBIDDEN_ROLE")
+
+
 # ---------------------------------------------------------------- concurrency (real commits)
 
 

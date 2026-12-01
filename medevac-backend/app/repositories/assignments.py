@@ -98,3 +98,15 @@ def for_doctor(db: Session, doctor_id: uuid.UUID) -> list[DoctorAssignment]:
             .limit(100)
         )
     )
+
+
+def doctor_has_case(db: Session, doctor_id: uuid.UUID, case_id: uuid.UUID) -> bool:
+    """True if this doctor is or ever was assigned to the case (read access, not write)."""
+    return (
+        db.scalar(
+            select(DoctorAssignment.id)
+            .where(DoctorAssignment.doctor_id == doctor_id, DoctorAssignment.case_id == case_id)
+            .limit(1)
+        )
+        is not None
+    )

@@ -34,7 +34,7 @@ export function DoctorCard({ c, canAssign }: { c: CaseOut; canAssign: boolean })
   }
 
   return (
-    <div className="border-b border-line-soft pb-4">
+    <div className="border-y border-line-soft py-4">
       <h3 className="text-sm font-semibold">Dokter</h3>
       {active ? (
         <p className="mt-1.5 text-sm">
@@ -43,7 +43,11 @@ export function DoctorCard({ c, canAssign }: { c: CaseOut; canAssign: boolean })
         </p>
       ) : (
         <p className="mt-1.5 text-sm text-muted">
-          {assignable || !canAssign ? 'Belum ada dokter ditugaskan.' : 'Dokter dapat ditugaskan setelah kasus diambil PIC.'}
+          {!canAssign
+            ? 'Tidak ada dokter aktif pada kasus ini.'
+            : assignable
+              ? 'Belum ada dokter ditugaskan.'
+              : 'Dokter dapat ditugaskan setelah kasus diambil PIC.'}
         </p>
       )}
 
