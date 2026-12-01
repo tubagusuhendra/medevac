@@ -48,7 +48,8 @@ def get_intake_for_update(db: Session, intake_id: uuid.UUID) -> IntakeReport | N
 def _page[T](
     q: Select[T], created: Any, id_: Any, cursor: tuple[datetime, uuid.UUID] | None
 ) -> Select[T]:
-    """Keyset pagination, newest first."""
+    """Keyset pagination, newest first. Callers fetch `limit + 1` rows: the extra row only proves
+    there is a next page (see `page_of` in the API layer)."""
     if cursor is not None:
         q = q.where(tuple_(created, id_) < tuple_(*cursor))
     return q.order_by(created.desc(), id_.desc())
@@ -61,7 +62,7 @@ def list_unlinked_intakes(
         IntakeReport.case_id.is_(None), in_scope(IntakeReport.vessel_id, scope)
     )
     return list(
-        db.scalars(_page(q, IntakeReport.received_at, IntakeReport.id, cursor).limit(limit))
+        db.scalars(_page(q, IntakeReport.received_at, IntakeReport.id, cursor).limit(limit + 1))
     )
 
 
@@ -78,7 +79,7 @@ def list_cases(
         stmt = stmt.where(Case.operational_status.in_(statuses))
     if q:
         stmt = stmt.where(Case.case_no.ilike(f"%{q}%"))
-    return list(db.scalars(_page(stmt, Case.created_at, Case.id, cursor).limit(limit)))
+    return list(db.scalars(_page(stmt, Case.created_at, Case.id, cursor).limit(limit + 1)))
 
 
 def get_case(db: Session, case_id: uuid.UUID, *, for_update: bool = False) -> Case | None:

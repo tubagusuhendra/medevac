@@ -3,7 +3,7 @@
 import base64
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -42,12 +42,19 @@ def _decode_cursor(raw: str | None) -> tuple[datetime, uuid.UUID] | None:
         raise AppError(422, "VALIDATION_ERROR", "cursor tidak valid") from e
 
 
-def _meta(rows: list[Any], at: str, limit: int) -> PageMeta:
-    if len(rows) < limit:
-        return PageMeta(next_cursor=None, limit=limit)
-    last = rows[-1]
+class _Row(Protocol):
+    id: uuid.UUID
+
+
+def page_of[T: _Row](rows: list[T], at: str, limit: int) -> tuple[list[T], PageMeta]:
+    """`rows` holds up to `limit + 1` items. An extra item means another page exists, so a cursor
+    is only handed out then (no empty last page when the total is a multiple of `limit`)."""
+    page = rows[:limit]
+    if len(rows) <= limit:
+        return page, PageMeta(next_cursor=None, limit=limit)
+    last = page[-1]
     raw = f"{getattr(last, at).isoformat()}|{last.id}"
-    return PageMeta(next_cursor=base64.urlsafe_b64encode(raw.encode()).decode(), limit=limit)
+    return page, PageMeta(next_cursor=base64.urlsafe_b64encode(raw.encode()).decode(), limit=limit)
 
 
 # ---------------------------------------------------------------- master
@@ -164,8 +171,10 @@ def list_intakes(
     assert p.scope is not None
     if not unlinked:
         raise AppError(422, "VALIDATION_ERROR", "Saat ini hanya unlinked=true yang didukung")
-    rows = repo.list_unlinked_intakes(db, p.scope, _decode_cursor(cursor), limit)
-    return ok([IntakeOut.model_validate(r) for r in rows], _meta(rows, "received_at", limit))
+    rows, meta = page_of(
+        repo.list_unlinked_intakes(db, p.scope, _decode_cursor(cursor), limit), "received_at", limit
+    )
+    return ok([IntakeOut.model_validate(r) for r in rows], meta)
 
 
 # ---------------------------------------------------------------- cases
@@ -261,8 +270,12 @@ def list_cases(
     limit: Limit = 50,
 ) -> ApiResponse[list[CaseOut]]:
     assert p.scope is not None
-    rows = repo.list_cases(db, p.scope, list(status or []), q, _decode_cursor(cursor), limit)
-    return ok([_case(c) for c in rows], _meta(rows, "created_at", limit))
+    rows, meta = page_of(
+        repo.list_cases(db, p.scope, list(status or []), q, _decode_cursor(cursor), limit),
+        "created_at",
+        limit,
+    )
+    return ok([_case(c) for c in rows], meta)
 
 
 @router.get("/cases/{case_id}", summary="Detail kasus")

@@ -387,6 +387,39 @@ def test_list_filters_and_cursor(client: TestClient, db: Session, alarm: H) -> N
     assert _err(client.get("/v1/cases?cursor=bad", headers=scoped)) == (422, "VALIDATION_ERROR")
 
 
+def test_cursor_ends_exactly_on_last_row(client: TestClient, db: Session, alarm: H) -> None:
+    """When the rows are an exact multiple of `limit`, the last page must not hand out a cursor
+    that leads to an empty page."""
+    v = _vessel(db)
+    scoped = _auth(db, "ALARM_CENTER", v)
+    made = [_case(client, alarm, None, vessel_id=str(v)) for _ in range(4)]
+
+    page1 = client.get("/v1/cases?limit=2", headers=scoped).json()
+    assert len(page1["data"]) == 2 and page1["meta"]["next_cursor"]
+    page2 = client.get(f"/v1/cases?limit=2&cursor={page1['meta']['next_cursor']}",
+                       headers=scoped).json()  # fmt: skip
+    assert len(page2["data"]) == 2
+    assert page2["meta"]["next_cursor"] is None  # no empty third page
+    got = [c["id"] for c in page1["data"] + page2["data"]]
+    assert sorted(got) == sorted(c["id"] for c in made)
+
+    # Fewer rows than the limit, and exactly `limit` rows: both end without a cursor.
+    assert client.get("/v1/cases?limit=5", headers=scoped).json()["meta"]["next_cursor"] is None
+    assert client.get("/v1/cases?limit=4", headers=scoped).json()["meta"]["next_cursor"] is None
+    assert client.get("/v1/cases?limit=3", headers=scoped).json()["meta"]["next_cursor"]
+
+
+def test_intake_cursor_ends_exactly_on_last_row(client: TestClient, db: Session, alarm: H) -> None:
+    v = _vessel(db)
+    scoped = _auth(db, "ALARM_CENTER", v)
+    for _ in range(2):
+        resp = client.post("/v1/intake-reports", json={"channel": "PHONE", "vessel_id": str(v)},
+                           headers=alarm)  # fmt: skip
+        assert resp.status_code == 201
+    page = client.get("/v1/intake-reports?limit=2", headers=scoped).json()
+    assert len(page["data"]) == 2 and page["meta"]["next_cursor"] is None
+
+
 def test_vessel_suggestion_by_phone(client: TestClient, db: Session, alarm: H) -> None:
     v = _vessel(db)
     phone = f"+62-{uuid.uuid4().hex[:6]}"
