@@ -55,3 +55,4 @@ Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test oto
 | 2026-12-01 | FE "Simpan dan ambil kasus" = 2 request (intake lalu `POST /cases` dengan `claim`). Bila langkah kedua gagal, laporan tetap tersimpan dan muncul di antrean sebagai laporan belum tertaut. Menautkan ke kasus yang sudah ber-PIC tidak menjalankan CLAIM/TAKEOVER |
 | 2026-12-01 | Endpoint backend, rute frontend, dan query param bahasa Inggris (`/login`, `/select-context`, `?case=`); label UI tetap bahasa Indonesia |
 | 2026-12-01 | FE: `QueryClient` dibuat per mount `App` (bukan modul), agar cache tidak bocor antar test |
+| 2026-12-01 | Performa antrean: migrasi `005` (dua index) memangkas `GET /v1/cases` 153 → 8 ms di 50 ribu kasus. Temuan terbuka: polling infinite query me-refetch semua halaman yang sudah dimuat (linear: 5 halaman ≈ 57 ms/107 KB per 10 detik, 40 halaman ≈ 528 ms/853 KB) |
