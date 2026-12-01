@@ -276,8 +276,13 @@ describe('detail kasus di panel kanan', () => {
     expect(window.location.search).toBe(`?case=${c.id}`)
     expect(screen.queryByRole('heading', { name: 'Catat telepon masuk' })).not.toBeInTheDocument()
     expect(within(panel).getByText('Dalam penanganan')).toBeInTheDocument()
-    expect(await within(panel).findByText('Diambil')).toBeInTheDocument()
-    expect(within(panel).getByText(/\(Perkiraan\)/)).toBeInTheDocument()
+    // History is its own card, a sibling placed below the detail card (not inside it).
+    const history = (await screen.findByRole('heading', { level: 2, name: 'Riwayat' })).closest('section') as HTMLElement
+    expect(panel.contains(history)).toBe(false)
+    expect(panel.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(await within(history).findByText('Diambil')).toBeInTheDocument()
+    expect(within(history).getByText(/\(Perkiraan\)/)).toBeInTheDocument()
+    expect(within(panel).queryByText('Diambil')).not.toBeInTheDocument()
     // Not PIC: may take over (reason required), may not mark ready.
     expect(within(panel).getByRole('button', { name: 'Ambil alih' })).toBeInTheDocument()
     expect(within(panel).queryByRole('button', { name: 'Tandai siap ditutup' })).not.toBeInTheDocument()
@@ -488,6 +493,13 @@ describe('posisi kapal di panel', () => {
     render(<App />)
     expect(await screen.findByText('-1,2741; 117,3920')).toBeInTheDocument()
     expect(screen.getByText(/Dicatat manual, diukur/)).toBeInTheDocument()
+  })
+
+  it('shows an empty history card instead of nothing when a case has no events yet', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS' })
+    open(c)
+    render(<App />)
+    expect(await screen.findByText('Belum ada riwayat.')).toBeInTheDocument()
   })
 
   it('labels the position event in the history instead of showing the raw code', async () => {
