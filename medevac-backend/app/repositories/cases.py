@@ -8,7 +8,7 @@ from sqlalchemy import ColumnElement, Select, select, true, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.core.request_id import request_id_ctx
-from app.models.access import UserRoleScope, Vessel
+from app.models.access import UserRoleScope
 from app.models.cases import (
     Case,
     CaseEvent,
@@ -17,7 +17,6 @@ from app.models.cases import (
     MedevacRequest,
     OutboxEvent,
     RefCode,
-    VesselContact,
 )
 
 ACTIVE_ASSIGNMENT = ("ASSIGNED", "ACCEPTED", "IN_CONSULTATION")
@@ -31,26 +30,6 @@ def in_scope(
     """Same rule as `Principal.can_see_vessel`: NULL scope vessel = all vessels. Rows with
     an unknown vessel (NULL) are therefore visible only to all-vessel scopes."""
     return true() if scope.vessel_id is None else col == scope.vessel_id
-
-
-def list_vessels(db: Session, scope: UserRoleScope, phone: str | None) -> list[Vessel]:
-    q = select(Vessel).where(in_scope(Vessel.id, scope)).order_by(Vessel.code)
-    if phone:
-        q = q.where(
-            Vessel.id.in_(
-                select(VesselContact.vessel_id).where(
-                    VesselContact.phone == phone, VesselContact.active
-                )
-            )
-        )
-    return list(db.scalars(q))
-
-
-def list_ref_codes(db: Session, group: str | None) -> list[RefCode]:
-    q = select(RefCode).where(RefCode.active).order_by(RefCode.code_group, RefCode.sort_order)
-    if group:
-        q = q.where(RefCode.code_group == group)
-    return list(db.scalars(q))
 
 
 def is_ref_code(db: Session, group: str, code: str) -> bool:
@@ -69,7 +48,8 @@ def get_intake_for_update(db: Session, intake_id: uuid.UUID) -> IntakeReport | N
 def _page[T](
     q: Select[T], created: Any, id_: Any, cursor: tuple[datetime, uuid.UUID] | None
 ) -> Select[T]:
-    """Keyset pagination, newest first."""
+    """Keyset pagination, newest first. Callers fetch `limit + 1` rows: the extra row only proves
+    there is a next page (see `page_of` in the API layer)."""
     if cursor is not None:
         q = q.where(tuple_(created, id_) < tuple_(*cursor))
     return q.order_by(created.desc(), id_.desc())
@@ -82,7 +62,7 @@ def list_unlinked_intakes(
         IntakeReport.case_id.is_(None), in_scope(IntakeReport.vessel_id, scope)
     )
     return list(
-        db.scalars(_page(q, IntakeReport.received_at, IntakeReport.id, cursor).limit(limit))
+        db.scalars(_page(q, IntakeReport.received_at, IntakeReport.id, cursor).limit(limit + 1))
     )
 
 
@@ -99,7 +79,7 @@ def list_cases(
         stmt = stmt.where(Case.operational_status.in_(statuses))
     if q:
         stmt = stmt.where(Case.case_no.ilike(f"%{q}%"))
-    return list(db.scalars(_page(stmt, Case.created_at, Case.id, cursor).limit(limit)))
+    return list(db.scalars(_page(stmt, Case.created_at, Case.id, cursor).limit(limit + 1)))
 
 
 def get_case(db: Session, case_id: uuid.UUID, *, for_update: bool = False) -> Case | None:

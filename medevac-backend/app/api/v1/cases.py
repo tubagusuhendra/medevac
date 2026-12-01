@@ -3,12 +3,12 @@
 import base64
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from app.auth.deps import DbDep, Principal, PrincipalDep, require_role
+from app.auth.deps import DbDep, Principal, require_role
 from app.core.errors import AppError
 from app.core.response import ApiResponse, PageMeta, ok
 from app.domain.state_machines import CaseAction, CaseStatus
@@ -42,12 +42,19 @@ def _decode_cursor(raw: str | None) -> tuple[datetime, uuid.UUID] | None:
         raise AppError(422, "VALIDATION_ERROR", "cursor tidak valid") from e
 
 
-def _meta(rows: list[Any], at: str, limit: int) -> PageMeta:
-    if len(rows) < limit:
-        return PageMeta(next_cursor=None, limit=limit)
-    last = rows[-1]
+class _Row(Protocol):
+    id: uuid.UUID
+
+
+def page_of[T: _Row](rows: list[T], at: str, limit: int) -> tuple[list[T], PageMeta]:
+    """`rows` holds up to `limit + 1` items. An extra item means another page exists, so a cursor
+    is only handed out then (no empty last page when the total is a multiple of `limit`)."""
+    page = rows[:limit]
+    if len(rows) <= limit:
+        return page, PageMeta(next_cursor=None, limit=limit)
+    last = page[-1]
     raw = f"{getattr(last, at).isoformat()}|{last.id}"
-    return PageMeta(next_cursor=base64.urlsafe_b64encode(raw.encode()).decode(), limit=limit)
+    return page, PageMeta(next_cursor=base64.urlsafe_b64encode(raw.encode()).decode(), limit=limit)
 
 
 # ---------------------------------------------------------------- master
@@ -59,32 +66,6 @@ class VesselOut(BaseModel):
     id: Uuid
     code: str = Field(examples=["VSL-003"])
     name: str
-
-
-class RefCodeOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    code_group: str = Field(examples=["PRIORITY"])
-    code: str = Field(examples=["RED"])
-    label: str = Field(examples=["Merah"])
-    sort_order: int
-
-
-@router.get("/vessels", summary="Kapal dalam cakupan; `phone` = saran kapal dari nomor penelepon")
-def list_vessels(
-    p: PrincipalDep,
-    db: DbDep,
-    phone: Annotated[str | None, Query(max_length=40, examples=["+62-000-003"])] = None,
-) -> ApiResponse[list[VesselOut]]:
-    assert p.scope is not None
-    return ok([VesselOut.model_validate(v) for v in repo.list_vessels(db, p.scope, phone)])
-
-
-@router.get("/ref-codes", summary="Kode referensi aktif (mis. PRIORITY)")
-def list_ref_codes(
-    _: PrincipalDep, db: DbDep, group: Annotated[str | None, Query(examples=["PRIORITY"])] = None
-) -> ApiResponse[list[RefCodeOut]]:
-    return ok([RefCodeOut.model_validate(r) for r in repo.list_ref_codes(db, group)])
 
 
 # ---------------------------------------------------------------- intake
@@ -190,8 +171,10 @@ def list_intakes(
     assert p.scope is not None
     if not unlinked:
         raise AppError(422, "VALIDATION_ERROR", "Saat ini hanya unlinked=true yang didukung")
-    rows = repo.list_unlinked_intakes(db, p.scope, _decode_cursor(cursor), limit)
-    return ok([IntakeOut.model_validate(r) for r in rows], _meta(rows, "received_at", limit))
+    rows, meta = page_of(
+        repo.list_unlinked_intakes(db, p.scope, _decode_cursor(cursor), limit), "received_at", limit
+    )
+    return ok([IntakeOut.model_validate(r) for r in rows], meta)
 
 
 # ---------------------------------------------------------------- cases
@@ -287,8 +270,12 @@ def list_cases(
     limit: Limit = 50,
 ) -> ApiResponse[list[CaseOut]]:
     assert p.scope is not None
-    rows = repo.list_cases(db, p.scope, list(status or []), q, _decode_cursor(cursor), limit)
-    return ok([_case(c) for c in rows], _meta(rows, "created_at", limit))
+    rows, meta = page_of(
+        repo.list_cases(db, p.scope, list(status or []), q, _decode_cursor(cursor), limit),
+        "created_at",
+        limit,
+    )
+    return ok([_case(c) for c in rows], meta)
 
 
 @router.get("/cases/{case_id}", summary="Detail kasus")

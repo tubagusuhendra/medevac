@@ -18,17 +18,24 @@ CREATE TABLE referral_facilities (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   code text NOT NULL UNIQUE,
   name text NOT NULL,
-  facility_type text NOT NULL,
+  facility_type text NOT NULL,                    -- ref_codes FACILITY_TYPE, validated in service
   address text,
-  lat numeric(9, 6),
-  lon numeric(9, 6),
+  city text NOT NULL,
+  lat numeric(9, 6) CHECK (lat BETWEEN -90 AND 90),
+  lon numeric(9, 6) CHECK (lon BETWEEN -180 AND 180),
+  phone text,                                     -- telepon utama
+  emergency_phone text,                           -- telepon IGD
+  email text,
   has_emergency boolean NOT NULL DEFAULT false,   -- IGD
   has_helipad boolean NOT NULL DEFAULT false,
-  capabilities text[] NOT NULL DEFAULT '{}',      -- kemampuan layanan
+  capabilities text[] NOT NULL DEFAULT '{}',      -- ref_codes FACILITY_CAPABILITY codes
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users(id),
+  CHECK ((lat IS NULL) = (lon IS NULL))
 );
+CREATE INDEX ix_referral_facilities_city ON referral_facilities (lower(city));
 
 CREATE TABLE referral_facility_contacts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -39,6 +46,7 @@ CREATE TABLE referral_facility_contacts (
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX ix_referral_facility_contacts_facility ON referral_facility_contacts (facility_id);
 
 CREATE TABLE form_templates (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

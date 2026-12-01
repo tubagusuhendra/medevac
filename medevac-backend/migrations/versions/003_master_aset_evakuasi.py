@@ -20,7 +20,8 @@ CREATE TABLE asset_operators (
   name text NOT NULL,
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users(id)
 );
 
 CREATE TABLE asset_operator_contacts (
@@ -45,8 +46,11 @@ CREATE TABLE transport_assets (
   night_capable boolean NOT NULL DEFAULT false,
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users(id)
 );
+CREATE INDEX ix_transport_assets_operator ON transport_assets (operator_id);
+CREATE INDEX ix_asset_operator_contacts_operator ON asset_operator_contacts (operator_id);
 """
 
 DOWNGRADE = r"""

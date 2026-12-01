@@ -143,3 +143,14 @@ def test_case_position_snapshots_append_only(conn: Connection, base: dict[str, u
     raises(conn, IntegrityError, "INSERT INTO case_position_snapshots (case_id, vessel_id, lat, lon, "
            "source_type, measured_at, time_source) VALUES (:c, :v, 91, 0, 'DEVICE', now(), 'SYSTEM')",
            c=base["case"], v=base["vessel"])  # fmt: skip
+
+
+def test_case_queue_indexes_exist(conn: Connection) -> None:
+    """Queue paging and Case.reported_at depend on these (migration 005); a seq scan per row is 100x slower."""
+    names = set(
+        conn.execute(
+            text("SELECT indexname FROM pg_indexes WHERE indexname IN "
+                 "('ix_cases_created', 'ix_intake_reports_case_reported')")
+        ).scalars()
+    )  # fmt: skip
+    assert names == {"ix_cases_created", "ix_intake_reports_case_reported"}
