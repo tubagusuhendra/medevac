@@ -207,3 +207,19 @@ Ikuti pola D5/D6: `XxxIn`/`XxxOut`, service memegang transaksi dan `commit()`, r
 ## 14. Pertanyaan terbuka
 
 Tidak ada yang menahan pekerjaan. Dicatat untuk nanti: kode prioritas Merah/Kuning/Hijau masih placeholder SOP; batas waktu respons dokter belum diputuskan (REASSIGN manual); sumber posisi nyata menunggu P0.06.
+
+## 15. Addendum: Lapor Cepat CRUD dan masuk antrean (alur kerja langkah 1–2)
+
+Sumber: Rancangan Teknis, "Alur kerja satu kasus" langkah 1–2 dan "Gangguan dan rekonsiliasi" ("laporan ganda ditautkan manual oleh operator").
+
+| Aksi | Siapa | Aturan |
+| --- | --- | --- |
+| Create | Site Medic, Alarm Center | Sudah ada (`POST /intake-reports`, `Idempotency-Key`) |
+| Read | Pelapor: `GET /intake-reports/mine`, `GET /intake-reports/{id}`. Alarm Center: antrean + panel kanan | Site Medic hanya laporannya sendiri; Alarm Center sesuai cakupan kapal |
+| Update | Pelapor | `PUT /intake-reports/{id}`. Hanya selama belum bertaut ke kasus dan belum dibatalkan. `reported_at`, `received_at`, kanal, kapal tidak berubah. Perubahan ditandai `edited_at`; audit hanya mencatat nama field (bukan isinya) |
+| Delete | Pelapor | **Batalkan, bukan hapus**: `POST /intake-reports/{id}/cancel` dengan alasan wajib. Record tetap (awal SLA S1, jejak audit). Hanya selama belum bertaut. DB: `CHECK` laporan batal tidak boleh punya `case_id` |
+| Masuk antrean | Alarm Center | Laporan belum bertaut tampil di antrean (tanpa yang dibatalkan), diklik → panel kanan: isi laporan, **Buka kasus** (kapal, prioritas, ambil) atau **Tautkan ke kasus aktif** (`POST /intake-reports/{id}/link`) |
+
+Kode error baru: `INTAKE_CANCELLED` (409), `NOT_REPORTER` (403), `VESSEL_MISMATCH` (422).
+Pintasan yang disengaja: tidak ada riwayat revisi isi laporan (hanya `edited_at` + nama field di audit); naikkan jadi tabel revisi append-only bila SOP minta jejak isi.
+FE: rute `/quick-reports` (daftar "Laporan saya"), `/quick-reports/new` (menggantikan `/quick-report`), `/quick-reports/:id` (ubah/batalkan). Bingkai ponsel/browser mengikuti ukuran layar (aturan 14a).
