@@ -9,7 +9,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-COPY alembic.ini seed.py ./
+COPY alembic.ini seed.py seed_cases.py ./
 COPY app ./app
 COPY migrations ./migrations
 

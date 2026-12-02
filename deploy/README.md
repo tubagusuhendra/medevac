@@ -11,40 +11,81 @@ Browser ──HTTPS──> reverse proxy (443) ──> nginx container (HTTP_POR
 ## Prasyarat di server
 
 - Ubuntu 22.04/24.04 dengan Docker Engine + plugin Compose v2 (`docker compose version`).
-- Domain yang mengarah ke server, bila ingin HTTPS (disarankan; wajib untuk produksi).
+- Domain yang mengarah ke server **hanya bila** memakai HTTPS (wajib untuk produksi; staging boleh tanpa domain).
 - `git`, `openssl`.
 
 ## Pemasangan pertama
 
+Dua skenario. Pilih satu.
+
+### A. Staging tanpa domain (HTTP lewat IP server)
+
+Cukup IP server, tanpa sertifikat. **Hanya untuk uji coba dengan data sintetis.**
+
 ```bash
 git clone https://github.com/tubagusuhendra/medevac.git && cd medevac
-bash deploy/setup.sh          # membuat .env (password DB acak) dan kunci JWT
-nano .env                     # isi PUBLIC_URL dan COOKIE_SECURE (lihat di bawah)
-docker compose up -d --build  # build, migrasi database, lalu start
+bash deploy/setup.sh                       # membuat .env (password DB acak) dan kunci JWT
+IP=$(hostname -I | awk '{print $1}')       # atau tulis IP publik server secara manual
+sed -i "s|^PUBLIC_URL=.*|PUBLIC_URL=http://$IP:8080|" .env
+nano .env                                  # isi SEED_USER_PASSWORD (password semua user sintetis)
+docker compose up -d --build               # build, migrasi database, lalu start
+bash deploy/seed.sh                        # user, master data, dan 60 kasus sintetis
+```
+
+Buka `http://IP-SERVER:8080` dan login (mis. `alarm1` / `SEED_USER_PASSWORD`). Port `8080` harus terbuka di firewall
+(`sudo ufw allow 8080/tcp`). `COOKIE_SECURE` biarkan `false`: lewat HTTP, browser membuang cookie bertanda `Secure`,
+sehingga login terlihat berhasil lalu sesi langsung hilang saat refresh.
+
+Keterbatasan lewat HTTP: password dan token berjalan **tanpa enkripsi** di jaringan. Pakai hanya di jaringan
+internal/VPN, jangan dengan data nyata.
+
+### B. Dengan domain dan HTTPS (produksi)
+
+```bash
+git clone https://github.com/tubagusuhendra/medevac.git && cd medevac
+bash deploy/setup.sh
+nano .env                     # PUBLIC_URL=https://domain-anda, COOKIE_SECURE=true
+docker compose up -d --build
 docker compose ps             # semua service harus Up/healthy
 ```
+
+Lalu pasang reverse proxy HTTPS (bagian "HTTPS" di bawah).
 
 Isi `.env` yang harus Anda ubah:
 
 | Variabel | Isi |
 | --- | --- |
-| `PUBLIC_URL` | Alamat yang dibuka pengguna, tanpa slash akhir. Contoh `https://medevac.contoh.co.id` |
-| `COOKIE_SECURE` | `true` bila lewat HTTPS (**wajib di produksi**). `false` hanya untuk uji coba lewat HTTP |
+| `PUBLIC_URL` | Alamat yang dibuka pengguna, tanpa slash akhir. Staging: `http://IP:8080`. Produksi: `https://medevac.contoh.co.id` |
+| `COOKIE_SECURE` | `false` untuk staging lewat HTTP. `true` bila lewat HTTPS (**wajib di produksi**) |
 | `HTTP_PORT` | Port host untuk nginx (default `8080`) |
+| `SEED_USER_PASSWORD` | Hanya staging: password semua user sintetis. **Kosongkan di produksi** |
 
 Migrasi berjalan otomatis (`migrate` service) sebelum API start, dan aman diulang.
 
-### Akun pertama
-
-Produksi tidak memakai data seed. Seed hanya membuat data **sintetis** (CLAUDE.md aturan 13):
+### Data seed (staging)
 
 ```bash
-# hanya untuk staging/demo: isi SEED_USER_PASSWORD di .env, lalu
-bash deploy/seed.sh
+bash deploy/seed.sh        # 60 kasus sintetis
+bash deploy/seed.sh 200    # jumlah lain (maks 500), mis. untuk mencoba "Muat lebih banyak"
 ```
 
-Untuk produksi, akun admin pertama dibuat lewat SQL/skrip terpisah. Pembuatan akun lewat UI ada di tiket
-"Pengguna dan cakupan role" (belum dibuat).
+Yang dibuat: 5 kapal, 12 user (satu per peran, `medic1`–`medic5` per kapal), RS rujukan, aset evakuasi, dan kasus
+dengan campuran status. Semua sintetis (CLAUDE.md aturan 13). Aman diulang: yang sudah ada dilewati, tidak digandakan.
+
+| Username | Peran |
+| --- | --- |
+| `admin` | Admin Sistem (Master data) |
+| `alarm1`, `alarm2` | Alarm Center (antrean, penugasan dokter) |
+| `dokter.utama`, `dokter.cadangan` | Dokter |
+| `pjklinik`, `viewer` | PJ Klinik, Viewer Pertamina |
+| `medic1` … `medic5` | Site Medic (satu kapal tiap akun) |
+
+Password semuanya `SEED_USER_PASSWORD` di `.env`. Untuk menambah kasus: `docker compose run --rm api python -m seed_cases 100 --force`.
+Mengulang dari nol (**menghapus semua data staging**): `docker compose down -v && docker compose up -d --build && bash deploy/seed.sh`.
+
+`seed.sh` menolak berjalan bila `COOKIE_SECURE=true` (terlihat seperti produksi); untuk staging di belakang HTTPS
+tambahkan `ALLOW_SEED=true` ke `.env`. **Jangan seed di produksi.** Akun admin pertama produksi dibuat lewat SQL/skrip
+terpisah; layar "Pengguna dan role" belum ada.
 
 ## HTTPS
 
@@ -99,7 +140,8 @@ Uji restore secara berkala di mesin lain; backup yang belum pernah diuji restore
 | `required variable ... is missing` saat `docker compose` | `.env` belum ada atau belum lengkap: jalankan `bash deploy/setup.sh` |
 | `api` berhenti dengan `cannot read JWT_PRIVATE_KEY_PATH` | Izin file kunci. Container berjalan non-root; jalankan `chmod 644 deploy/secrets/jwt_private.pem` (atau pakai `deploy/setup.sh`) |
 | `api` tidak pernah healthy | `docker compose logs api`; biasanya `.env` salah atau migrasi gagal (`docker compose logs migrate`) |
-| Login berhasil tapi langsung keluar lagi | `COOKIE_SECURE=true` padahal diakses lewat HTTP (cookie ditolak browser). Pakai HTTPS atau set `false` untuk uji coba |
+| Login berhasil tapi langsung keluar lagi | `COOKIE_SECURE=true` padahal diakses lewat HTTP (cookie ditolak browser). Set `false` untuk staging lewat HTTP, lalu `docker compose up -d` |
+| `seed.sh` menolak berjalan | `COOKIE_SECURE=true` terdeteksi sebagai produksi. Khusus staging di belakang HTTPS, tambahkan `ALLOW_SEED=true` |
 | Tombol/layar muat tapi semua request gagal | `PUBLIC_URL` tidak sama dengan alamat yang dibuka di browser |
 | Terlalu banyak percobaan login (429) | Semua klien terlihat satu IP: proxy HTTPS belum meneruskan `X-Forwarded-For` |
 | Port 8080 sudah dipakai | Ubah `HTTP_PORT` di `.env` |
