@@ -605,3 +605,126 @@ def test_list_does_not_carry_the_position(client: TestClient, alarm: H, vessel: 
     _case(client, alarm, None, vessel_id=str(vessel))
     row = client.get("/v1/cases?limit=1", headers=alarm).json()["data"][0]
     assert "position" not in row
+
+
+# ---------------------------------------------------------------- Lapor Cepat (Site Medic)
+
+
+def _quick(**over: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "channel": "QUICK_REPORT",
+        "condition": "NEEDS_DOCTOR",
+        "incident_types": ["INJURY"],
+        "complaint": "Sintetis: jatuh dari tangga",
+        "callback_phone": "+62-000-1",
+    }
+    return {**body, **over}
+
+
+def _key(h: H) -> H:
+    return {**h, "Idempotency-Key": str(uuid.uuid4())}
+
+
+def test_several_incident_types_are_stored_and_returned_sorted(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic = _key(_auth(db, "SITE_MEDIC", vessel))
+    r = client.post(
+        "/v1/intake-reports",
+        json=_quick(incident_types=["POISONING", "INJURY", "POISONING"]),
+        headers=medic,
+    )
+    assert r.status_code == 201
+    assert r.json()["data"]["incident_types"] == ["INJURY", "POISONING"]  # deduplicated, ordered
+    stored = db.scalar(
+        text("SELECT incident_types FROM intake_reports WHERE id = :i"),
+        {"i": r.json()["data"]["id"]},
+    )
+    assert stored == ["INJURY", "POISONING"]
+
+
+def test_idempotent_replay_ignores_the_order_the_boxes_were_ticked(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic = _key(_auth(db, "SITE_MEDIC", vessel))
+    a = client.post(
+        "/v1/intake-reports", json=_quick(incident_types=["INJURY", "ILLNESS"]), headers=medic
+    )
+    b = client.post(
+        "/v1/intake-reports", json=_quick(incident_types=["ILLNESS", "INJURY"]), headers=medic
+    )
+    assert a.status_code == 201 and b.status_code == 200
+    assert a.json()["data"]["id"] == b.json()["data"]["id"]
+    c = client.post("/v1/intake-reports", json=_quick(incident_types=["ILLNESS"]), headers=medic)
+    assert _err(c) == (409, "DUPLICATE_REQUEST")  # a different set under the same key
+
+
+def test_no_incident_type_is_allowed_and_unknown_codes_are_not(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic = _auth(db, "SITE_MEDIC", vessel)
+    ok = client.post("/v1/intake-reports", json=_quick(incident_types=[]), headers=_key(medic))
+    assert ok.status_code == 201 and ok.json()["data"]["incident_types"] == []
+    bad = client.post(
+        "/v1/intake-reports", json=_quick(incident_types=["FIRE"]), headers=_key(medic)
+    )
+    assert _err(bad) == (422, "VALIDATION_ERROR")
+
+
+def test_db_rejects_an_unknown_incident_type_even_if_the_api_is_bypassed(db: Session) -> None:
+    uid, _ = _scope(db, "SITE_MEDIC", None)
+    with pytest.raises(Exception, match="ck_intake_reports_incident_types"):
+        db.execute(
+            text(
+                "INSERT INTO intake_reports "
+                "(channel, reported_at, received_at, time_source, entered_by, incident_types) "
+                "VALUES ('QUICK_REPORT', now(), now(), 'SYSTEM', :u, ARRAY['FIRE'])"
+            ),
+            {"u": uid},
+        )
+
+
+def test_quick_report_needs_a_condition(client: TestClient, db: Session, vessel: uuid.UUID) -> None:
+    medic = _auth(db, "SITE_MEDIC", vessel)
+    r = client.post("/v1/intake-reports", json=_quick(condition=None), headers=_key(medic))
+    assert _err(r) == (422, "VALIDATION_ERROR")
+    # A phone call logged by Alarm Center may still leave it open (operator asks later).
+    phone = client.post(
+        "/v1/intake-reports",
+        json={"channel": "PHONE", "complaint": "x"},
+        headers=_auth(db, "ALARM_CENTER"),
+    )
+    assert phone.status_code == 201
+
+
+def test_incident_time_cannot_be_in_the_future_and_is_kept_apart_from_sending_time(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic = _auth(db, "SITE_MEDIC", vessel)
+    future = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    assert _err(
+        client.post("/v1/intake-reports", json=_quick(incident_at=future), headers=_key(medic))
+    ) == (
+        422,
+        "VALIDATION_ERROR",
+    )
+    earlier = datetime.now(UTC) - timedelta(minutes=40)
+    r = client.post(
+        "/v1/intake-reports", json=_quick(incident_at=earlier.isoformat()), headers=_key(medic)
+    )
+    data = r.json()["data"]
+    assert datetime.fromisoformat(data["incident_at"]) == earlier  # when it happened
+    assert datetime.fromisoformat(data["received_at"]) > earlier  # when the server got it
+
+
+def test_site_medic_report_lands_in_the_alarm_center_queue_as_unlinked(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    medic = _key(_auth(db, "SITE_MEDIC", vessel))
+    sent = client.post("/v1/intake-reports", json=_quick(), headers=medic).json()["data"]
+    queue = client.get("/v1/intake-reports?unlinked=true&limit=100", headers=alarm).json()["data"]
+    row = next(r for r in queue if r["id"] == sent["id"])
+    assert row["vessel"]["id"] == str(vessel) and row["condition"] == "NEEDS_DOCTOR"
+    assert (
+        row["incident_types"] == ["INJURY"] and row["case_id"] is None
+    )  # Alarm Center opens the case

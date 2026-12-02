@@ -77,7 +77,7 @@ def main() -> None:
                     vessel_id=None if i % 11 == 0 else vessel.id,  # some stay unconfirmed
                     case_id=None,
                     condition=rng.choice(CONDITIONS),
-                    incident_type=rng.choice(INCIDENTS),
+                    incident_types=sorted(rng.sample(INCIDENTS, k=rng.choice([1, 1, 2]))),
                     complaint=rng.choice(COMPLAINTS),
                     patient_hint=None,
                     callback_phone=f"+62-000-{rng.randint(100, 999)}",

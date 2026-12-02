@@ -83,7 +83,11 @@ class IntakeIn(BaseModel):
     vessel_id: Uuid | None = Field(None, description="null = kapal belum terkonfirmasi")
     case_id: Uuid | None = Field(None, description="Tautkan ke kasus aktif (Alarm Center)")
     condition: Literal["CRITICAL", "NEEDS_DOCTOR", "STABLE"] | None = None
-    incident_type: Literal["INJURY", "ILLNESS", "POISONING", "OTHER"] | None = None
+    incident_types: list[Literal["INJURY", "ILLNESS", "POISONING", "OTHER"]] = Field(
+        default_factory=list,
+        max_length=4,
+        description="Jenis kejadian (boleh lebih dari satu): INJURY, ILLNESS, POISONING, OTHER",
+    )
     complaint: str | None = Field(None, max_length=2000)
     patient_hint: str | None = Field(None, max_length=200, description="Nama/ciri pasien")
     callback_phone: str | None = Field(None, max_length=40)
@@ -102,7 +106,7 @@ class IntakeIn(BaseModel):
                     "channel": "PHONE",
                     "vessel_id": "0193a1f2-0000-7000-8000-000000000003",
                     "condition": "NEEDS_DOCTOR",
-                    "incident_type": "INJURY",
+                    "incident_types": ["INJURY", "POISONING"],
                     "complaint": "[Ringkasan sintetis] Kru jatuh dari tangga, nyeri paha kanan",
                     "callback_phone": "+62-000-003",
                     "reported_at": "2026-11-29T15:02:00Z",
@@ -121,7 +125,7 @@ class IntakeOut(BaseModel):
     vessel: VesselOut | None
     channel: str
     condition: str | None
-    incident_type: str | None
+    incident_types: list[str]
     complaint: str | None
     patient_hint: str | None
     callback_phone: str | None
@@ -147,14 +151,24 @@ IdempotencyKey = Annotated[
 def create_intake(
     body: IntakeIn, p: Reporter, db: DbDep, response: Response, key: IdempotencyKey = None
 ) -> ApiResponse[IntakeOut]:
-    if body.channel == "QUICK_REPORT" and not key:
-        raise AppError(422, "VALIDATION_ERROR", "Header Idempotency-Key wajib untuk Lapor Cepat")
+    if body.channel == "QUICK_REPORT":
+        if not key:
+            raise AppError(
+                422, "VALIDATION_ERROR", "Header Idempotency-Key wajib untuk Lapor Cepat"
+            )
+        # The Lapor Cepat form has no default for the patient condition; an unanswered report is
+        # not sent (LaporCepat.html: "Kondisi pasien" is chosen by the Site Medic).
+        if body.condition is None:
+            raise AppError(422, "VALIDATION_ERROR", "Kondisi pasien wajib diisi untuk Lapor Cepat")
+    if body.incident_at is not None:
+        EventTime.resolve(body.incident_at, None, "incident_at")  # not in the future
     data = IntakeData(
         channel=body.channel,
         vessel_id=body.vessel_id,
         case_id=body.case_id,
         condition=body.condition,
-        incident_type=body.incident_type,
+        # Sorted set: idempotency must not depend on the order the boxes were ticked.
+        incident_types=sorted(set(body.incident_types)),
         complaint=body.complaint,
         patient_hint=body.patient_hint,
         callback_phone=body.callback_phone,

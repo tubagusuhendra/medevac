@@ -52,7 +52,7 @@ class IntakeData:
     vessel_id: uuid.UUID | None
     case_id: uuid.UUID | None
     condition: str | None
-    incident_type: str | None
+    incident_types: list[str]
     complaint: str | None
     patient_hint: str | None
     callback_phone: str | None
@@ -114,7 +114,7 @@ def _same_intake(r: IntakeReport, d: IntakeData, actor: uuid.UUID) -> bool:
         r.vessel_id,
         r.case_id,
         r.condition,
-        r.incident_type,
+        tuple(r.incident_types),
         r.complaint,
         r.patient_hint,
         r.callback_phone,
@@ -125,7 +125,7 @@ def _same_intake(r: IntakeReport, d: IntakeData, actor: uuid.UUID) -> bool:
         d.vessel_id,
         d.case_id,
         d.condition,
-        d.incident_type,
+        tuple(d.incident_types),
         d.complaint,
         d.patient_hint,
         d.callback_phone,
@@ -170,7 +170,7 @@ def create_intake(
         vessel_id=vessel_id,
         channel=d.channel,
         condition=d.condition,
-        incident_type=d.incident_type,
+        incident_types=d.incident_types,
         complaint=d.complaint,
         patient_hint=d.patient_hint,
         callback_phone=d.callback_phone,

@@ -6,8 +6,9 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import FetchedValue, ForeignKey, func, select, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+from sqlalchemy.types import Text
 
 from app.core.db import Base
 from app.models.access import User, Vessel, uuid_pk
@@ -43,7 +44,7 @@ class IntakeReport(Base):
     vessel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vessels.id"))
     channel: Mapped[str]
     condition: Mapped[str | None]
-    incident_type: Mapped[str | None]
+    incident_types: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     complaint: Mapped[str | None]
     patient_hint: Mapped[str | None]
     callback_phone: Mapped[str | None]
