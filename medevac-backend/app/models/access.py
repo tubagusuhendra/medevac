@@ -3,13 +3,16 @@
 import uuid
 from datetime import datetime
 from ipaddress import IPv4Address, IPv6Address
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ForeignKey, text
 from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
+
+if TYPE_CHECKING:
+    from app.models.cases import VesselContact
 
 
 def uuid_pk() -> Mapped[uuid.UUID]:
@@ -34,6 +37,18 @@ class Vessel(Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     code: Mapped[str]
     name: Mapped[str]
+    timezone: Mapped[str]
+    active: Mapped[bool] = mapped_column(server_default=text("true"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    # Active vessel contacts; loaded in one extra query per list (no N+1).
+    contacts: Mapped[list["VesselContact"]] = relationship(
+        lazy="selectin",
+        order_by="VesselContact.created_at",
+        primaryjoin="and_(Vessel.id == VesselContact.vessel_id, VesselContact.active)",
+        viewonly=True,
+    )
 
 
 class UserRoleScope(Base):
@@ -47,6 +62,25 @@ class UserRoleScope(Base):
     ends_at: Mapped[datetime | None]
 
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
+
+
+class DoctorProfile(Base):
+    __tablename__ = "doctor_profiles"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+
+
+class DutyShift(Base):
+    """Doctor on-duty window; `vessel_id` NULL = all vessels. MAIN or BACKUP."""
+
+    __tablename__ = "duty_shifts"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    doctor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("doctor_profiles.user_id"))
+    vessel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vessels.id"))
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime]
+    duty_type: Mapped[str]
 
 
 class RefreshToken(Base):

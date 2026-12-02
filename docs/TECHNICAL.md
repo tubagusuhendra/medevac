@@ -190,6 +190,7 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `NOT_FOUND` | 404 | Resource tidak ada atau tidak terlihat oleh user |
 | `NOT_PIC` | 403 | Aksi hanya untuk PIC kasus (MARK_READY) |
 | `CASE_ALREADY_CLAIMED` | 409 | Kasus sudah punya PIC |
+| `CONFLICT` | 409 | Kode/registrasi master data sudah dipakai |
 | `INTAKE_ALREADY_LINKED` | 409 | Laporan sudah ditautkan ke kasus |
 | `ACTIVE_DOCTOR_EXISTS` | 409 | Sudah ada dokter aktif |
 | `DUPLICATE_REQUEST` | 409 | Idempotency key sudah dipakai dengan payload berbeda |
@@ -304,7 +305,9 @@ PostgreSQL 16, PK UUID, semua waktu `timestamptz` UTC, tabel event append-only.
 
 ### Migrasi
 
-`001_core` → `002_rujukan_formulir_satu_pasien` → `003_master_aset_evakuasi` → `004_medevac` (002/003 dikonversi dari SQL yang sudah diuji di PG16).
+`001_core` → `002_rujukan_formulir_satu_pasien` → `003_master_aset_evakuasi` → `004_medevac` (002/003 dikonversi dari SQL yang sudah diuji di PG16) → `005_case_queue_indexes`.
+
+`005`: index `cases(created_at DESC, id DESC)` untuk urutan antrean + cursor, dan `intake_reports(case_id, reported_at)` parsial untuk `Case.reported_at`. Diukur di 50 ribu kasus sintetis (median 7 run `EXPLAIN ANALYZE`): `GET /v1/cases` halaman 1 138 → 0,45 ms; lewat API nyata 153 → 8 ms. Biaya tulis: insert kasus + laporan 12 → 18 µs/baris. Tanpa index kedua, setiap baris daftar memindai seluruh `intake_reports`.
 
 Kolom hasil keputusan 2026-12-01 (ditulis langsung di 001/003, belum rilis): `users.phone`; `doctor_profiles.str_no` + `str_valid_until`, SIP per tempat praktik di `doctor_sips`; detail pasien (jabatan, perusahaan, kewarganegaraan, HP, alamat, kontak darurat); `patient_identifiers.id_type` ∈ `NIK`, `CREW_NO`, `PASSPORT`, `SEAMAN_BOOK`; `transport_assets.mode` ∈ `HELICOPTER`, `BOAT`, `AMBULANCE`; `attachments` (metadata + checksum, file di object storage); `case_position_snapshots` (append-only). `clinical_instructions.content` tetap teks bebas.
 Seed sintetis lewat `python -m seed`: 5 kapal, 6 role, dokter utama + cadangan, 2 alat per kapal, RS, aset.
@@ -330,8 +333,9 @@ lock → baca kondisi → validasi → update status → event → audit → out
 
 Implementasi D5: `domain/state_machines.py` (tabel transisi), `services/case_service.py` (lock `FOR UPDATE OF cases` → transisi → `case_events` → audit `CASE_<ACTION>` → outbox `case.<action>` → commit).
 `POST /cases` membuka kasus dari laporan (`intake_report_id`), opsional `vessel_id` (= VERIFY_VESSEL) dan `claim` dalam transaksi yang sama.
+`CaseOut.reported_at` (laporan pertama) dan `closed_at` (`event_at` `CLOSE` terbaru selama status `CLOSED`, selain itu `null`): durasi antrean = `(closed_at ?? sekarang) − reported_at`. Durasi berhenti saat `CLOSE` dan berjalan lagi setelah `REOPEN`; FE tidak menghitung dari status.
 Kasus di luar cakupan atau dengan kapal belum terverifikasi (hanya terlihat cakupan semua kapal) → 404, bukan 403, agar keberadaannya tidak bocor.
-Akses baca kasus: Alarm Center, Site Medic, PJ Klinik, Viewer (Viewer tanpa riwayat). Dokter lewat penugasan (D7). Admin ditolak.
+Akses baca kasus: Alarm Center, Site Medic, PJ Klinik, Viewer (Viewer tanpa riwayat). **Dokter** membaca detail dan riwayat hanya untuk kasus yang pernah ditugaskan kepadanya (cakupannya penugasan, bukan kapal; kasus lain di kapal yang sama dibalas 404) dan tidak punya akses ke daftar antrean; aksi tulis hanya lewat penugasannya. Admin ditolak.
 Idempotency intake: key sama + payload sama → 200 dengan laporan lama; payload beda → 409 `DUPLICATE_REQUEST`. Header wajib untuk `QUICK_REPORT`.
 
 ### Penugasan dokter
@@ -371,6 +375,24 @@ List memakai cursor pagination (keyset) `?cursor=&limit=50` (maks 100). Reposito
 | `POST /instructions/{id}/acks` | Site Medic |
 | `GET /rme/unsigned-notes` | PJ Klinik |
 | `GET /audit-events` | Admin |
+
+### Master data (`app/api/v1/master.py`, mockup `MasterData.html`)
+
+| Resource | Endpoint | Baca | Tulis |
+| --- | --- | --- | --- |
+| RS rujukan | `GET/POST /referral-facilities`, `GET/PUT /referral-facilities/{id}`, `POST/DELETE /referral-facilities/{id}/contacts[/{contact_id}]` | Admin, Alarm Center | Admin |
+| Kapal | `GET/POST /vessels`, `GET/PUT /vessels/{id}`, `POST/DELETE /vessels/{id}/contacts[/{contact_id}]`; `?phone=` saran kapal dari nomor | Semua role (sesuai cakupan) | Admin |
+| Operator aset | `GET/POST /asset-operators`, `GET/PUT /asset-operators/{id}`, kontak sama seperti RS | Admin, Alarm Center | Admin |
+| Aset evakuasi | `GET/POST /transport-assets`, `GET/PUT /transport-assets/{id}` | Admin, Alarm Center | Admin |
+| Kode operasional | `GET/POST /ref-codes`, `PUT /ref-codes/{code_group}/{code}` | Semua role | Admin |
+
+Aturan: `PUT` mengganti semua field yang bisa diubah (kode/registrasi tetap). Tidak ada `DELETE` master; nonaktifkan dengan `active=false` karena kasus lama merujuknya. Kontak dihapus secara soft delete. `?status=active|inactive|all` (default list operasional = `active`; selain itu hanya Admin). List master dikembalikan utuh (maks 500, kecil) dan dicari di browser, tanpa cursor. Setiap tulis = satu transaksi + `audit_events` berisi nama field yang berubah (bukan nilai). Kode unik ganda = 409 `CONFLICT`.
+
+Belum dibuat (layar khusus, bukan form sederhana): pengguna dan cakupan role, jadwal dokter, perangkat dan penempatan, formulir klinis. Aturan SLA dan GPS menunggu keputusan SOP.
+
+### Master data frontend (`src/features/master/`)
+
+`MasterPage` (sub-menu + tabel + form), `ResourceForm`, `FieldControl`, `ContactList`, hook `api.ts`, dan satu `ResourceDef` per resource di `resources.tsx`. Menambah master baru = menambah satu `ResourceDef` (kolom, field, skema zod, adapter ke client ter-generate) dan satu entri di `RESOURCES`. Rute `/master/:slug` (`vessels`, `referral-facilities`, `asset-operators`, `transport-assets`, `ref-codes`); baris terpilih di `?item=<id>` (`new` = form tambah). Daftar master dimuat utuh dan dicari di browser. Endpoint BE: lihat bagian master data di `be/d7-master-data`.
 
 Konvensi: path plural kebab-case, field JSON snake_case, waktu ISO 8601 UTC, ID UUID.
 
@@ -430,3 +452,7 @@ Semua dibaca dari `medevac-backend/.env` (salin dari `.env.example`). Tidak ada 
 | PJ Klinik | Akses ringkasan rujukan | Belum diimplementasi |
 | Vendor | Format HL7 Contec, protokol GPS | Belum diimplementasi |
 | Pertamina | Akses peta untuk Viewer, retensi data | Peta nonaktif untuk Viewer |
+
+### Penugasan dokter (`app/api/v1/assignments.py`, `services/assignment_service.py`)
+
+`GET /doctors/on-duty` (Alarm Center, utama dulu lalu cadangan, hanya saran), `POST /cases/{id}/doctor-assignments` (Alarm Center; kasus harus ber-PIC dan `IN_PROGRESS`), `GET /cases/{id}/doctor-assignments`, `POST /doctor-assignments/{id}/actions` (dokter ybs: `ACCEPT`/`DECLINE`/`START_CONSULT`/`COMPLETE`; Alarm Center: `REASSIGN` dengan alasan + pengganti dalam satu transaksi), `GET /doctors/me/cases`. Satu dokter aktif per kasus dijaga index DB `uq_doctor_assignments_active` plus kunci baris kasus (selalu kasus dulu, baru penugasan). `DECLINE` mengembalikan kasus ke menunggu dokter, tanpa eskalasi otomatis (`TODO(SOP)`). `CaseOut.doctor` dimuat dengan satu query per halaman antrean. FE: kolom Dokter di antrean, `DoctorCard` di panel (Alarm Center), `/` untuk role Dokter = `MyCasesPage` ("Kasus saya").

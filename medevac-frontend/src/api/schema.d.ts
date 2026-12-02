@@ -89,40 +89,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/vessels": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Kapal dalam cakupan; `phone` = saran kapal dari nomor penelepon */
-        get: operations["list_vessels_v1_vessels_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/ref-codes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Kode referensi aktif (mis. PRIORITY) */
-        get: operations["list_ref_codes_v1_ref_codes_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/intake-reports": {
         parameters: {
             query?: never;
@@ -166,10 +132,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Detail kasus */
+        /** Detail kasus (+ snapshot posisi) */
         get: operations["get_case_v1_cases__case_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Catat posisi kapal manual (selama belum ada data GPS) */
+        post: operations["record_position_v1_cases__case_id__position_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -210,10 +193,405 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/doctors/on-duty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dokter jaga sekarang (utama dulu, lalu cadangan) */
+        get: operations["doctors_on_duty_v1_doctors_on_duty_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/doctor-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Riwayat penugasan dokter kasus */
+        get: operations["list_assignments_v1_cases__case_id__doctor_assignments_get"];
+        put?: never;
+        /** Tugaskan dokter jaga ke kasus */
+        post: operations["assign_doctor_v1_cases__case_id__doctor_assignments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/doctor-assignments/{assignment_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dokter: ACCEPT/DECLINE/START_CONSULT/COMPLETE · Alarm Center: REASSIGN */
+        post: operations["assignment_action_v1_doctor_assignments__assignment_id__actions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/doctors/me/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kasus penugasan saya (aktif dan riwayat) */
+        get: operations["my_cases_v1_doctors_me_cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/referral-facilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar RS rujukan */
+        get: operations["list_facilities_v1_referral_facilities_get"];
+        put?: never;
+        /** Tambah RS rujukan */
+        post: operations["create_facility_v1_referral_facilities_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/referral-facilities/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail RS rujukan */
+        get: operations["get_facility_v1_referral_facilities__id__get"];
+        /** Ubah RS rujukan (kode tetap) */
+        put: operations["update_facility_v1_referral_facilities__id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/referral-facilities/{id}/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tambah kontak RS */
+        post: operations["add_facility_contact_v1_referral_facilities__id__contacts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/referral-facilities/{id}/contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Hapus kontak RS */
+        delete: operations["remove_facility_contact_v1_referral_facilities__id__contacts__contact_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/vessels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Daftar kapal dalam cakupan; `phone` = saran kapal dari nomor penelepon
+         * @description Semua role. Default kapal aktif; `status=inactive|all` hanya Admin.
+         */
+        get: operations["list_vessels_v1_vessels_get"];
+        put?: never;
+        /** Tambah kapal */
+        post: operations["create_vessel_v1_vessels_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/vessels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail kapal dalam cakupan */
+        get: operations["get_vessel_v1_vessels__id__get"];
+        /** Ubah kapal (kode tetap) */
+        put: operations["update_vessel_v1_vessels__id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/vessels/{id}/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tambah nomor kontak kapal */
+        post: operations["add_vessel_contact_v1_vessels__id__contacts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/vessels/{id}/contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Hapus nomor kontak kapal */
+        delete: operations["remove_vessel_contact_v1_vessels__id__contacts__contact_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/asset-operators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar operator aset evakuasi */
+        get: operations["list_operators_v1_asset_operators_get"];
+        put?: never;
+        /** Tambah operator aset */
+        post: operations["create_operator_v1_asset_operators_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/asset-operators/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail operator aset */
+        get: operations["get_operator_v1_asset_operators__id__get"];
+        /** Ubah operator aset (kode tetap) */
+        put: operations["update_operator_v1_asset_operators__id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/asset-operators/{id}/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tambah kontak operator */
+        post: operations["add_operator_contact_v1_asset_operators__id__contacts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/asset-operators/{id}/contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Hapus kontak operator */
+        delete: operations["remove_operator_contact_v1_asset_operators__id__contacts__contact_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transport-assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar aset evakuasi */
+        get: operations["list_assets_v1_transport_assets_get"];
+        put?: never;
+        /** Tambah aset evakuasi */
+        post: operations["create_asset_v1_transport_assets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transport-assets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail aset evakuasi */
+        get: operations["get_asset_v1_transport_assets__id__get"];
+        /** Ubah aset evakuasi (registrasi tetap) */
+        put: operations["update_asset_v1_transport_assets__id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ref-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Kode operasional (mis. PRIORITY)
+         * @description Semua role. Default kode aktif; `status=inactive|all` hanya Admin.
+         */
+        get: operations["list_ref_codes_v1_ref_codes_get"];
+        put?: never;
+        /** Tambah kode operasional */
+        post: operations["create_ref_code_v1_ref_codes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ref-codes/{code_group}/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Ubah label, urutan, status kode */
+        put: operations["update_ref_code_v1_ref_codes__code_group___code__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ApiResponse[AssetOut] */
+        ApiResponse_AssetOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["AssetOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[AssignmentOut] */
+        ApiResponse_AssignmentOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["AssignmentOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[CaseDetailOut] */
+        ApiResponse_CaseDetailOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["CaseDetailOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[CaseOut] */
         ApiResponse_CaseOut_: {
             /**
@@ -224,6 +602,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["CaseOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[FacilityOut] */
+        ApiResponse_FacilityOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["FacilityOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -254,6 +645,45 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[OperatorOut] */
+        ApiResponse_OperatorOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["OperatorOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[PositionOut] */
+        ApiResponse_PositionOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["PositionOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[RefCodeMasterOut] */
+        ApiResponse_RefCodeMasterOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["RefCodeMasterOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[SessionOut] */
         ApiResponse_SessionOut_: {
             /**
@@ -264,6 +694,47 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["SessionOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[VesselDetailOut] */
+        ApiResponse_VesselDetailOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["VesselDetailOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[AssetOut]] */
+        ApiResponse_list_AssetOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["AssetOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[AssignmentOut]] */
+        ApiResponse_list_AssignmentOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["AssignmentOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -295,6 +766,20 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[list[FacilityOut]] */
+        ApiResponse_list_FacilityOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["FacilityOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[list[IntakeOut]] */
         ApiResponse_list_IntakeOut__: {
             /**
@@ -309,8 +794,8 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
-        /** ApiResponse[list[RefCodeOut]] */
-        ApiResponse_list_RefCodeOut__: {
+        /** ApiResponse[list[MyCaseOut]] */
+        ApiResponse_list_MyCaseOut__: {
             /**
              * Success
              * @default true
@@ -319,12 +804,12 @@ export interface components {
             /** Request Id */
             request_id: string;
             /** Data */
-            data?: components["schemas"]["RefCodeOut"][] | null;
+            data?: components["schemas"]["MyCaseOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
-        /** ApiResponse[list[VesselOut]] */
-        ApiResponse_list_VesselOut__: {
+        /** ApiResponse[list[OnDutyOut]] */
+        ApiResponse_list_OnDutyOut__: {
             /**
              * Success
              * @default true
@@ -333,9 +818,250 @@ export interface components {
             /** Request Id */
             request_id: string;
             /** Data */
-            data?: components["schemas"]["VesselOut"][] | null;
+            data?: components["schemas"]["OnDutyOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[OperatorOut]] */
+        ApiResponse_list_OperatorOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["OperatorOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[RefCodeMasterOut]] */
+        ApiResponse_list_RefCodeMasterOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["RefCodeMasterOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[VesselDetailOut]] */
+        ApiResponse_list_VesselDetailOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["VesselDetailOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** AssetCreateIn */
+        AssetCreateIn: {
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "HELICOPTER" | "BOAT" | "AMBULANCE";
+            /**
+             * Home Base
+             * @example Balikpapan
+             */
+            home_base?: string | null;
+            /** Medical Level */
+            medical_level?: ("BLS" | "ALS") | null;
+            /** Capacity */
+            capacity?: number | null;
+            /** Range Nm */
+            range_nm?: number | string | null;
+            /**
+             * Night Capable
+             * @default false
+             */
+            night_capable: boolean;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+            /**
+             * Registration
+             * @example PK-XXX1
+             */
+            registration: string;
+        };
+        /** AssetIn */
+        AssetIn: {
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "HELICOPTER" | "BOAT" | "AMBULANCE";
+            /**
+             * Home Base
+             * @example Balikpapan
+             */
+            home_base?: string | null;
+            /** Medical Level */
+            medical_level?: ("BLS" | "ALS") | null;
+            /** Capacity */
+            capacity?: number | null;
+            /** Range Nm */
+            range_nm?: number | string | null;
+            /**
+             * Night Capable
+             * @default false
+             */
+            night_capable: boolean;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+        };
+        /** AssetOut */
+        AssetOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Registration */
+            registration: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /** Operator Name */
+            operator_name: string;
+            /** Mode */
+            mode: string;
+            /** Home Base */
+            home_base: string | null;
+            /** Medical Level */
+            medical_level: string | null;
+            /** Capacity */
+            capacity: number | null;
+            /** Range Nm */
+            range_nm: string | null;
+            /** Night Capable */
+            night_capable: boolean;
+            /** Active */
+            active: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AssignIn */
+        AssignIn: {
+            /**
+             * Doctor Id
+             * Format: uuid
+             */
+            doctor_id: string;
+            /**
+             * Event At
+             * @description null = sekarang (SYSTEM)
+             */
+            event_at?: string | null;
+            /** Time Source */
+            time_source?: ("REPORTED" | "ESTIMATED") | null;
+        };
+        /**
+         * AssignmentActionIn
+         * @example {
+         *       "action": "ACCEPT"
+         *     }
+         * @example {
+         *       "action": "REASSIGN",
+         *       "reason": "Tidak merespons dalam 10 menit",
+         *       "replacement_doctor_id": "0193a1f2-0000-7000-8000-0000000000d2"
+         *     }
+         */
+        AssignmentActionIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "ACCEPT" | "DECLINE" | "START_CONSULT" | "COMPLETE" | "REASSIGN";
+            /**
+             * Reason
+             * @description Wajib: DECLINE, REASSIGN
+             */
+            reason?: string | null;
+            /**
+             * Replacement Doctor Id
+             * @description Wajib untuk REASSIGN
+             */
+            replacement_doctor_id?: string | null;
+            /** Event At */
+            event_at?: string | null;
+            /** Time Source */
+            time_source?: ("REPORTED" | "ESTIMATED") | null;
+        };
+        /** AssignmentOut */
+        AssignmentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            /**
+             * Doctor Id
+             * Format: uuid
+             */
+            doctor_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ASSIGNED" | "ACCEPTED" | "IN_CONSULTATION" | "COMPLETED" | "REASSIGNED" | "REJECTED";
+            /** Previous Assignment Id */
+            previous_assignment_id: string | null;
+            /**
+             * Assigned At
+             * Format: date-time
+             * @description Waktu penugasan (waktu kejadian)
+             */
+            assigned_at: string;
+            /** Responded At */
+            responded_at: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description Waktu input
+             */
+            created_at: string;
         };
         /**
          * CaseActionIn
@@ -408,6 +1134,58 @@ export interface components {
              */
             claim: boolean;
         };
+        /** CaseDetailOut */
+        CaseDetailOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case No
+             * @example MDS-2026-000014
+             */
+            case_no: string;
+            /** @description null = kapal belum terverifikasi */
+            vessel: components["schemas"]["VesselOut"] | null;
+            /**
+             * Priority Code
+             * @example RED
+             */
+            priority_code: string | null;
+            /**
+             * Operational Status
+             * @enum {string}
+             */
+            operational_status: "NEW_REPORT" | "AWAITING_PIC" | "IN_PROGRESS" | "READY_TO_CLOSE" | "CLOSED";
+            pic: components["schemas"]["UserRef"] | null;
+            /** Related Case Id */
+            related_case_id: string | null;
+            /**
+             * Reported At
+             * @description Laporan pertama; awal durasi antrean
+             */
+            reported_at: string | null;
+            /**
+             * Closed At
+             * @description Waktu kasus ditutup; akhir durasi antrean. null selama kasus belum ditutup
+             */
+            closed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** @description Dokter aktif; null = belum ditugaskan */
+            doctor?: components["schemas"]["DoctorRef"] | null;
+            /** @description Snapshot posisi terakhir; null = posisi belum tersedia */
+            position: components["schemas"]["PositionOut"] | null;
+        };
         /** CaseEventOut */
         CaseEventOut: {
             /**
@@ -473,6 +1251,11 @@ export interface components {
              */
             reported_at: string | null;
             /**
+             * Closed At
+             * @description Waktu kasus ditutup; akhir durasi antrean. null selama kasus belum ditutup
+             */
+            closed_at: string | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -482,6 +1265,40 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** @description Dokter aktif; null = belum ditugaskan */
+            doctor?: components["schemas"]["DoctorRef"] | null;
+        };
+        /** ContactIn */
+        ContactIn: {
+            /**
+             * Name
+             * @example [Petugas IGD]
+             */
+            name: string;
+            /**
+             * Role
+             * @example IGD
+             */
+            role?: string | null;
+            /**
+             * Phone
+             * @example +62-000-901
+             */
+            phone: string;
+        };
+        /** ContactOut */
+        ContactOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Role */
+            role: string | null;
+            /** Phone */
+            phone: string;
         };
         /** ContextIn */
         ContextIn: {
@@ -511,6 +1328,37 @@ export interface components {
             /** Vessel Name */
             vessel_name: string | null;
         };
+        /**
+         * DoctorRef
+         * @description Doctor currently handling the case (active assignment); null = none assigned.
+         */
+        DoctorRef: {
+            /**
+             * Assignment Id
+             * Format: uuid
+             */
+            assignment_id: string;
+            /**
+             * Doctor Id
+             * Format: uuid
+             */
+            doctor_id: string;
+            /**
+             * Full Name
+             * @example dr. Andi
+             */
+            full_name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ASSIGNED" | "ACCEPTED" | "IN_CONSULTATION";
+            /**
+             * Duty Type
+             * @description Jaga utama atau cadangan
+             */
+            duty_type: ("MAIN" | "BACKUP") | null;
+        };
         /** ErrorBody */
         ErrorBody: {
             /** Code */
@@ -529,6 +1377,164 @@ export interface components {
             field?: string | null;
             /** Message */
             message: string;
+        };
+        /** FacilityCreateIn */
+        FacilityCreateIn: {
+            /**
+             * Name
+             * @example [RS Rujukan B]
+             */
+            name: string;
+            /**
+             * Facility Type
+             * @description ref_codes FACILITY_TYPE
+             * @example GENERAL_B
+             */
+            facility_type: string;
+            /**
+             * City
+             * @example Balikpapan
+             */
+            city: string;
+            /** Address */
+            address?: string | null;
+            /** Lat */
+            lat?: number | string | null;
+            /** Lon */
+            lon?: number | string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Emergency Phone */
+            emergency_phone?: string | null;
+            /** Email */
+            email?: string | null;
+            /**
+             * Has Emergency
+             * @default false
+             */
+            has_emergency: boolean;
+            /**
+             * Has Helipad
+             * @default false
+             */
+            has_helipad: boolean;
+            /**
+             * Capabilities
+             * @description ref_codes FACILITY_CAPABILITY
+             * @example [
+             *       "ICU",
+             *       "TRAUMA"
+             *     ]
+             */
+            capabilities?: string[];
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+            /**
+             * Code
+             * @example RS-BPN-002
+             */
+            code: string;
+        };
+        /** FacilityIn */
+        FacilityIn: {
+            /**
+             * Name
+             * @example [RS Rujukan B]
+             */
+            name: string;
+            /**
+             * Facility Type
+             * @description ref_codes FACILITY_TYPE
+             * @example GENERAL_B
+             */
+            facility_type: string;
+            /**
+             * City
+             * @example Balikpapan
+             */
+            city: string;
+            /** Address */
+            address?: string | null;
+            /** Lat */
+            lat?: number | string | null;
+            /** Lon */
+            lon?: number | string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Emergency Phone */
+            emergency_phone?: string | null;
+            /** Email */
+            email?: string | null;
+            /**
+             * Has Emergency
+             * @default false
+             */
+            has_emergency: boolean;
+            /**
+             * Has Helipad
+             * @default false
+             */
+            has_helipad: boolean;
+            /**
+             * Capabilities
+             * @description ref_codes FACILITY_CAPABILITY
+             * @example [
+             *       "ICU",
+             *       "TRAUMA"
+             *     ]
+             */
+            capabilities?: string[];
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+        };
+        /** FacilityOut */
+        FacilityOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Facility Type */
+            facility_type: string;
+            /** City */
+            city: string;
+            /** Address */
+            address: string | null;
+            /** Lat */
+            lat: string | null;
+            /** Lon */
+            lon: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Emergency Phone */
+            emergency_phone: string | null;
+            /** Email */
+            email: string | null;
+            /** Has Emergency */
+            has_emergency: boolean;
+            /** Has Helipad */
+            has_helipad: boolean;
+            /** Capabilities */
+            capabilities: string[];
+            /** Active */
+            active: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Contacts */
+            contacts: components["schemas"]["ContactOut"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -648,6 +1654,91 @@ export interface components {
              */
             password: string;
         };
+        /** MyCaseOut */
+        MyCaseOut: {
+            assignment: components["schemas"]["AssignmentOut"];
+            /** Case No */
+            case_no: string;
+            /** Vessel Name */
+            vessel_name: string | null;
+            /** Case Status */
+            case_status: string;
+        };
+        /** OnDutyOut */
+        OnDutyOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Full Name
+             * @example dr. Andi
+             */
+            full_name: string;
+            /**
+             * Duty Type
+             * @enum {string}
+             */
+            duty_type: "MAIN" | "BACKUP";
+            /**
+             * Busy
+             * @description Sudah menangani kasus aktif lain (informasi, bukan larangan)
+             */
+            busy: boolean;
+        };
+        /** OperatorCreateIn */
+        OperatorCreateIn: {
+            /**
+             * Name
+             * @example [Operator Aset 1]
+             */
+            name: string;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+            /**
+             * Code
+             * @example OPR-002
+             */
+            code: string;
+        };
+        /** OperatorIn */
+        OperatorIn: {
+            /**
+             * Name
+             * @example [Operator Aset 1]
+             */
+            name: string;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+        };
+        /** OperatorOut */
+        OperatorOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Active */
+            active: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Contacts */
+            contacts: components["schemas"]["ContactOut"][];
+        };
         /** PageMeta */
         PageMeta: {
             /** Next Cursor */
@@ -655,8 +1746,75 @@ export interface components {
             /** Limit */
             limit: number;
         };
-        /** RefCodeOut */
-        RefCodeOut: {
+        /** PositionIn */
+        PositionIn: {
+            /**
+             * Lat
+             * @example -1.274100
+             */
+            lat: number | string;
+            /**
+             * Lon
+             * @example 117.392000
+             */
+            lon: number | string;
+            /**
+             * Measured At
+             * @description null = sekarang (SYSTEM)
+             */
+            measured_at?: string | null;
+            /** Time Source */
+            time_source?: ("REPORTED" | "ESTIMATED") | null;
+        };
+        /**
+         * PositionOut
+         * @description Vessel position when the case opened (snapshot). Vessel coordinates only, no patient data.
+         */
+        PositionOut: {
+            /**
+             * Lat
+             * @example -1.274100
+             */
+            lat: string;
+            /**
+             * Lon
+             * @example 117.392000
+             */
+            lon: string;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "DEVICE" | "MANUAL";
+            /**
+             * Measured At
+             * Format: date-time
+             * @description Waktu kejadian posisi (bukan waktu input)
+             */
+            measured_at: string;
+            /**
+             * Entered At
+             * Format: date-time
+             */
+            entered_at: string;
+        };
+        /** RefCodeCreateIn */
+        RefCodeCreateIn: {
+            /**
+             * Label
+             * @example Merah
+             */
+            label: string;
+            /**
+             * Sort Order
+             * @default 0
+             */
+            sort_order: number;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
             /**
              * Code Group
              * @example PRIORITY
@@ -667,13 +1825,37 @@ export interface components {
              * @example RED
              */
             code: string;
+        };
+        /** RefCodeIn */
+        RefCodeIn: {
             /**
              * Label
              * @example Merah
              */
             label: string;
+            /**
+             * Sort Order
+             * @default 0
+             */
+            sort_order: number;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+        };
+        /** RefCodeMasterOut */
+        RefCodeMasterOut: {
+            /** Code Group */
+            code_group: string;
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
             /** Sort Order */
             sort_order: number;
+            /** Active */
+            active: boolean;
         };
         /** SessionOut */
         SessionOut: {
@@ -732,6 +1914,87 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VesselContactIn */
+        VesselContactIn: {
+            /**
+             * Label
+             * @example Anjungan
+             */
+            label: string;
+            /**
+             * Phone
+             * @example +62-000-003
+             */
+            phone: string;
+        };
+        /** VesselCreateIn */
+        VesselCreateIn: {
+            /**
+             * Name
+             * @example [Kapal 3]
+             */
+            name: string;
+            /**
+             * Timezone
+             * @description Zona waktu lokal kapal (WIB/WITA/WIT)
+             * @example Asia/Jakarta
+             * @enum {string}
+             */
+            timezone: "Asia/Jakarta" | "Asia/Makassar" | "Asia/Jayapura";
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+            /**
+             * Code
+             * @example VSL-006
+             */
+            code: string;
+        };
+        /** VesselDetailOut */
+        VesselDetailOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Timezone */
+            timezone: string;
+            /** Active */
+            active: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Contacts */
+            contacts: components["schemas"]["ContactOut"][];
+        };
+        /** VesselIn */
+        VesselIn: {
+            /**
+             * Name
+             * @example [Kapal 3]
+             */
+            name: string;
+            /**
+             * Timezone
+             * @description Zona waktu lokal kapal (WIB/WITA/WIT)
+             * @example Asia/Jakarta
+             * @enum {string}
+             */
+            timezone: "Asia/Jakarta" | "Asia/Makassar" | "Asia/Jayapura";
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
         };
         /** VesselOut */
         VesselOut: {
@@ -912,68 +2175,6 @@ export interface operations {
             };
         };
     };
-    list_vessels_v1_vessels_get: {
-        parameters: {
-            query?: {
-                phone?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponse_list_VesselOut__"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_ref_codes_v1_ref_codes_get: {
-        parameters: {
-            query?: {
-                group?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponse_list_RefCodeOut__"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_intakes_v1_intake_reports_get: {
         parameters: {
             query?: {
@@ -1138,7 +2339,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponse_CaseOut_"];
+                    "application/json": components["schemas"]["ApiResponse_CaseDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_position_v1_cases__case_id__position_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PositionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PositionOut_"];
                 };
             };
             /** @description Validation Error */
@@ -1220,6 +2456,1000 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    doctors_on_duty_v1_doctors_on_duty_get: {
+        parameters: {
+            query?: {
+                /** @description Kapal kasus */
+                vessel_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_OnDutyOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_assignments_v1_cases__case_id__doctor_assignments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_AssignmentOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_doctor_v1_cases__case_id__doctor_assignments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AssignmentOut_"];
+                };
+            };
+            /** @description ACTIVE_DOCTOR_EXISTS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Syarat tugas */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    assignment_action_v1_doctor_assignments__assignment_id__actions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assignment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentActionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AssignmentOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_cases_v1_doctors_me_cases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_MyCaseOut__"];
+                };
+            };
+        };
+    };
+    list_facilities_v1_referral_facilities_get: {
+        parameters: {
+            query?: {
+                /** @description Cari kode/nama */
+                q?: string | null;
+                /** @description Filter status; selain `active` hanya Admin */
+                status?: "active" | "inactive" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_FacilityOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_facility_v1_referral_facilities_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FacilityCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FacilityOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_facility_v1_referral_facilities__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FacilityOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_facility_v1_referral_facilities__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FacilityIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FacilityOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_facility_contact_v1_referral_facilities__id__contacts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FacilityOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_facility_contact_v1_referral_facilities__id__contacts__contact_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FacilityOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_vessels_v1_vessels_get: {
+        parameters: {
+            query?: {
+                /** @description Cari kode/nama */
+                q?: string | null;
+                /** @description Filter status; selain `active` hanya Admin */
+                status?: "active" | "inactive" | "all";
+                phone?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_VesselDetailOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_vessel_v1_vessels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VesselCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_VesselDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vessel_v1_vessels__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_VesselDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_vessel_v1_vessels__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VesselIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_VesselDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_vessel_contact_v1_vessels__id__contacts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VesselContactIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_VesselDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_vessel_contact_v1_vessels__id__contacts__contact_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_VesselDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_operators_v1_asset_operators_get: {
+        parameters: {
+            query?: {
+                /** @description Cari kode/nama */
+                q?: string | null;
+                /** @description Filter status; selain `active` hanya Admin */
+                status?: "active" | "inactive" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_OperatorOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_operator_v1_asset_operators_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OperatorOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_operator_v1_asset_operators__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OperatorOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_operator_v1_asset_operators__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OperatorOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_operator_contact_v1_asset_operators__id__contacts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OperatorOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_operator_contact_v1_asset_operators__id__contacts__contact_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OperatorOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_assets_v1_transport_assets_get: {
+        parameters: {
+            query?: {
+                /** @description Cari kode/nama */
+                q?: string | null;
+                /** @description Filter status; selain `active` hanya Admin */
+                status?: "active" | "inactive" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_AssetOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_asset_v1_transport_assets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AssetOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_asset_v1_transport_assets__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AssetOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_asset_v1_transport_assets__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AssetOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_ref_codes_v1_ref_codes_get: {
+        parameters: {
+            query?: {
+                group?: string | null;
+                /** @description Filter status; selain `active` hanya Admin */
+                status?: "active" | "inactive" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_RefCodeMasterOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_ref_code_v1_ref_codes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefCodeCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RefCodeMasterOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_ref_code_v1_ref_codes__code_group___code__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code_group: string;
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefCodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RefCodeMasterOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

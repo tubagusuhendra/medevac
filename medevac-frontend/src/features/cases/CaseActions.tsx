@@ -47,7 +47,7 @@ export function CaseActions({ c }: { c: CaseOut }) {
   const spec = open ? SPEC[open] : undefined
 
   return (
-    <div className="flex flex-col gap-3 border-y border-line-soft py-4">
+    <div className="flex flex-col gap-3 border-b border-line-soft pb-4">
       <h3 className="text-sm font-semibold">Aksi</h3>
       <div className="flex flex-wrap gap-2">
         {actions.map((a) => (

@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import FetchedValue, ForeignKey, func, select, text
@@ -29,7 +30,8 @@ class VesselContact(Base):
     vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("vessels.id"))
     label: Mapped[str]
     phone: Mapped[str]
-    active: Mapped[bool]
+    active: Mapped[bool] = mapped_column(server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
 
 
 class IntakeReport(Base):
@@ -55,6 +57,25 @@ class IntakeReport(Base):
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
 
 
+class CaseEvent(Base):
+    """Append-only (DB trigger)."""
+
+    __tablename__ = "case_events"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
+    event_type: Mapped[str]
+    event_at: Mapped[datetime]
+    entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    time_source: Mapped[str]
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    reason: Mapped[str | None]
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    request_id: Mapped[str | None]
+
+    actor: Mapped[User] = relationship(lazy="joined")
+
+
 class Case(Base):
     __tablename__ = "cases"
 
@@ -75,39 +96,67 @@ class Case(Base):
         .correlate_except(IntakeReport)
         .scalar_subquery()
     )
+    # When the operator closed it (event time, not entry time); NULL while open, so the queue
+    # duration stops at CLOSE and runs again after REOPEN. Uses ix_case_events_case.
+    closed_at: Mapped[datetime | None] = column_property(
+        select(func.max(CaseEvent.event_at))
+        .where(
+            CaseEvent.case_id == id,
+            CaseEvent.event_type == "CLOSE",
+            operational_status == "CLOSED",
+        )
+        .correlate_except(CaseEvent)
+        .scalar_subquery()
+    )
 
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
     pic: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[pic_user_id])
 
 
-class CaseEvent(Base):
-    """Append-only (DB trigger)."""
+class CasePositionSnapshot(Base):
+    """Where the vessel was when the case opened. Append-only (DB trigger); `lat`/`lon` are vessel
+    coordinates, not patient data."""
 
-    __tablename__ = "case_events"
+    __tablename__ = "case_position_snapshots"
 
     id: Mapped[uuid.UUID] = uuid_pk()
     case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
-    event_type: Mapped[str]
-    event_at: Mapped[datetime]
+    vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("vessels.id"))
+    lat: Mapped[Decimal]
+    lon: Mapped[Decimal]
+    source_type: Mapped[str]  # DEVICE | MANUAL
+    measured_at: Mapped[datetime]  # event time of the fix
     entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     time_source: Mapped[str]
-    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
-    reason: Mapped[str | None]
-    data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
-    request_id: Mapped[str | None]
-
-    actor: Mapped[User] = relationship(lazy="joined")
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
 
 
 class DoctorAssignment(Base):
-    """Only the columns case guards need; full model comes with the assignment API (D7)."""
+    """One row per assignment; a REASSIGN keeps the old row (REASSIGNED) and adds a new one."""
 
     __tablename__ = "doctor_assignments"
 
     id: Mapped[uuid.UUID] = uuid_pk()
     case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
-    doctor_id: Mapped[uuid.UUID]
-    status: Mapped[str]
+    doctor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("doctor_profiles.user_id"))
+    status: Mapped[str] = mapped_column(server_default=text("'ASSIGNED'"))
+    previous_assignment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("doctor_assignments.id")
+    )
+    assigned_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    assigned_at: Mapped[datetime]  # event time of the assignment
+    responded_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+    reason: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+    doctor: Mapped[User] = relationship(
+        lazy="joined",
+        primaryjoin="DoctorAssignment.doctor_id == User.id",
+        foreign_keys="DoctorAssignment.doctor_id",
+        viewonly=True,
+    )
 
 
 class MedevacRequest(Base):

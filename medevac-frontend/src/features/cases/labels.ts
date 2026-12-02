@@ -9,6 +9,15 @@ export const STATUS_LABEL: Record<CaseStatus, string> = {
   CLOSED: 'Ditutup',
 }
 
+export const ASSIGNMENT_LABEL: Record<string, string> = {
+  ASSIGNED: 'Ditugaskan',
+  ACCEPTED: 'Diterima',
+  IN_CONSULTATION: 'Konsultasi',
+  COMPLETED: 'Selesai',
+  REASSIGNED: 'Dialihkan',
+  REJECTED: 'Ditolak',
+}
+
 export const CHANNEL_LABEL: Record<string, string> = {
   QUICK_REPORT: 'Lapor Cepat',
   PHONE: 'Telepon',
@@ -22,9 +31,13 @@ export const PRIORITY_CLASS: Record<string, string> = {
   GREEN: 'bg-prio-green-bg text-prio-green',
 }
 
-/** hh:mm:ss since `from`; never negative (client clock may lag the server). */
-export function elapsed(from: string, now: number): string {
-  const s = Math.max(0, Math.floor((now - Date.parse(from)) / 1000))
+/**
+ * hh:mm:ss from `from` until `until` (the close time) or, while open, until `now`.
+ * Never negative: the client clock may lag the server.
+ */
+export function elapsed(from: string, now: number, until?: string | null): string {
+  const end = until ? Date.parse(until) : now
+  const s = Math.max(0, Math.floor((end - Date.parse(from)) / 1000))
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`
 }
@@ -40,6 +53,13 @@ export const EVENT_LABEL: Record<string, string> = {
   CLOSE: 'Ditutup',
   REOPEN: 'Dibuka kembali',
   RESUME: 'Dilanjutkan',
+  POSITION_RECORDED: 'Posisi kapal dicatat',
+  DOCTOR_ASSIGNED: 'Dokter ditugaskan',
+  DOCTOR_ACCEPT: 'Dokter menerima',
+  DOCTOR_DECLINE: 'Dokter menolak',
+  DOCTOR_START_CONSULT: 'Konsultasi dimulai',
+  DOCTOR_COMPLETE: 'Konsultasi selesai',
+  DOCTOR_REASSIGN: 'Dokter dialihkan',
 }
 
 export const TIME_SOURCE_LABEL: Record<string, string> = {

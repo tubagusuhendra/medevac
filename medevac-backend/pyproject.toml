@@ -31,7 +31,8 @@ ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
 "migrations/versions/*" = ["E501"]  # raw SQL strings
-"tests/db/*" = ["E501", "S106"]  # raw SQL strings, synthetic fixtures
+"tests/db/*" = ["E501", "S106"]
+"tests/api/test_master.py" = ["E501"]  # long request literals  # raw SQL strings, synthetic fixtures
 "seed.py" = ["E501"]
 
 [tool.mypy]

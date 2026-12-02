@@ -8,6 +8,9 @@ export type IntakeOut = components['schemas']['IntakeOut']
 export type IntakeIn = components['schemas']['IntakeIn']
 export type CaseStatus = CaseOut['operational_status']
 export type CaseActionIn = components['schemas']['CaseActionIn']
+export type PositionOut = components['schemas']['PositionOut']
+export type OnDuty = components['schemas']['OnDutyOut']
+export type Assignment = components['schemas']['AssignmentOut']
 
 // Tahap 1 refreshes screens by polling 5–10 s (TECHNICAL.md §10).
 const POLL_MS = 10_000
@@ -20,8 +23,12 @@ export const keys = {
 const PAGE_SIZE = 50
 
 /**
- * Case queue with cursor paging. The first page is polled every 10 s; later pages are fetched only
- * on "Muat lebih banyak" and refetched with it. `rows` is the flattened list, newest first.
+ * Case queue with cursor paging, `rows` flattened newest first. Later pages load on "Muat lebih banyak".
+ * Every 10 s poll refetches ALL loaded pages one after another (TanStack Query: an infinite query
+ * refetches from the first page so cursors stay valid), so poll cost grows linearly with pages loaded.
+ * Measured on 50k cases: 5 pages ~57 ms and 107 KB per poll, 40 pages ~528 ms and 853 KB.
+ * shortcut: fine while operators rarely load more than ~10 pages; if that changes, poll only the
+ * first page separately and merge, or cap loaded pages with `maxPages`.
  */
 export function useCases(status: CaseStatus | '', q: string) {
   const query = useInfiniteQuery({
@@ -111,6 +118,65 @@ export function useCaseAction() {
       unwrap(api.POST('/v1/cases/{case_id}/actions', { params: { path: { case_id: caseId } }, body })),
     onSettled: invalidate,
   })
+}
+
+export function useRecordPosition() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ caseId, lat, lon, measuredAt }: { caseId: string; lat: string; lon: string; measuredAt: string | null }) =>
+      unwrap(
+        api.POST('/v1/cases/{case_id}/position', {
+          params: { path: { case_id: caseId } },
+          body: { lat, lon, measured_at: measuredAt, time_source: measuredAt ? 'REPORTED' : null },
+        }),
+      ),
+    // Detail (position) and history (POSITION_RECORDED) both change.
+    onSettled: (_d, _e, v) =>
+      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'cases' && q.queryKey[2] === v.caseId }),
+  })
+}
+
+export function useOnDuty(vesselId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['doctors', 'on-duty', vesselId],
+    queryFn: () => unwrap(api.GET('/v1/doctors/on-duty', { params: { query: { vessel_id: vesselId } } })),
+    enabled,
+    refetchInterval: POLL_MS, // who is busy changes while the form is open
+  })
+}
+
+export function useCaseAssignments(caseId: string) {
+  return useQuery({
+    queryKey: ['cases', 'assignments', caseId],
+    queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/doctor-assignments', { params: { path: { case_id: caseId } } })),
+    refetchInterval: POLL_MS,
+  })
+}
+
+/** Assign or reassign; the queue, the case and its history all change, so refresh all of them. */
+export function useAssignDoctor(caseId: string) {
+  const qc = useQueryClient()
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['cases'] }),
+      qc.invalidateQueries({ queryKey: ['doctors'] }),
+    ])
+  const assign = useMutation({
+    mutationFn: (doctorId: string) =>
+      unwrap(api.POST('/v1/cases/{case_id}/doctor-assignments', { params: { path: { case_id: caseId } }, body: { doctor_id: doctorId } })),
+    onSettled: refresh,
+  })
+  const reassign = useMutation({
+    mutationFn: (v: { assignmentId: string; doctorId: string; reason: string }) =>
+      unwrap(
+        api.POST('/v1/doctor-assignments/{assignment_id}/actions', {
+          params: { path: { assignment_id: v.assignmentId } },
+          body: { action: 'REASSIGN', reason: v.reason, replacement_doctor_id: v.doctorId },
+        }),
+      ),
+    onSettled: refresh,
+  })
+  return { assign, reassign }
 }
 
 export function useOpenCase() {
