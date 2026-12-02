@@ -142,6 +142,7 @@ Uji restore secara berkala di mesin lain; backup yang belum pernah diuji restore
 | `api` tidak pernah healthy | `docker compose logs api`; biasanya `.env` salah atau migrasi gagal (`docker compose logs migrate`) |
 | Login berhasil tapi langsung keluar lagi | `COOKIE_SECURE=true` padahal diakses lewat HTTP (cookie ditolak browser). Set `false` untuk staging lewat HTTP, lalu `docker compose up -d` |
 | `seed.sh` menolak berjalan | `COOKIE_SECURE=true` terdeteksi sebagai produksi. Khusus staging di belakang HTTPS, tambahkan `ALLOW_SEED=true` |
+| Login gagal dengan "Tidak dapat terhubung ke server" padahal `curl localhost:8080/health` OK | Frontend lama yang memakai `crypto.randomUUID()` (tidak ada di HTTP non-localhost). `git pull && docker compose up -d --build web`, lalu hard refresh (Ctrl+Shift+R) |
 | Tombol/layar muat tapi semua request gagal | `PUBLIC_URL` tidak sama dengan alamat yang dibuka di browser |
 | Terlalu banyak percobaan login (429) | Semua klien terlihat satu IP: proxy HTTPS belum meneruskan `X-Forwarded-For` |
 | Port 8080 sudah dipakai | Ubah `HTTP_PORT` di `.env` |
