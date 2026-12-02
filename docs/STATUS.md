@@ -62,3 +62,4 @@ Urutan potong bila slip: UI addendum → UI REASSIGN → polish mobile. Test oto
 | 2026-12-02 | Satu branch `feat/d8-case-open-flow` memuat FE + BE agar mudah diuji; branch/PR lama (#4–#10) tidak diubah |
 | 2026-12-02 | Penugasan dokter: dokter jaga hanya disarankan (utama dulu), Alarm Center memilih; menugaskan butuh PIC; `DECLINE` tanpa fallback otomatis ke cadangan; dokter membaca kasus lewat penugasan (bukan kapal) |
 | 2026-12-02 | Posisi GPS: snapshot manual + "belum tersedia" sampai P0.06 (`vessel_positions` belum dibuat) |
+| 2026-12-03 | Tampilan mengikuti ukuran layar, bukan peran: ponsel = tampilan ponsel (mockup), browser = tampilan browser (`ResponsiveLayout`). Rute dan folder berbahasa Inggris (`/quick-report`, `features/quick-report/`); aturan 14/14a di CLAUDE.md |

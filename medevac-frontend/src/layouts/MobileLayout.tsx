@@ -34,8 +34,9 @@ export function MobileLayout({
         <header className="flex items-center gap-3 bg-ink px-5 py-4 text-white">
           <div className="min-w-0 flex-1">
             <h1 className="text-lg leading-tight font-bold">{title}</h1>
-            <p className="truncate text-xs text-on-ink-muted">
-              {subtitle ?? ctx.vessel_name ?? 'Semua kapal'} · {session.user.full_name} ({roleLabel(ctx.role_code)})
+            <p className="text-xs text-on-ink-muted">{subtitle ?? ctx.vessel_name ?? 'Semua kapal'}</p>
+            <p className="text-xs text-on-ink-muted">
+              {session.user.full_name} ({roleLabel(ctx.role_code)})
             </p>
           </div>
           <button

@@ -96,6 +96,11 @@ Frontend saja: `cd medevac-frontend && npm run dev`, `npm run test`, `npm run li
 13. Hanya data sintetis di dev/staging.
 14. Kode status/enum di DB dan API bahasa Inggris (`REJECTED`, `IN_PROGRESS`); label UI bahasa Indonesia. Pemetaan di `docs/TECHNICAL.md` §5.
     Path endpoint backend, rute frontend, dan nama query param juga bahasa Inggris (`/login`, `/cases`, `?case=<id>`); yang bahasa Indonesia hanya teks yang tampil ke pengguna.
+    Berlaku juga untuk nama folder fitur, komponen, dan berkas di `src/` (`features/quick-report/`, bukan `features/lapor/`; rute `/quick-report`, bukan `/lapor`).
+    Nama di mockup (`LaporCepat.html`, "Antrean kasus") hanya judul layar; jangan dipakai sebagai path atau nama kode.
+14a. **Tampilan mengikuti ukuran layar, bukan peran.** Browser desktop memakai tampilan browser (menu samping, `DesktopLayout`); ponsel memakai tampilan ponsel.
+    Mockup ponsel (`LaporCepat.html`, `Assessment.html`) hanya acuan isi dan susunan layar ponsel; di browser layar yang sama tetap tampil sebagai halaman biasa di dalam `DesktopLayout`.
+    Pilih bingkai dengan `ResponsiveLayout` (`useIsPhone`, `max-width: 767px`), jangan dengan cek `role_code`. Isi layar sama di kedua bingkai.
 15. Test integrasi hanya ke DB dari `TEST_DATABASE_URL` (di-reset tiap run), tidak pernah ke DB dev. Tidak pernah SQLite.
 
 ### API

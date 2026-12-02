@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Logo } from '../components/Logo'
 import { NavIcon, type NavIconName } from '../components/NavIcon'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -79,7 +80,8 @@ function PanelIcon({ collapsed }: { collapsed: boolean }) {
   )
 }
 
-export function DesktopLayout() {
+/** Frame with the side menu. Routed screens go through `<Outlet />`; a screen that picks its own frame passes `children`. */
+export function DesktopLayout({ children }: { children?: ReactNode } = {}) {
   const { session, logout } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -197,7 +199,7 @@ export function DesktopLayout() {
         <main className="w-full max-w-400 flex-1 p-6">
           {/* key: leaving a crashed screen clears the error */}
           <ErrorBoundary key={pathname}>
-            <Outlet />
+            {children ?? <Outlet />}
           </ErrorBoundary>
         </main>
       </div>

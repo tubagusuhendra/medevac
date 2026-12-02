@@ -7,7 +7,7 @@ import { ContextPage } from './features/auth/ContextPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { CaseDetailPage } from './features/cases/CaseDetailPage'
 import { QueuePage } from './features/cases/QueuePage'
-import { LaporCepatPage } from './features/lapor/LaporCepatPage'
+import { QuickReportPage } from './features/quick-report/QuickReportPage'
 import { MyCasesPage } from './features/doctor/MyCasesPage'
 import { MasterPage } from './features/master/MasterPage'
 import { DesktopLayout } from './layouts/DesktopLayout'
@@ -39,8 +39,8 @@ function Home() {
   const { session } = useAuth()
   if (session?.context?.role_code === 'ALARM_CENTER') return <QueuePage />
   if (session?.context?.role_code === 'DOCTOR') return <MyCasesPage />
-  // Site Medic works on a phone: their home is the Lapor Cepat form on its own layout (no side menu).
-  if (session?.context?.role_code === 'SITE_MEDIC') return <Navigate to="/lapor" replace />
+  // Site Medic's home is the quick report form (the layout follows the screen size, not the role).
+  if (session?.context?.role_code === 'SITE_MEDIC') return <Navigate to="/quick-report" replace />
   return (
     <section className="rounded-lg border border-line-soft bg-white p-6">
       <h1 className="text-lg font-semibold">Halo, {session?.user.full_name}</h1>
@@ -67,10 +67,10 @@ export default function App() {
               }
             />
             <Route
-              path="/lapor"
+              path="/quick-report"
               element={
                 <Guard stage="context" roles={['SITE_MEDIC']}>
-                  <LaporCepatPage />
+                  <QuickReportPage />
                 </Guard>
               }
             />

@@ -65,7 +65,7 @@ medevac-frontend/src/
 │   ├── cases/           # antrean, detail, aksi
 │   ├── intake/          # catat telepon, Lapor Cepat
 │   └── clinical/        # assessment, vital, catatan dokter, instruksi
-├── layouts/             # DesktopLayout (menu kiri per role), MobileLayout (Site Medic)
+├── layouts/             # DesktopLayout (menu kiri), MobileLayout (ponsel), ResponsiveLayout (memilih menurut lebar layar, bukan peran)
 ├── components/ui/       # shadcn
 └── lib/                 # format waktu, util
 ```

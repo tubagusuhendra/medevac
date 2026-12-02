@@ -13,7 +13,7 @@ menambah **layar Site Medic** (ponsel) sehingga cakupan dipecah menjadi 3 modul 
 
 Sumber kebenaran: `Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` dan mockup `docs/mockup-medsa/*.html`.
 
-1. **Site Medic = tampilan ponsel (mobile-first), role lain desktop.** Sesuai Rancangan Teknis ("Frontend dibagi per role: Site Medic mobile-first, role lain desktop") dan tabel layar (Lapor Cepat dan Assessment untuk "Site Medic (ponsel)"). Layar Site Medic memakai **`MobileLayout`**: header gelap satu baris (kembali, judul, kapal · nama), tanpa menu samping, kartu penuh lebar, tombol aksi utama menempel di bawah layar, target sentuh ≥ 44 px, input 44 px. Alarm Center, Dokter, dst tetap `DesktopLayout`. (Rev. 3 sempat menulis sebaliknya; itu salah tafsir dan dibatalkan.)
+1. **Tampilan mengikuti ukuran layar, bukan peran.** Mockup ponsel (`LaporCepat.html`, `Assessment.html`) hanya acuan susunan layar ponsel. Di ponsel layar tampil sebagai mockup (`MobileLayout`: bilah judul gelap, isi bergulir, bilah aksi di bawah); di browser desktop layar yang sama tampil sebagai halaman biasa di dalam `DesktopLayout` (menu samping tetap ada). Dipilih lewat `ResponsiveLayout` + `useIsPhone` (`max-width: 767px`). Aturan 14a CLAUDE.md. (Rev. 3 dan 4 sempat salah: rev. 3 membuat semua browser memakai tampilan browser, rev. 4 membuat Site Medic selalu memakai tampilan ponsel.)
 2. **Dokter diisi dan ditugaskan oleh Alarm Center**: kolom Dokter di antrean `Main.html`, kartu Dokter di panel kasus.
 3. **Jenis kejadian = kotak centang (boleh lebih dari satu)** seperti `LaporCepat.html`. Kolom `incident_type` (satu nilai) diganti `incident_types` (larik) lewat migrasi `006`. Kode: `INJURY`, `ILLNESS`, `POISONING`, `OTHER`.
 4. **Alarm Center yang membuka kasus** (`POST /cases` tetap hanya Alarm Center).
@@ -95,8 +95,9 @@ medevac-backend/app/
   services/case_service.py        snapshot di create_case / VERIFY_VESSEL
   api/v1/assignments.py           (baru)
 medevac-frontend/src/
-  layouts/MobileLayout.tsx        (baru) header gelap + isi + bilah aksi bawah (Site Medic)
-  features/lapor/                 (baru) LaporCepatPage.tsx, api.ts
+  layouts/MobileLayout.tsx        (baru) header gelap + isi + bilah aksi bawah (layar ponsel)
+  layouts/ResponsiveLayout.tsx    (baru) memilih bingkai menurut lebar layar
+  features/quick-report/          (baru) QuickReportPage.tsx, api.ts
   features/assessment/            (baru, modul doctor-handoff) AssessmentPage.tsx
   features/cases/                 CaseDetail (+Posisi, +Dokter), AssignDoctor.tsx, QueueTable (+kolom Dokter)
   features/doctor/                (baru) MyCasesPage.tsx
@@ -186,7 +187,7 @@ Ikuti pola D5/D6: `XxxIn`/`XxxOut`, service memegang transaksi dan `commit()`, r
 ## 12. Urutan kerja (irisan vertikal; tiap irisan diuji, lalu di-commit)
 
 1. **`case-open`**: snapshot posisi (model, repo, dipanggil di `create_case`/`VERIFY_VESSEL`, `PUT /cases/{id}/position`, kartu "Posisi" di panel).
-2. **`lapor-cepat`**: `MobileLayout` + `LaporCepatPage` + rute Site Medic + test (+ migrasi `006` jenis kejadian ganda).
+2. **`lapor-cepat`**: `ResponsiveLayout` + `QuickReportPage` (rute `/quick-report`) + test (+ migrasi `006` jenis kejadian ganda).
 3. **`doctor-handoff` a**: state machine + `assignment_service` + `POST /cases/{id}/doctor-assignments` + `GET /doctors/on-duty`.
 4. **`doctor-handoff` b**: aksi dokter + REASSIGN + akses dokter ke kasus.
 5. **`doctor-handoff` c**: kartu Dokter di panel + kolom Dokter di antrean.

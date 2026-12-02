@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
+import { setPhone } from '../../test-utils'
 
 const RID = '01a22bd7-96c9-7d50-ae68-058daff6b8a9'
 const session = (role: string, name: string, vessel: string | null) => ({
@@ -51,13 +52,45 @@ const fill = async (text = 'Jatuh dari tangga ruang mesin') => {
   await userEvent.type(screen.getByLabelText('Keluhan singkat'), text)
 }
 
-describe('Lapor Cepat (Site Medic, tampilan ponsel)', () => {
-  it('is the Site Medic home, on the phone layout: title bar, no side menu, a bottom action bar', async () => {
+describe('Lapor Cepat: tampilan mengikuti ukuran layar, bukan peran', () => {
+  it('in a browser (wide screen) it is a page inside the normal layout, with the side menu', async () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })).toBeInTheDocument()
-    expect(window.location.pathname).toBe('/lapor')
+    const nav = screen.getByRole('navigation', { name: 'Menu utama' })
+    expect(within(nav).getByRole('link', { name: /Kasus aktif/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kirim ke Alarm Center' })).toBeInTheDocument() // same form
+    expect(window.location.pathname).toBe('/quick-report')
+  })
+
+  it('on a phone it is drawn as the phone screen: title bar, no side menu, a bottom action bar', async () => {
+    setPhone(true)
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Menu utama' })).not.toBeInTheDocument()
-    expect(await screen.findByText(/VSL-003 · \[Kapal 3\] · Hendra \(Site Medic\)/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Keluar' })).toBeInTheDocument() // in the title bar
+    expect(await screen.findByText('VSL-003 · [Kapal 3]')).toBeInTheDocument() // vessel line, as the mockup
+    expect(screen.getByText('Hendra (Site Medic)')).toBeInTheDocument() // user on its own line, never cut off
+  })
+
+  it('switches frame when the window is resized and keeps what was typed', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Lapor Cepat' })
+    await userEvent.click(screen.getByRole('radio', { name: 'Gawat' }))
+    await fill('Nyeri dada')
+    expect(screen.getByRole('navigation', { name: 'Menu utama' })).toBeInTheDocument()
+    setPhone(true)
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Menu utama' })).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Keluhan singkat')).toHaveValue('Nyeri dada')
+    expect(screen.getByRole('radio', { name: 'Gawat' })).toBeChecked()
+  })
+})
+
+describe('Lapor Cepat (Site Medic)', () => {
+  it('is the Site Medic home and shows the vessel in the header', async () => {
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/quick-report')
+    expect(await screen.findByText('VSL-003 · [Kapal 3]')).toBeInTheDocument() // browser: under the title
     expect(screen.getByText(/Assessment dan vital bisa dilengkapi/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Kirim ke Alarm Center' })).toBeInTheDocument()
   })
@@ -166,7 +199,7 @@ describe('Lapor Cepat (Site Medic, tampilan ponsel)', () => {
     routes['GET /v1/intake-reports'] = () => ok([])
     routes['GET /v1/vessels'] = () => ok([])
     routes['GET /v1/ref-codes'] = () => ok([])
-    window.history.pushState({}, '', '/lapor')
+    window.history.pushState({}, '', '/quick-report')
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Antrean kasus' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/')

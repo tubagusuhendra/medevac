@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { uuid } from '../../lib/uuid'
-import { MobileLayout } from '../../layouts/MobileLayout'
+import { ResponsiveLayout } from '../../layouts/ResponsiveLayout'
 import { useAuth } from '../auth/AuthProvider'
 import { useVessels } from '../cases/api'
 import { useSendQuickReport, type IncidentType } from './api'
@@ -53,8 +53,12 @@ const blank = (): Form => ({
   callback_phone: '',
 })
 
-/** Layar 2, Lapor Cepat (docs/mockup-medsa/LaporCepat.html). Alarm Center opens the case from it. */
-export function LaporCepatPage() {
+/**
+ * Layar 2, Lapor Cepat (docs/mockup-medsa/LaporCepat.html is the phone view). On a phone it is drawn
+ * as in the mockup; in a browser it is the same form inside the normal desktop page. Alarm Center
+ * opens the case from the report.
+ */
+export function QuickReportPage() {
   const { session } = useAuth()
   const send = useSendQuickReport()
   const [sent, setSent] = useState<{ at: Date } | null>(null)
@@ -102,17 +106,17 @@ export function LaporCepatPage() {
 
   if (sent) {
     return (
-      <MobileLayout title="Lapor Cepat" subtitle={vessel} actions={<button type="button" onClick={again} className="h-13 w-full rounded-lg bg-action text-base font-bold text-white hover:bg-action-hover">Buat laporan baru</button>}>
+      <ResponsiveLayout title="Lapor Cepat" subtitle={vessel} actions={<button type="button" onClick={again} className="h-13 w-full rounded-lg bg-action text-base font-bold text-white hover:bg-action-hover">Buat laporan baru</button>}>
         <div role="status" className="m-5 rounded-lg border border-prio-green/30 bg-prio-green-bg p-4 text-prio-green">
           <p className="text-base font-bold">Laporan terkirim ke Alarm Center</p>
           <p className="mt-1 text-sm">Dikirim pukul {sent.at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}. Alarm Center akan membuka kasus dan menghubungi nomor Anda bila perlu.</p>
         </div>
-      </MobileLayout>
+      </ResponsiveLayout>
     )
   }
 
   return (
-    <MobileLayout
+    <ResponsiveLayout
       title="Lapor Cepat"
       subtitle={vessel}
       actions={
@@ -221,6 +225,6 @@ export function LaporCepatPage() {
 
         <div aria-live="polite">{send.error ? <ErrorNotice error={send.error} /> : null}</div>
       </form>
-    </MobileLayout>
+    </ResponsiveLayout>
   )
 }
