@@ -1,0 +1,469 @@
+"""Intake + cases + actions on real PostgreSQL: state machine, scope, roles, CLAIM race."""
+
+import threading
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, select, text
+from sqlalchemy.orm import Session
+
+from app.auth.deps import Principal
+from app.core.db import get_db
+from app.core.errors import AppError
+from app.core.security import create_access_token
+from app.domain.state_machines import CASE_TRANSITIONS, case_transition
+from app.main import create_app
+from app.models.access import AuditEvent, User, UserRoleScope
+from app.models.cases import CaseEvent, OutboxEvent
+from app.services import case_service
+from app.services.case_service import ActionData, EventTime
+
+H = dict[str, str]
+
+
+def _vessel(db: Session | Any) -> uuid.UUID:
+    vid: uuid.UUID = db.execute(
+        text("INSERT INTO vessels (code, name, timezone) VALUES (:c, '[Kapal T]', 'Asia/Jakarta') "
+             "RETURNING id"), {"c": f"V-{uuid.uuid4().hex[:6]}"},
+    ).scalar_one()  # fmt: skip
+    return vid
+
+
+def _scope(db: Session | Any, role: str, vessel: uuid.UUID | None) -> tuple[uuid.UUID, uuid.UUID]:
+    uid = db.execute(
+        text("INSERT INTO users (username, full_name, password_hash) "
+             "VALUES (:u, '[Petugas]', 'x') RETURNING id"), {"u": f"u-{uuid.uuid4().hex[:8]}"},
+    ).scalar_one()  # fmt: skip
+    sid = db.execute(
+        text("INSERT INTO user_role_scopes (user_id, role_code, vessel_id, starts_at) "
+             "VALUES (:u, :r, :v, :s) RETURNING id"),
+        {"u": uid, "r": role, "v": vessel, "s": datetime.now(UTC) - timedelta(days=1)},
+    ).scalar_one()  # fmt: skip
+    return uid, sid
+
+
+def _auth(db: Session, role: str, vessel: uuid.UUID | None = None) -> H:
+    uid, sid = _scope(db, role, vessel)
+    token, _ = create_access_token(uid, 0, uuid.uuid4(), sid, role)
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def client(db: Session) -> Iterator[TestClient]:
+    app = create_app()
+
+    def _db() -> Iterator[Session]:
+        yield db
+
+    app.dependency_overrides[get_db] = _db
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def ref(db: Session) -> None:
+    db.execute(text("INSERT INTO ref_codes (code_group, code, label) VALUES "
+                    "('PRIORITY', 'RED', 'Merah'), ('PRIORITY', 'GREEN', 'Hijau') "
+                    "ON CONFLICT DO NOTHING"))  # fmt: skip
+
+
+@pytest.fixture
+def vessel(db: Session) -> uuid.UUID:
+    return _vessel(db)
+
+
+@pytest.fixture
+def alarm(db: Session) -> H:
+    return _auth(db, "ALARM_CENTER")
+
+
+def _intake(client: TestClient, h: H, **body: Any) -> dict[str, Any]:
+    body.setdefault("channel", "PHONE")
+    resp = client.post("/v1/intake-reports", json=body, headers=h)
+    assert resp.status_code == 201, resp.json()
+    data: dict[str, Any] = resp.json()["data"]
+    return data
+
+
+def _case(client: TestClient, h: H, vessel: uuid.UUID | None, **body: Any) -> dict[str, Any]:
+    intake = _intake(client, h, vessel_id=str(vessel) if vessel else None)
+    resp = client.post("/v1/cases", json={"intake_report_id": intake["id"], **body}, headers=h)
+    assert resp.status_code == 201, resp.json()
+    data: dict[str, Any] = resp.json()["data"]
+    return data
+
+
+def _act(client: TestClient, h: H, case_id: str, **body: Any) -> Any:
+    return client.post(f"/v1/cases/{case_id}/actions", json=body, headers=h)
+
+
+def _err(resp: Any) -> tuple[int, str]:
+    return resp.status_code, resp.json()["error"]["code"]
+
+
+# ---------------------------------------------------------------- state machine (unit)
+
+
+def test_state_machine_rejects_unknown_pairs() -> None:
+    assert case_transition("CLAIM", "AWAITING_PIC") == "IN_PROGRESS"
+    assert ("CLAIM", "NEW_REPORT") not in CASE_TRANSITIONS
+    with pytest.raises(AppError) as e:
+        case_transition("CLOSE", "IN_PROGRESS")
+    assert e.value.status == 422 and e.value.code == "INVALID_TRANSITION"
+
+
+# ---------------------------------------------------------------- happy path
+
+
+def test_full_lifecycle_writes_events_audit_outbox(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, ref: None
+) -> None:
+    reported = datetime.now(UTC) - timedelta(minutes=10)
+    intake = _intake(client, alarm, callback_phone="+62-000-1",
+                     reported_at=reported.isoformat(), time_source="REPORTED")  # fmt: skip
+    assert intake["time_source"] == "REPORTED" and intake["reported_at"] != intake["entered_at"]
+
+    resp = client.post("/v1/cases", json={"intake_report_id": intake["id"]}, headers=alarm)
+    case = resp.json()["data"]
+    assert case["operational_status"] == "NEW_REPORT" and case["case_no"].startswith("MDS-")
+    assert datetime.fromisoformat(case["reported_at"]) == reported
+    assert case["created_at"].endswith("Z") or case["created_at"].endswith("+00:00")
+
+    cid = case["id"]
+    steps: list[dict[str, Any]] = [
+        {"action": "VERIFY_VESSEL", "vessel_id": str(vessel)},
+        {"action": "CLAIM"},
+        {"action": "CHANGE_PRIORITY", "priority_code": "RED", "reason": "Memburuk"},
+        {"action": "MARK_READY"},
+        {"action": "RESUME", "reason": "Pasien kembali mengeluh"},
+        {"action": "MARK_READY"},
+        {"action": "CLOSE", "reason": "Selesai", "follow_up": "Kontrol di pelabuhan berikut"},
+        {"action": "REOPEN", "reason": "Gejala muncul lagi"},
+    ]
+    for step in steps:
+        r = _act(client, alarm, cid, **step)
+        assert r.status_code == 200, (step, r.json())
+    final = r.json()["data"]
+    assert final["operational_status"] == "IN_PROGRESS" and final["priority_code"] == "RED"
+    assert final["pic"] is not None and final["vessel"]["id"] == str(vessel)
+
+    events = client.get(f"/v1/cases/{cid}/events", headers=alarm).json()["data"]
+    assert [e["event_type"] for e in events] == ["CREATE"] + [s["action"] for s in steps]
+    case_uuid = uuid.UUID(cid)
+    audits = db.scalars(select(AuditEvent.action).where(AuditEvent.entity_id == case_uuid)).all()
+    assert "CASE_CLAIM" in audits and "CASE_CLOSE" in audits
+    outbox = db.scalars(select(OutboxEvent.event_type).where(OutboxEvent.aggregate_id == case_uuid))
+    assert "case.claim" in outbox.all()
+
+
+def test_create_case_with_vessel_and_claim(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
+    assert case["operational_status"] == "IN_PROGRESS" and case["pic"] is not None
+
+
+def test_event_at_separate_from_entered_at(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    at = datetime.now(UTC) - timedelta(minutes=30)
+    _act(client, alarm, case["id"], action="CLAIM", event_at=at.isoformat(),
+         time_source="ESTIMATED")  # fmt: skip
+    ev = db.scalar(select(CaseEvent).where(CaseEvent.event_type == "CLAIM",
+                                           CaseEvent.case_id == uuid.UUID(case["id"])))  # fmt: skip
+    assert ev is not None and ev.event_at == at and ev.time_source == "ESTIMATED"
+    assert ev.entered_at > at
+
+
+def test_future_event_at_rejected(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    future = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    assert _err(_act(client, alarm, case["id"], action="CLAIM", event_at=future)) == (
+        422, "VALIDATION_ERROR",
+    )  # fmt: skip
+
+
+# ---------------------------------------------------------------- guards
+
+
+def test_invalid_transition_and_reason_required(
+    client: TestClient, alarm: H, vessel: uuid.UUID
+) -> None:
+    case = _case(client, alarm, None)
+    assert _err(_act(client, alarm, case["id"], action="CLAIM")) == (422, "INVALID_TRANSITION")
+    _act(client, alarm, case["id"], action="VERIFY_VESSEL", vessel_id=str(vessel))
+    _act(client, alarm, case["id"], action="CLAIM")
+    assert _err(_act(client, alarm, case["id"], action="TAKEOVER")) == (422, "REASON_REQUIRED")
+    assert _err(_act(client, alarm, case["id"], action="CLOSE", reason="x")) == (
+        422, "INVALID_TRANSITION",
+    )  # fmt: skip
+
+
+def test_claim_twice_is_409(client: TestClient, db: Session, vessel: uuid.UUID) -> None:
+    a, b = _auth(db, "ALARM_CENTER"), _auth(db, "ALARM_CENTER")
+    case = _case(client, a, None, vessel_id=str(vessel))
+    assert _act(client, a, case["id"], action="CLAIM").status_code == 200
+    assert _err(_act(client, b, case["id"], action="CLAIM")) == (409, "CASE_ALREADY_CLAIMED")
+
+
+def test_takeover_moves_pic_and_mark_ready_only_by_pic(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    a, b = _auth(db, "ALARM_CENTER"), _auth(db, "ALARM_CENTER")
+    case = _case(client, a, None, vessel_id=str(vessel), claim=True)
+    assert _err(_act(client, b, case["id"], action="MARK_READY")) == (403, "NOT_PIC")
+    r = _act(client, b, case["id"], action="TAKEOVER", reason="Serah terima shift")
+    assert r.status_code == 200 and r.json()["data"]["pic"]["id"] != case["pic"]["id"]
+    assert _act(client, b, case["id"], action="MARK_READY").status_code == 200
+
+
+def test_mark_ready_blocked_by_active_doctor_and_medevac(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
+    uid, _ = _scope(db, "DOCTOR", None)
+    db.execute(text("INSERT INTO doctor_profiles (user_id) VALUES (:u)"), {"u": uid})
+    db.execute(
+        text("INSERT INTO doctor_assignments (case_id, doctor_id, assigned_by, assigned_at) "
+             "VALUES (:c, :d, :d, now())"), {"c": case["id"], "d": uid},
+    )  # fmt: skip
+    assert _err(_act(client, alarm, case["id"], action="MARK_READY")) == (
+        422, "CONSULTATION_ACTIVE",
+    )  # fmt: skip
+    db.execute(text("UPDATE doctor_assignments SET status = 'COMPLETED' WHERE case_id = :c"),
+               {"c": case["id"]})  # fmt: skip
+    db.execute(text("INSERT INTO medevac_requests (case_id, recommended_by) VALUES (:c, :d)"),
+               {"c": case["id"], "d": uid})  # fmt: skip
+    assert _err(_act(client, alarm, case["id"], action="MARK_READY")) == (422, "MEDEVAC_RUNNING")
+
+
+def test_unknown_priority_rejected(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
+    r = _act(client, alarm, case["id"], action="CHANGE_PRIORITY", priority_code="PURPLE",
+             reason="x")  # fmt: skip
+    assert _err(r) == (422, "VALIDATION_ERROR")
+
+
+def test_close_requires_follow_up(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
+    _act(client, alarm, case["id"], action="MARK_READY")
+    assert _err(_act(client, alarm, case["id"], action="CLOSE", reason="ok")) == (
+        422, "VALIDATION_ERROR",
+    )  # fmt: skip
+
+
+def test_intake_cannot_be_linked_twice(client: TestClient, alarm: H) -> None:
+    intake = _intake(client, alarm)
+    body = {"intake_report_id": intake["id"]}
+    assert client.post("/v1/cases", json=body, headers=alarm).status_code == 201
+    assert _err(client.post("/v1/cases", json=body, headers=alarm)) == (
+        409, "INTAKE_ALREADY_LINKED",
+    )  # fmt: skip
+
+
+def test_link_intake_to_existing_case(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    second = _intake(client, alarm, vessel_id=str(vessel), case_id=case["id"])
+    assert second["case_id"] == case["id"]
+    events = client.get(f"/v1/cases/{case['id']}/events", headers=alarm).json()["data"]
+    assert events[-1]["event_type"] == "LINK_INTAKE"
+    unlinked = client.get("/v1/intake-reports?unlinked=true&limit=100", headers=alarm)
+    assert second["id"] not in [r["id"] for r in unlinked.json()["data"]]
+
+
+# ---------------------------------------------------------------- idempotency
+
+
+def test_quick_report_idempotency(client: TestClient, db: Session, vessel: uuid.UUID) -> None:
+    medic = _auth(db, "SITE_MEDIC", vessel)
+    key = {**medic, "Idempotency-Key": str(uuid.uuid4())}
+    body = {"channel": "QUICK_REPORT", "condition": "CRITICAL", "complaint": "[sintetis]"}
+    first = client.post("/v1/intake-reports", json=body, headers=key)
+    again = client.post("/v1/intake-reports", json=body, headers=key)
+    assert first.status_code == 201 and again.status_code == 200
+    assert first.json()["data"]["id"] == again.json()["data"]["id"]
+    # Site Medic report defaults to their own vessel.
+    assert first.json()["data"]["vessel"]["id"] == str(vessel)
+
+    other = client.post("/v1/intake-reports", json={**body, "condition": "STABLE"}, headers=key)
+    assert _err(other) == (409, "DUPLICATE_REQUEST")
+    no_key = client.post("/v1/intake-reports", json=body, headers=medic)
+    assert _err(no_key) == (422, "VALIDATION_ERROR")
+
+
+# ---------------------------------------------------------------- authorization matrix
+
+
+@pytest.mark.parametrize("role", ["DOCTOR", "PJ_KLINIK", "ADMIN", "VIEWER"])
+def test_only_reporters_create_intake(client: TestClient, db: Session, role: str) -> None:
+    resp = client.post("/v1/intake-reports", json={"channel": "PHONE"}, headers=_auth(db, role))
+    assert _err(resp) == (403, "FORBIDDEN_ROLE")
+
+
+@pytest.mark.parametrize("role", ["SITE_MEDIC", "DOCTOR", "PJ_KLINIK", "ADMIN", "VIEWER"])
+def test_only_alarm_center_runs_case_actions(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, role: str
+) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    h = _auth(db, role, vessel if role == "SITE_MEDIC" else None)
+    assert _err(_act(client, h, case["id"], action="CLAIM")) == (403, "FORBIDDEN_ROLE")
+    assert _err(client.post("/v1/cases", json={"intake_report_id": str(uuid.uuid4())},
+                            headers=h)) == (403, "FORBIDDEN_ROLE")  # fmt: skip
+
+
+@pytest.mark.parametrize("role", ["ADMIN", "DOCTOR"])
+def test_admin_and_unassigned_doctor_cannot_read_cases(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, role: str
+) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    h = _auth(db, role)
+    assert _err(client.get(f"/v1/cases/{case['id']}", headers=h)) == (403, "FORBIDDEN_ROLE")
+    assert _err(client.get("/v1/cases", headers=h)) == (403, "FORBIDDEN_ROLE")
+
+
+def test_viewer_cannot_read_case_events(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    case = _case(client, alarm, None, vessel_id=str(vessel))
+    h = _auth(db, "VIEWER")
+    assert client.get(f"/v1/cases/{case['id']}", headers=h).status_code == 200
+    assert _err(client.get(f"/v1/cases/{case['id']}/events", headers=h)) == (
+        403, "FORBIDDEN_ROLE",
+    )  # fmt: skip
+
+
+def test_vessel_scope_on_detail_list_and_actions(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    other = _vessel(db)
+    mine, theirs = (_case(client, alarm, None, vessel_id=str(v)) for v in (vessel, other))
+    scoped = _auth(db, "ALARM_CENTER", vessel)
+
+    assert _err(client.get(f"/v1/cases/{theirs['id']}", headers=scoped)) == (404, "NOT_FOUND")
+    assert _err(_act(client, scoped, theirs["id"], action="CLAIM")) == (404, "NOT_FOUND")
+    listed = client.get("/v1/cases?limit=100", headers=scoped).json()["data"]
+    ids = {c["id"] for c in listed}
+    assert mine["id"] in ids and theirs["id"] not in ids
+    assert all(c["vessel"]["id"] == str(vessel) for c in listed)
+
+    # Unverified-vessel cases are visible only to all-vessel scopes.
+    unknown = _case(client, alarm, None)
+    assert _err(client.get(f"/v1/cases/{unknown['id']}", headers=scoped)) == (404, "NOT_FOUND")
+    # Cannot record an intake for a vessel outside one's scope.
+    resp = client.post("/v1/intake-reports", json={"channel": "PHONE", "vessel_id": str(other)},
+                       headers=scoped)  # fmt: skip
+    assert _err(resp) == (403, "FORBIDDEN_SCOPE")
+    vessels = client.get("/v1/vessels", headers=scoped).json()["data"]
+    assert [v["id"] for v in vessels] == [str(vessel)]
+
+
+def test_site_medic_cannot_report_for_other_vessel(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic = _auth(db, "SITE_MEDIC", vessel)
+    body = {"channel": "PHONE", "vessel_id": str(_vessel(db))}
+    resp = client.post("/v1/intake-reports", json=body, headers=medic)
+    assert _err(resp) == (403, "FORBIDDEN_SCOPE")
+
+
+def test_list_filters_and_cursor(client: TestClient, db: Session, alarm: H) -> None:
+    v = _vessel(db)
+    scoped = _auth(db, "ALARM_CENTER", v)
+    made = [_case(client, alarm, None, vessel_id=str(v)) for _ in range(3)]
+    _act(client, alarm, made[0]["id"], action="CLAIM")
+
+    page1 = client.get("/v1/cases?limit=2", headers=scoped).json()
+    page2 = client.get(f"/v1/cases?limit=2&cursor={page1['meta']['next_cursor']}",
+                       headers=scoped).json()  # fmt: skip
+    got = [c["id"] for c in page1["data"] + page2["data"]]
+    assert sorted(got) == sorted(c["id"] for c in made) and len(set(got)) == 3
+    assert page2["meta"]["next_cursor"] is None
+
+    waiting = client.get("/v1/cases?status=AWAITING_PIC", headers=scoped).json()["data"]
+    assert {c["id"] for c in waiting} == {made[1]["id"], made[2]["id"]}
+    assert _err(client.get("/v1/cases?cursor=bad", headers=scoped)) == (422, "VALIDATION_ERROR")
+
+
+def test_cursor_ends_exactly_on_last_row(client: TestClient, db: Session, alarm: H) -> None:
+    """When the rows are an exact multiple of `limit`, the last page must not hand out a cursor
+    that leads to an empty page."""
+    v = _vessel(db)
+    scoped = _auth(db, "ALARM_CENTER", v)
+    made = [_case(client, alarm, None, vessel_id=str(v)) for _ in range(4)]
+
+    page1 = client.get("/v1/cases?limit=2", headers=scoped).json()
+    assert len(page1["data"]) == 2 and page1["meta"]["next_cursor"]
+    page2 = client.get(f"/v1/cases?limit=2&cursor={page1['meta']['next_cursor']}",
+                       headers=scoped).json()  # fmt: skip
+    assert len(page2["data"]) == 2
+    assert page2["meta"]["next_cursor"] is None  # no empty third page
+    got = [c["id"] for c in page1["data"] + page2["data"]]
+    assert sorted(got) == sorted(c["id"] for c in made)
+
+    # Fewer rows than the limit, and exactly `limit` rows: both end without a cursor.
+    assert client.get("/v1/cases?limit=5", headers=scoped).json()["meta"]["next_cursor"] is None
+    assert client.get("/v1/cases?limit=4", headers=scoped).json()["meta"]["next_cursor"] is None
+    assert client.get("/v1/cases?limit=3", headers=scoped).json()["meta"]["next_cursor"]
+
+
+def test_intake_cursor_ends_exactly_on_last_row(client: TestClient, db: Session, alarm: H) -> None:
+    v = _vessel(db)
+    scoped = _auth(db, "ALARM_CENTER", v)
+    for _ in range(2):
+        resp = client.post("/v1/intake-reports", json={"channel": "PHONE", "vessel_id": str(v)},
+                           headers=alarm)  # fmt: skip
+        assert resp.status_code == 201
+    page = client.get("/v1/intake-reports?limit=2", headers=scoped).json()
+    assert len(page["data"]) == 2 and page["meta"]["next_cursor"] is None
+
+
+def test_vessel_suggestion_by_phone(client: TestClient, db: Session, alarm: H) -> None:
+    v = _vessel(db)
+    phone = f"+62-{uuid.uuid4().hex[:6]}"
+    db.execute(text("INSERT INTO vessel_contacts (vessel_id, label, phone) VALUES (:v, 'A', :p)"),
+               {"v": v, "p": phone})  # fmt: skip
+    found = client.get("/v1/vessels", params={"phone": phone}, headers=alarm).json()["data"]
+    assert [x["id"] for x in found] == [str(v)]
+
+
+# ---------------------------------------------------------------- concurrency (real commits)
+
+
+def test_parallel_claim_one_wins(engine: Engine) -> None:
+    """Two operators CLAIM at once on separate connections: exactly one 200, one 409."""
+    with engine.begin() as c:
+        v = _vessel(c)
+        actors = [_scope(c, "ALARM_CENTER", None) for _ in range(2)]
+        creator = actors[0][0]
+        cid = c.execute(text("INSERT INTO cases (vessel_id, operational_status, created_by) "
+                             "VALUES (:v, 'AWAITING_PIC', :u) RETURNING id"),
+                        {"v": v, "u": creator}).scalar_one()  # fmt: skip
+
+    barrier = threading.Barrier(2)
+    results: list[str] = []
+
+    def claim(uid: uuid.UUID, sid: uuid.UUID) -> None:
+        with Session(engine) as s:
+            p = Principal(s.get_one(User, uid), uuid.uuid4(), s.get_one(UserRoleScope, sid))
+            barrier.wait()
+            try:
+                case_service.run_action(
+                    s, p, cid, ActionData("CLAIM", None, EventTime(datetime.now(UTC), "SYSTEM"))
+                )
+                results.append("ok")
+            except AppError as e:
+                results.append(e.code)
+
+    threads = [threading.Thread(target=claim, args=a) for a in actors]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == ["CASE_ALREADY_CLAIMED", "ok"]
+    with engine.connect() as c:
+        n = c.execute(text("SELECT count(*) FROM case_events WHERE case_id = :c "
+                           "AND event_type = 'CLAIM'"), {"c": cid}).scalar_one()  # fmt: skip
+    assert n == 1

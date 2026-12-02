@@ -19,5 +19,8 @@ class Settings(BaseSettings):
     refresh_idle_hours: int
     cookie_secure: bool
 
+    # TODO(SOP): MARK_READY guard is provisional (TECHNICAL.md §11).
+    mark_ready_requires_consultation_done: bool
+
 
 settings = Settings()

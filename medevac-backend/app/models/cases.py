@@ -1,0 +1,133 @@
+"""ORM for case, intake and cross-cutting tables. Schema source of truth: migrations/versions/."""
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import FetchedValue, ForeignKey, func, select, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+
+from app.core.db import Base
+from app.models.access import User, Vessel, uuid_pk
+
+
+class RefCode(Base):
+    __tablename__ = "ref_codes"
+
+    code_group: Mapped[str] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(primary_key=True)
+    label: Mapped[str]
+    sort_order: Mapped[int]
+    active: Mapped[bool]
+
+
+class VesselContact(Base):
+    __tablename__ = "vessel_contacts"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("vessels.id"))
+    label: Mapped[str]
+    phone: Mapped[str]
+    active: Mapped[bool]
+
+
+class IntakeReport(Base):
+    __tablename__ = "intake_reports"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    idempotency_key: Mapped[str | None]
+    case_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cases.id"))
+    vessel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vessels.id"))
+    channel: Mapped[str]
+    condition: Mapped[str | None]
+    incident_type: Mapped[str | None]
+    complaint: Mapped[str | None]
+    patient_hint: Mapped[str | None]
+    callback_phone: Mapped[str | None]
+    incident_at: Mapped[datetime | None]
+    reported_at: Mapped[datetime]
+    received_at: Mapped[datetime]
+    entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    time_source: Mapped[str]
+    entered_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+
+    vessel: Mapped[Vessel | None] = relationship(lazy="joined")
+
+
+class Case(Base):
+    __tablename__ = "cases"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_no: Mapped[str] = mapped_column(server_default=FetchedValue())  # sequence default in DB
+    vessel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vessels.id"))
+    priority_code: Mapped[str | None]
+    operational_status: Mapped[str] = mapped_column(server_default=text("'NEW_REPORT'"))
+    pic_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    related_case_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cases.id"))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    # Queue durations count from the first report, not from case creation or PIC change.
+    reported_at: Mapped[datetime | None] = column_property(
+        select(func.min(IntakeReport.reported_at))
+        .where(IntakeReport.case_id == id)
+        .correlate_except(IntakeReport)
+        .scalar_subquery()
+    )
+
+    vessel: Mapped[Vessel | None] = relationship(lazy="joined")
+    pic: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[pic_user_id])
+
+
+class CaseEvent(Base):
+    """Append-only (DB trigger)."""
+
+    __tablename__ = "case_events"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
+    event_type: Mapped[str]
+    event_at: Mapped[datetime]
+    entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    time_source: Mapped[str]
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    reason: Mapped[str | None]
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    request_id: Mapped[str | None]
+
+    actor: Mapped[User] = relationship(lazy="joined")
+
+
+class DoctorAssignment(Base):
+    """Only the columns case guards need; full model comes with the assignment API (D7)."""
+
+    __tablename__ = "doctor_assignments"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
+    doctor_id: Mapped[uuid.UUID]
+    status: Mapped[str]
+
+
+class MedevacRequest(Base):
+    """Only the columns case guards need; full model comes with the medevac ticket."""
+
+    __tablename__ = "medevac_requests"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
+    status: Mapped[str]
+
+
+class OutboxEvent(Base):
+    """Never put clinical content in `payload`; the worker forwards it to notifications."""
+
+    __tablename__ = "outbox_events"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    request_id: Mapped[str | None]
+    event_type: Mapped[str]
+    aggregate_type: Mapped[str]
+    aggregate_id: Mapped[uuid.UUID]
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)

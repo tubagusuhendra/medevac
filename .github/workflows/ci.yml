@@ -28,6 +28,7 @@ jobs:
       REFRESH_TOKEN_TTL_DAYS: 7
       REFRESH_IDLE_HOURS: 12
       COOKIE_SECURE: false
+      MARK_READY_REQUIRES_CONSULTATION_DONE: true
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

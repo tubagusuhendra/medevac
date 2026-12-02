@@ -12,6 +12,7 @@ from sqlalchemy import Connection, Engine, create_engine, make_url
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.db import UTC_SESSION
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -34,7 +35,7 @@ def engine() -> Iterator[Engine]:
     cfg.attributes["database_url"] = url  # read by migrations/env.py
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
-    eng = create_engine(url)
+    eng = create_engine(url, connect_args=UTC_SESSION)
     yield eng
     eng.dispose()
 

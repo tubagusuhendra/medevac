@@ -188,11 +188,15 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `FORBIDDEN_SCOPE` | 403 | Kapal di luar cakupan |
 | `NOT_ASSIGNED` | 403 | Dokter tidak punya penugasan aktif |
 | `NOT_FOUND` | 404 | Resource tidak ada atau tidak terlihat oleh user |
+| `NOT_PIC` | 403 | Aksi hanya untuk PIC kasus (MARK_READY) |
 | `CASE_ALREADY_CLAIMED` | 409 | Kasus sudah punya PIC |
+| `INTAKE_ALREADY_LINKED` | 409 | Laporan sudah ditautkan ke kasus |
 | `ACTIVE_DOCTOR_EXISTS` | 409 | Sudah ada dokter aktif |
 | `DUPLICATE_REQUEST` | 409 | Idempotency key sudah dipakai dengan payload berbeda |
 | `INVALID_TRANSITION` | 422 | Transisi state machine tidak sah |
 | `REASON_REQUIRED` | 422 | Aksi wajib alasan |
+| `CONSULTATION_ACTIVE` | 422 | MARK_READY ditolak, masih ada penugasan dokter aktif (flag SOP) |
+| `MEDEVAC_RUNNING` | 422 | MARK_READY ditolak, medevac masih berjalan |
 | `NOTE_INCOMPLETE` | 422 | Sign ditolak, completeness ≠ COMPLETE |
 | `NOTE_LOCKED` | 422 | Catatan SIGNED tidak bisa diubah |
 | `VALIDATION_ERROR` | 422 | Validasi input |
@@ -322,6 +326,12 @@ lock → baca kondisi → validasi → update status → event → audit → out
 | `CLOSE` | Alasan + keputusan tindak lanjut; catatan draft tidak menghalangi |
 | `REOPEN`, `RESUME` | Alasan |
 
+Implementasi D5: `domain/state_machines.py` (tabel transisi), `services/case_service.py` (lock `FOR UPDATE OF cases` → transisi → `case_events` → audit `CASE_<ACTION>` → outbox `case.<action>` → commit).
+`POST /cases` membuka kasus dari laporan (`intake_report_id`), opsional `vessel_id` (= VERIFY_VESSEL) dan `claim` dalam transaksi yang sama.
+Kasus di luar cakupan atau dengan kapal belum terverifikasi (hanya terlihat cakupan semua kapal) → 404, bukan 403, agar keberadaannya tidak bocor.
+Akses baca kasus: Alarm Center, Site Medic, PJ Klinik, Viewer (Viewer tanpa riwayat). Dokter lewat penugasan (D7). Admin ditolak.
+Idempotency intake: key sama + payload sama → 200 dengan laporan lama; payload beda → 409 `DUPLICATE_REQUEST`. Header wajib untuk `QUICK_REPORT`.
+
 ### Penugasan dokter
 
 Satu dokter aktif per kasus. `ACCEPT`/`DECLINE` oleh dokter; `REASSIGN` oleh Alarm Center, wajib alasan + dokter pengganti, dalam satu transaksi; penugasan lama tetap tersimpan.
@@ -339,7 +349,7 @@ Terikat ke catatan SIGNED. Perubahan lewat addendum → versi baru menggantikan 
 ## 7. Kontrak API (sprint ini)
 
 Prefix `/v1`. Aksi status lewat `POST …/actions` dengan body `{action, reason?, event_at?, time_source?, …}`.
-List memakai cursor pagination `?cursor=&limit=50` (maks 100).
+List memakai cursor pagination (keyset) `?cursor=&limit=50` (maks 100). Repository mengambil `limit + 1` baris; `meta.next_cursor` hanya terisi bila ada halaman berikutnya (tidak ada halaman kosong di akhir). Tidak ada total baris (COUNT per request mahal); UI menulis "N kasus ditampilkan".
 
 | Method & path | Role |
 | --- | --- |
@@ -392,6 +402,7 @@ Semua dibaca dari `medevac-backend/.env` (salin dari `.env.example`). Tidak ada 
 | `REFRESH_TOKEN_TTL_DAYS` / `REFRESH_IDLE_HOURS` | `7` / `12` | |
 | `CORS_ORIGINS` | `http://localhost:5173` | |
 | `COOKIE_SECURE` | `true` (false hanya lokal) | |
+| `MARK_READY_REQUIRES_CONSULTATION_DONE` | `true` | `TODO(SOP)`: guard MARK_READY sementara |
 | `VITE_API_BASE_URL` | `http://localhost:8000/v1` | Frontend |
 
 ---
