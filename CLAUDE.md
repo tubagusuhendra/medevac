@@ -12,7 +12,7 @@ Dokumen:
 - `docs/schema/*.png` — diagram ERD (`erd1`–`erd3`), state machine (`sm-*`), alur kerja kasus.
 - `docs/mockup-medsa/*.html` — mockup layar (AntreanRME, DetailKasus, Assessment, LaporCepat, SerahTerima, DashboardSLA, PetaArmada). Acuan UI frontend.
 
-Skills ada di `.claude/skills/<nama>/SKILL.md` (`fastapi` symlink ke `.agents/skills/`, terkunci di `skills-lock.json`).
+Skills ada di `.claude/skills/<nama>/SKILL.md` (`fastapi` dan `frontend-ui-engineering` symlink ke `.agents/skills/`, terkunci di `skills-lock.json`).
 Baca `SKILL.md` yang cocok **sebelum** mengerjakan tugas terkait:
 
 | Tugas | Skill |
@@ -22,7 +22,7 @@ Baca `SKILL.md` yang cocok **sebelum** mengerjakan tugas terkait:
 | Perubahan menyentuh >1 file | `incremental-implementation` |
 | Pakai API library/framework | `source-driven-development` |
 | Commit, branch, konflik | `git-workflow-and-versioning` |
-| Layar/komponen UI baru | `frontend-design` |
+| Layar/komponen UI baru | `frontend-design` (arah visual) + `frontend-ui-engineering` (aksesibilitas, state, verifikasi) |
 | Ada regresi/target performa | `performance-optimization` |
 | Semua perubahan kode (diff sekecil mungkin) | `ponytail` |
 | Awal sesi: cara menemukan skill | `using-superpowers` |
@@ -60,7 +60,7 @@ make up            # jalankan backend lokal (uvicorn --reload); PostgreSQL lokal
 make migrate       # alembic upgrade head
 make seed          # data sintetis
 make test          # pytest backend + vitest frontend
-make lint          # ruff + mypy + eslint + tsc --noEmit
+make lint          # ruff + mypy + oxlint + tsc --noEmit
 make gen-client    # generate client TS dari OpenAPI backend
 ```
 
