@@ -65,10 +65,16 @@ function ActiveBadge({ active }: { active: boolean }) {
   )
 }
 
-function Chevron({ collapsed }: { collapsed: boolean }) {
+/**
+ * Sidebar toggle icon (collapse.png): a framed panel with the bar on the left and an arrow.
+ * Open -> arrow points left ("close the panel"); collapsed -> arrow points right ("open it").
+ */
+function PanelIcon({ collapsed }: { collapsed: boolean }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className={`size-5 transition-transform ${collapsed ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M15 18l-6-6 6-6" />
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <path d="M9 3v18" />
+      <path d={collapsed ? 'm14 9 3 3-3 3' : 'm16 9-3 3 3 3'} />
     </svg>
   )
 }
@@ -108,9 +114,9 @@ export function DesktopLayout() {
             aria-expanded={!collapsed}
             aria-controls="sidebar-body"
             aria-label={collapsed ? 'Buka menu samping' : 'Ciutkan menu samping'}
-            className={`hidden size-9 shrink-0 items-center justify-center rounded-md text-muted hover:bg-canvas hover:text-ink md:flex ${collapsed ? 'md:absolute md:top-16 md:left-4.5 md:z-10 md:border md:border-line-soft md:bg-white' : ''}`}
+            className={`hidden size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-action hover:text-action md:flex ${collapsed ? 'md:absolute md:top-20 md:left-4.5 md:z-10' : ''}`}
           >
-            <Chevron collapsed={collapsed} />
+            <PanelIcon collapsed={collapsed} />
           </button>
         </div>
 

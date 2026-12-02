@@ -1548,7 +1548,10 @@ export interface components {
          *       "channel": "PHONE",
          *       "complaint": "[Ringkasan sintetis] Kru jatuh dari tangga, nyeri paha kanan",
          *       "condition": "NEEDS_DOCTOR",
-         *       "incident_type": "INJURY",
+         *       "incident_types": [
+         *         "INJURY",
+         *         "POISONING"
+         *       ],
          *       "reported_at": "2026-11-29T15:02:00Z",
          *       "time_source": "REPORTED",
          *       "vessel_id": "0193a1f2-0000-7000-8000-000000000003"
@@ -1572,8 +1575,11 @@ export interface components {
             case_id?: string | null;
             /** Condition */
             condition?: ("CRITICAL" | "NEEDS_DOCTOR" | "STABLE") | null;
-            /** Incident Type */
-            incident_type?: ("INJURY" | "ILLNESS" | "POISONING" | "OTHER") | null;
+            /**
+             * Incident Types
+             * @description Jenis kejadian (boleh lebih dari satu): INJURY, ILLNESS, POISONING, OTHER
+             */
+            incident_types?: ("INJURY" | "ILLNESS" | "POISONING" | "OTHER")[];
             /** Complaint */
             complaint?: string | null;
             /**
@@ -1613,8 +1619,8 @@ export interface components {
             channel: string;
             /** Condition */
             condition: string | null;
-            /** Incident Type */
-            incident_type: string | null;
+            /** Incident Types */
+            incident_types: string[];
             /** Complaint */
             complaint: string | null;
             /** Patient Hint */

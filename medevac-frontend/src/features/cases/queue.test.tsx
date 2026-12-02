@@ -39,7 +39,7 @@ const intake = (over: Record<string, unknown> = {}) => ({
   vessel: null,
   channel: 'PHONE',
   condition: null,
-  incident_type: null,
+  incident_types: [],
   complaint: '[sintetis]',
   patient_hint: null,
   callback_phone: '+62-000-9',
