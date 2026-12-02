@@ -1,7 +1,7 @@
 BE := cd medevac-backend &&
 FE := cd medevac-frontend &&
 
-.PHONY: up migrate seed test lint fmt gen-client
+.PHONY: up migrate seed seed-cases test lint fmt gen-client
 
 # Needs local PostgreSQL running and medevac-backend/.env filled (copy from .env.example).
 up:
@@ -13,12 +13,15 @@ migrate:
 seed:
 	$(BE) uv run python -m seed
 
+seed-cases:  ## synthetic cases for the queue (N=60 by default)
+	$(BE) uv run python -m seed_cases $(N)
+
 test:
 	$(BE) uv run pytest
 	$(FE) npm run test
 
 lint:
-	$(BE) uv run ruff check . && uv run ruff format --check . && uv run mypy app tests migrations seed.py
+	$(BE) uv run ruff check . && uv run ruff format --check . && uv run mypy app tests migrations seed.py seed_cases.py
 	$(FE) npm run lint
 
 fmt:
