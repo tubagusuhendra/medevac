@@ -22,6 +22,8 @@ services:
   api:
     build: ./medevac-backend
     restart: unless-stopped
+    ports:
+      - "${API_PORT:-8000}:8000"
     depends_on:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }  # schema exists before the API serves
@@ -57,7 +59,7 @@ services:
       db: { condition: service_healthy }
     environment:
       DATABASE_URL: postgresql+psycopg://medevac:${POSTGRES_PASSWORD}@db:5432/medevac
-      CORS_ORIGINS: '["${PUBLIC_URL}"]'
+      CORS_ORIGINS: '["${PUBLIC_URL:HTTP_PORT:-8080}"]'
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
       JWT_KID: ${JWT_KID:-prod-1}
@@ -81,6 +83,8 @@ services:
       api: { condition: service_healthy }
     ports:
       - "${HTTP_PORT:-8080}:80"
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:API_PORT}/v1
     networks: [internal]
 
 networks:
