@@ -62,7 +62,7 @@ export function ContextPage() {
 
       <button
         type="button"
-        onClick={() => logout().then(() => navigate('/masuk', { replace: true }))}
+        onClick={() => logout().then(() => navigate('/login', { replace: true }))}
         className="mt-6 text-sm text-muted underline underline-offset-2 hover:text-ink"
       >
         Bukan akun Anda? Keluar
