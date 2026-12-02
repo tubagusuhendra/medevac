@@ -30,7 +30,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://medevac:${POSTGRES_PASSWORD}@db:5432/medevac
       # Same origin through nginx, so CORS is not used by the SPA; kept for direct API tools.
-      CORS_ORIGINS: '["${PUBLIC_URL:?set PUBLIC_URL in .env}"]'
+      CORS_ORIGINS: '["${CORS_ORIGINS:?set CORS_ORIGINS in .env}"]'
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
       JWT_KID: ${JWT_KID:-prod-1}
@@ -59,7 +59,7 @@ services:
       db: { condition: service_healthy }
     environment:
       DATABASE_URL: postgresql+psycopg://medevac:${POSTGRES_PASSWORD}@db:5432/medevac
-      CORS_ORIGINS: '["${PUBLIC_URL:HTTP_PORT:-8080}"]'
+      CORS_ORIGINS: '["${CORS_ORIGINS:?set CORS_ORIGINS in .env}"]'
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
       JWT_KID: ${JWT_KID:-prod-1}
@@ -84,7 +84,7 @@ services:
     ports:
       - "${HTTP_PORT:-8080}:80"
     environment:
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:API_PORT}/v1
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL}/v1
     networks: [internal]
 
 networks:
