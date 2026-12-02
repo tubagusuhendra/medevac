@@ -159,7 +159,8 @@ describe('menu dokter sesuai mockup', () => {
     const nav = await screen.findByRole('navigation', { name: 'Menu utama' })
     expect(within(nav).getByRole('heading', { name: 'Klinis' })).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: /Konsultasi dokter/ })).toBeInTheDocument()
-    expect(within(nav).getByText('Kelengkapan RME')).toHaveAttribute('aria-disabled', 'true')
+    // The label sits next to the icon inside the disabled item (aria-disabled is on that wrapper).
+    expect(within(nav).getByText('Kelengkapan RME').closest('[aria-disabled]')).toHaveAttribute('aria-disabled', 'true')
     expect(within(nav).queryByRole('link', { name: /Kasus saya/ })).not.toBeInTheDocument()
   })
 
@@ -183,5 +184,54 @@ describe('menu dokter sesuai mockup', () => {
     expect(within(nav).getByText('dr. Andi')).toBeInTheDocument()
     expect(within(nav).getByText('Dokter MEDSA')).toBeInTheDocument()
     expect(within(nav).getByText('DA')).toBeInTheDocument()
+  })
+})
+
+describe('sidebar yang bisa diciutkan', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    who = session('DOCTOR', 'dr. Andi', 'dokter.utama') // a role whose menu has named links
+    window.history.pushState({}, '', '/')
+  })
+
+  it('collapses to an icon rail, keeps every item reachable by its name, and remembers the choice', async () => {
+    render(<App />)
+    const nav = await screen.findByRole('navigation', { name: 'Menu utama' })
+    const toggle = within(nav).getByRole('button', { name: 'Ciutkan menu samping' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(toggle)
+    const open = within(nav).getByRole('button', { name: 'Buka menu samping' })
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    expect(localStorage.getItem('medsa.sidebar.collapsed')).toBe('1')
+    // Text is hidden visually only: links and the sign-out button keep their accessible names.
+    expect(within(nav).getByRole('link', { name: /Konsultasi dokter/ })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: 'Keluar' })).toBeInTheDocument()
+    await userEvent.click(open)
+    expect(within(nav).getByRole('button', { name: 'Ciutkan menu samping' })).toBeInTheDocument()
+    expect(localStorage.getItem('medsa.sidebar.collapsed')).toBe('0')
+  })
+
+  it('starts collapsed when the saved preference says so', async () => {
+    localStorage.setItem('medsa.sidebar.collapsed', '1')
+    render(<App />)
+    const nav = await screen.findByRole('navigation', { name: 'Menu utama' })
+    expect(within(nav).getByRole('button', { name: 'Buka menu samping' })).toBeInTheDocument()
+  })
+
+  it('does not crash when storage is blocked (private mode); the choice just is not remembered', async () => {
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked')
+    })
+    render(<App />)
+    const nav = await screen.findByRole('navigation', { name: 'Menu utama' })
+    // Nothing is saved, but the click must not throw and the screen must still respond.
+    await userEvent.click(within(nav).getByRole('button', { name: 'Ciutkan menu samping' }))
+    expect(within(nav).getByRole('button', { name: 'Ciutkan menu samping' })).toBeInTheDocument() // not remembered, still usable
+    expect(set).toHaveBeenCalled()
+    get.mockRestore()
+    set.mockRestore()
   })
 })

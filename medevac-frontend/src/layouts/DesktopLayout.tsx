@@ -1,13 +1,16 @@
 import { Logo } from '../components/Logo'
+import { NavIcon, type NavIconName } from '../components/NavIcon'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { useAuth } from '../features/auth/AuthProvider'
 import { roleLabel } from '../features/auth/labels'
 import { useMyCases } from '../features/doctor/api'
+import { useCollapsed } from '../lib/useCollapsed'
 
 type Item = {
   to: string
   label: string
+  icon: NavIconName
   /** Active for any sub-route (e.g. /master/vessels). */
   prefix?: boolean
   /** Screen not built yet: shown disabled (mockup lists it) so the scope stays visible. */
@@ -19,22 +22,22 @@ type Group = { title: string; items: Item[] }
 // shortcut: screens not built yet point to placeholder routes; replace as each ticket lands.
 const MENU: Record<string, Group[]> = {
   ALARM_CENTER: [
-    { title: 'Operasional', items: [{ to: '/', label: 'Antrean kasus' }] },
+    { title: 'Operasional', items: [{ to: '/', label: 'Antrean kasus', icon: 'queue' }] },
   ],
-  SITE_MEDIC: [{ title: 'Kapal', items: [{ to: '/', label: 'Kasus aktif' }] }],
+  SITE_MEDIC: [{ title: 'Kapal', items: [{ to: '/', label: 'Kasus aktif', icon: 'queue' }] }],
   // DetailKasus.html: group "Klinis" with the consultation list and the RME completeness list.
   DOCTOR: [
     {
       title: 'Klinis',
       items: [
-        { to: '/', label: 'Konsultasi dokter' },
-        { to: '/rme', label: 'Kelengkapan RME', soon: true },
+        { to: '/', label: 'Konsultasi dokter', icon: 'consult' },
+        { to: '/rme', label: 'Kelengkapan RME', icon: 'file', soon: true },
       ],
     },
   ],
-  PJ_KLINIK: [{ title: 'RME', items: [{ to: '/', label: 'Kelengkapan RME' }] }],
-  ADMIN: [{ title: 'Sistem', items: [{ to: '/master', label: 'Master data', prefix: true }] }],
-  VIEWER: [{ title: 'Laporan', items: [{ to: '/', label: 'Status kasus' }] }],
+  PJ_KLINIK: [{ title: 'RME', items: [{ to: '/', label: 'Kelengkapan RME', icon: 'file' }] }],
+  ADMIN: [{ title: 'Sistem', items: [{ to: '/master', label: 'Master data', icon: 'database', prefix: true }] }],
+  VIEWER: [{ title: 'Laporan', items: [{ to: '/', label: 'Status kasus', icon: 'report' }] }],
 }
 
 /** "[Operator 1]" -> "O1", "dr. Andi" -> "DA": first letters of the first two words, ignoring brackets. */
@@ -62,63 +65,96 @@ function ActiveBadge({ active }: { active: boolean }) {
   )
 }
 
+function Chevron({ collapsed }: { collapsed: boolean }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={`size-5 transition-transform ${collapsed ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M15 18l-6-6 6-6" />
+    </svg>
+  )
+}
+
 export function DesktopLayout() {
   const { session, logout } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  const [collapsed, toggle] = useCollapsed()
   const ctx = session?.context
   if (!session || !ctx) return null
   const groups = MENU[ctx.role_code] ?? []
   const canSwitch = session.contexts.length > 1
+  const initial = initials(session.user.full_name)
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
+      {/*
+        The sidebar is as tall as the window and stays put while the page scrolls (sticky + h-dvh):
+        only the menu in the middle scrolls if it is long, the logo stays on top and the user footer
+        stays at the bottom. Collapsed = icon rail; it is a disclosure (aria-expanded), see
+        https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/
+      */}
       <nav
         aria-label="Menu utama"
-        className="flex flex-col gap-1 border-line-soft bg-white px-3.5 py-5 md:w-62 md:border-r"
+        className={`flex flex-col border-line-soft bg-white md:sticky md:top-0 md:h-dvh md:shrink-0 md:border-r md:transition-[width] ${collapsed ? 'md:w-18' : 'md:w-62'}`}
       >
-        <div className="mb-2.5 flex items-center gap-3 border-b border-line-soft px-1.5 pb-4">
+        <div className={`flex items-center gap-3 border-b border-line-soft px-3.5 py-4 ${collapsed ? 'md:justify-center md:px-2' : ''}`}>
           <Logo className="size-10" />
-          <div className="leading-tight">
+          <div className={`min-w-0 flex-1 leading-tight ${collapsed ? 'md:hidden' : ''}`}>
             <div className="font-semibold">MEDSA</div>
             <div className="text-sm text-muted">Kapal Pertamina</div>
           </div>
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={!collapsed}
+            aria-controls="sidebar-body"
+            aria-label={collapsed ? 'Buka menu samping' : 'Ciutkan menu samping'}
+            className={`hidden size-9 shrink-0 items-center justify-center rounded-md text-muted hover:bg-canvas hover:text-ink md:flex ${collapsed ? 'md:absolute md:top-16 md:left-4.5 md:z-10 md:border md:border-line-soft md:bg-white' : ''}`}
+          >
+            <Chevron collapsed={collapsed} />
+          </button>
         </div>
-        {groups.map((g) => (
-          <div key={g.title}>
-            <h2 className="px-2.5 pt-3.5 pb-1.5 text-xs font-semibold text-muted">{g.title}</h2>
-            {g.items.map((i) =>
-              i.soon ? (
-                <span key={i.label} aria-disabled="true" title="Menyusul di tiket berikutnya" className="flex min-h-10.5 cursor-not-allowed items-center rounded-lg px-2.5 text-sm text-muted">
-                  {i.label}
-                </span>
-              ) : (
-              <NavLink
-                key={i.to + i.label}
-                to={i.to}
-                end={!i.prefix}
-                className={({ isActive }) =>
-                  'flex min-h-10.5 items-center rounded-lg px-2.5 text-sm ' +
-                  (isActive ? 'bg-action font-semibold text-white' : 'text-ink-2 hover:bg-canvas')
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <span className="flex-1">{i.label}</span>
-                    {i.to === '/' && ctx.role_code === 'DOCTOR' && <ActiveBadge active={isActive} />}
-                  </>
-                )}
-              </NavLink>
-              ),
-            )}
-          </div>
-        ))}
-        <div className="mt-auto border-t border-line-soft px-1.5 pt-3.5">
-          <div className="flex items-center gap-2.5">
-            <div aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-line-soft text-xs font-bold text-action-hover">
-              {initials(session.user.full_name)}
+
+        <div id="sidebar-body" className={`flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3.5 py-3 ${collapsed ? 'md:px-2 md:pt-14' : ''}`}>
+          {groups.map((g) => (
+            <div key={g.title}>
+              <h2 className={`px-2.5 pt-3.5 pb-1.5 text-xs font-semibold text-muted ${collapsed ? 'md:sr-only' : ''}`}>{g.title}</h2>
+              {g.items.map((i) => {
+                return i.soon ? (
+                  <span key={i.label} aria-disabled="true" title="Menyusul di tiket berikutnya" className={`flex min-h-10.5 cursor-not-allowed items-center rounded-lg px-2.5 text-sm text-muted ${collapsed ? 'md:justify-center md:px-0' : ''}`}>
+                    <NavIcon name={i.icon} className={`size-5 ${collapsed ? 'md:mr-0' : 'mr-2.5'}`} />
+                    <span className={collapsed ? 'md:sr-only' : ''}>{i.label}</span>
+                  </span>
+                ) : (
+                  <NavLink
+                    key={i.to + i.label}
+                    to={i.to}
+                    end={!i.prefix}
+                    title={collapsed ? i.label : undefined}
+                    className={({ isActive }) =>
+                      `flex min-h-10.5 items-center rounded-lg px-2.5 text-sm ${collapsed ? 'md:justify-center md:px-0' : ''} ` +
+                      (isActive ? 'bg-action font-semibold text-white' : 'text-ink-2 hover:bg-canvas')
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <NavIcon name={i.icon} className={`size-5 ${collapsed ? 'md:mr-0' : 'mr-2.5'}`} />
+                        <span className={`flex-1 ${collapsed ? 'md:sr-only' : ''}`}>{i.label}</span>
+                        {i.to === '/' && ctx.role_code === 'DOCTOR' && <ActiveBadge active={isActive} />}
+                      </>
+                    )}
+                  </NavLink>
+                )
+              })}
             </div>
-            <div className="min-w-0 leading-tight">
+          ))}
+        </div>
+
+        <div className={`border-t border-line-soft px-3.5 py-3.5 ${collapsed ? 'md:px-2' : ''}`}>
+          <div className={`flex items-center gap-2.5 ${collapsed ? 'md:justify-center' : ''}`}>
+            <div aria-hidden="true" title={collapsed ? session.user.full_name : undefined} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-line-soft text-xs font-bold text-action-hover">
+              {initial}
+            </div>
+            <div className={`min-w-0 leading-tight ${collapsed ? 'md:sr-only' : ''}`}>
               <div className="text-sm font-semibold break-words">{session.user.full_name}</div>
               <div className="truncate text-xs text-muted">{roleCaption(ctx.role_code)}</div>
             </div>
@@ -126,7 +162,7 @@ export function DesktopLayout() {
           <button
             type="button"
             onClick={() => logout().then(() => navigate('/login', { replace: true }))}
-            className="mt-2 self-start text-sm text-muted underline underline-offset-2 hover:text-ink"
+            className={`mt-2 text-sm text-muted underline underline-offset-2 hover:text-ink ${collapsed ? 'md:mx-auto md:block' : 'self-start'}`}
           >
             Keluar
           </button>
