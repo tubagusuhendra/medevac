@@ -64,6 +64,25 @@ class UserRoleScope(Base):
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
 
 
+class DoctorProfile(Base):
+    __tablename__ = "doctor_profiles"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+
+
+class DutyShift(Base):
+    """Doctor on-duty window; `vessel_id` NULL = all vessels. MAIN or BACKUP."""
+
+    __tablename__ = "duty_shifts"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    doctor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("doctor_profiles.user_id"))
+    vessel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vessels.id"))
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime]
+    duty_type: Mapped[str]
+
+
 class RefreshToken(Base):
     __tablename__ = "refresh_tokens"
 

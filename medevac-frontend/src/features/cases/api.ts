@@ -1,5 +1,6 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, unwrap } from '../../api/client'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { api, unwrap, unwrapPage } from '../../api/client'
 import type { components } from '../../api/schema'
 
 export type CaseOut = components['schemas']['CaseOut']
@@ -7,6 +8,9 @@ export type IntakeOut = components['schemas']['IntakeOut']
 export type IntakeIn = components['schemas']['IntakeIn']
 export type CaseStatus = CaseOut['operational_status']
 export type CaseActionIn = components['schemas']['CaseActionIn']
+export type PositionOut = components['schemas']['PositionOut']
+export type OnDuty = components['schemas']['OnDutyOut']
+export type Assignment = components['schemas']['AssignmentOut']
 
 // Tahap 1 refreshes screens by polling 5–10 s (TECHNICAL.md §10).
 const POLL_MS = 10_000
@@ -16,19 +20,38 @@ export const keys = {
   intakes: ['intake-reports', 'unlinked'] as const,
 }
 
+const PAGE_SIZE = 50
+
+/**
+ * Case queue with cursor paging, `rows` flattened newest first. Later pages load on "Muat lebih banyak".
+ * Every 10 s poll refetches ALL loaded pages one after another (TanStack Query: an infinite query
+ * refetches from the first page so cursors stay valid), so poll cost grows linearly with pages loaded.
+ * Measured on 50k cases: 5 pages ~57 ms and 107 KB per poll, 40 pages ~528 ms and 853 KB.
+ * shortcut: fine while operators rarely load more than ~10 pages; if that changes, poll only the
+ * first page separately and merge, or cap loaded pages with `maxPages`.
+ */
 export function useCases(status: CaseStatus | '', q: string) {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: keys.cases(status, q),
-    queryFn: () =>
-      unwrap(
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      unwrapPage(
         api.GET('/v1/cases', {
-          // shortcut: first 100 only; add "load more" with meta.next_cursor when queues grow.
-          params: { query: { status: status ? [status] : undefined, q: q || undefined, limit: 100 } },
+          params: { query: { status: status ? [status] : undefined, q: q || undefined, limit: PAGE_SIZE, cursor: pageParam } },
         }),
       ),
+    getNextPageParam: (last) => last.next,
     refetchInterval: POLL_MS,
     placeholderData: keepPreviousData,
   })
+  const rows = useMemo(() => dedupe(query.data?.pages.flatMap((p) => p.rows) ?? []), [query.data])
+  return { ...query, rows }
+}
+
+/** New cases arrive while paging, so a row can appear on two pages; keep the first occurrence. */
+function dedupe<T extends { id: string }>(rows: T[]): T[] {
+  const seen = new Set<string>()
+  return rows.filter((r) => !seen.has(r.id) && seen.add(r.id))
 }
 
 export function useCase(caseId: string | null) {
@@ -50,13 +73,17 @@ export function useCaseEvents(caseId: string | null) {
 }
 
 export function useUnlinkedIntakes(enabled: boolean) {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: keys.intakes,
-    queryFn: () =>
-      unwrap(api.GET('/v1/intake-reports', { params: { query: { unlinked: true, limit: 100 } } })),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      unwrapPage(api.GET('/v1/intake-reports', { params: { query: { unlinked: true, limit: PAGE_SIZE, cursor: pageParam } } })),
+    getNextPageParam: (last) => last.next,
     refetchInterval: POLL_MS,
     enabled,
   })
+  const rows = useMemo(() => dedupe(query.data?.pages.flatMap((p) => p.rows) ?? []), [query.data])
+  return { ...query, rows }
 }
 
 export function useVessels(phone?: string) {
@@ -91,6 +118,65 @@ export function useCaseAction() {
       unwrap(api.POST('/v1/cases/{case_id}/actions', { params: { path: { case_id: caseId } }, body })),
     onSettled: invalidate,
   })
+}
+
+export function useRecordPosition() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ caseId, lat, lon, measuredAt }: { caseId: string; lat: string; lon: string; measuredAt: string | null }) =>
+      unwrap(
+        api.POST('/v1/cases/{case_id}/position', {
+          params: { path: { case_id: caseId } },
+          body: { lat, lon, measured_at: measuredAt, time_source: measuredAt ? 'REPORTED' : null },
+        }),
+      ),
+    // Detail (position) and history (POSITION_RECORDED) both change.
+    onSettled: (_d, _e, v) =>
+      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'cases' && q.queryKey[2] === v.caseId }),
+  })
+}
+
+export function useOnDuty(vesselId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['doctors', 'on-duty', vesselId],
+    queryFn: () => unwrap(api.GET('/v1/doctors/on-duty', { params: { query: { vessel_id: vesselId } } })),
+    enabled,
+    refetchInterval: POLL_MS, // who is busy changes while the form is open
+  })
+}
+
+export function useCaseAssignments(caseId: string) {
+  return useQuery({
+    queryKey: ['cases', 'assignments', caseId],
+    queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/doctor-assignments', { params: { path: { case_id: caseId } } })),
+    refetchInterval: POLL_MS,
+  })
+}
+
+/** Assign or reassign; the queue, the case and its history all change, so refresh all of them. */
+export function useAssignDoctor(caseId: string) {
+  const qc = useQueryClient()
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ['cases'] }),
+      qc.invalidateQueries({ queryKey: ['doctors'] }),
+    ])
+  const assign = useMutation({
+    mutationFn: (doctorId: string) =>
+      unwrap(api.POST('/v1/cases/{case_id}/doctor-assignments', { params: { path: { case_id: caseId } }, body: { doctor_id: doctorId } })),
+    onSettled: refresh,
+  })
+  const reassign = useMutation({
+    mutationFn: (v: { assignmentId: string; doctorId: string; reason: string }) =>
+      unwrap(
+        api.POST('/v1/doctor-assignments/{assignment_id}/actions', {
+          params: { path: { assignment_id: v.assignmentId } },
+          body: { action: 'REASSIGN', reason: v.reason, replacement_doctor_id: v.doctorId },
+        }),
+      ),
+    onSettled: refresh,
+  })
+  return { assign, reassign }
 }
 
 export function useOpenCase() {

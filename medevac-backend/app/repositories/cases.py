@@ -97,6 +97,10 @@ def list_case_events(db: Session, case_id: uuid.UUID) -> list[CaseEvent]:
     )
 
 
+def get_cases(db: Session, ids: list[uuid.UUID]) -> list[Case]:
+    return list(db.scalars(select(Case).where(Case.id.in_(ids)))) if ids else []
+
+
 def has_active_assignment(db: Session, case_id: uuid.UUID) -> bool:
     q = select(DoctorAssignment.id).where(
         DoctorAssignment.case_id == case_id, DoctorAssignment.status.in_(ACTIVE_ASSIGNMENT)

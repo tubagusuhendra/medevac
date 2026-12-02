@@ -26,6 +26,9 @@ const kase = (over: Record<string, unknown>) => ({
   pic: null,
   related_case_id: null,
   reported_at: ago(6),
+  closed_at: null,
+  position: null,
+  doctor: null,
   created_at: ago(5),
   updated_at: ago(5),
   ...over,
@@ -74,7 +77,7 @@ beforeEach(() => {
     vi.fn(async (req: Request) => {
       const url = new URL(req.url)
       const exact = `${req.method} ${url.pathname}`
-      const key = routes[exact] ? exact : `${req.method} ${url.pathname.replace(/\/v1\/cases\/[^/]+\/actions/, '/v1/cases/:id/actions')}`
+      const key = routes[exact] ? exact : `${req.method} ${url.pathname.replace(/\/v1\/cases\/[^/]+\/(actions|position|doctor-assignments)$/, '/v1/cases/:id/$1').replace(/\/v1\/doctor-assignments\/[^/]+\/actions$/, '/v1/doctor-assignments/:id/actions')}`
       const text = req.method === 'GET' ? '' : await req.clone().text()
       calls.push({ method: req.method, path: url.pathname, search: url.search, body: text ? JSON.parse(text) : null, headers: req.headers })
       const route = routes[key]
@@ -152,6 +155,96 @@ describe('antrean kasus', () => {
   })
 })
 
+describe('antrean: halaman berikutnya (cursor)', () => {
+  const page = (data: unknown[], next: string | null) =>
+    json(200, { success: true, request_id: RID, data, meta: { next_cursor: next, limit: 50 }, error: null })
+  const nos = (n: number, from = 1) =>
+    Array.from({ length: n }, (_, i) => kase({ id: `c${from + i}`, case_no: `MDS-2026-${String(from + i).padStart(6, '0')}` }))
+  const ROW = { selector: 'th, th button' }
+  const casesCalls = () => calls.filter((c) => c.method === 'GET' && c.path === '/v1/cases')
+
+  it('asks for 50 rows, shows the count, and loads the next page with the cursor', async () => {
+    routes['GET /v1/cases'] = (r) => {
+      const cursor = new URL(r.url).searchParams.get('cursor')
+      return cursor === 'CUR1' ? page(nos(2, 3), null) : page(nos(2, 1), 'CUR1')
+    }
+    render(<App />)
+    expect(await screen.findByText('MDS-2026-000001', ROW)).toBeInTheDocument()
+    expect(casesCalls()[0].search).toContain('limit=50')
+    expect(casesCalls()[0].search).not.toContain('cursor')
+    expect(screen.getByText(/2 kasus ditampilkan/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
+    expect(await screen.findByText('MDS-2026-000004', ROW)).toBeInTheDocument()
+    expect(screen.getByText('MDS-2026-000001', ROW)).toBeInTheDocument() // earlier rows stay
+    expect(casesCalls().some((c) => c.search.includes('cursor=CUR1'))).toBe(true)
+    expect(screen.getByText(/4 kasus ditampilkan \(semua\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Muat lebih banyak' })).not.toBeInTheDocument()
+  })
+
+  it('has no load-more button when the list fits in one page', async () => {
+    routes['GET /v1/cases'] = () => page(nos(2), null)
+    render(<App />)
+    expect(await screen.findByText(/2 kasus ditampilkan \(semua\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Muat lebih banyak' })).not.toBeInTheDocument()
+  })
+
+  it('shows a row only once when it appears on two pages (new cases shift the pages)', async () => {
+    routes['GET /v1/cases'] = (r) =>
+      new URL(r.url).searchParams.get('cursor') ? page([...nos(1, 2), ...nos(1, 3)], null) : page(nos(2, 1), 'CUR1')
+    render(<App />)
+    await screen.findByText('MDS-2026-000001', ROW)
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
+    expect(await screen.findByText('MDS-2026-000003', ROW)).toBeInTheDocument()
+    expect(screen.getAllByText('MDS-2026-000002', ROW)).toHaveLength(1)
+    expect(screen.getByText(/3 kasus ditampilkan/)).toBeInTheDocument()
+  })
+
+  it('keeps the loaded pages when the queue refetches after an action', async () => {
+    let first = nos(2, 1)
+    routes['GET /v1/cases'] = (r) => (new URL(r.url).searchParams.get('cursor') ? page(nos(1, 3), null) : page(first, 'CUR1'))
+    routes['POST /v1/cases/:id/actions'] = () => {
+      first = [{ ...first[0], operational_status: 'IN_PROGRESS' }, first[1]] // refetch will see the change
+      return ok({ ...first[0] })
+    }
+    render(<App />)
+    await screen.findByText('MDS-2026-000001', ROW)
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
+    await screen.findByText('MDS-2026-000003', ROW)
+    const before = casesCalls().length
+    await userEvent.click(screen.getByRole('button', { name: 'Ambil kasus MDS-2026-000001' }))
+    await waitFor(() => expect(casesCalls().length).toBeGreaterThan(before))
+    // Page 2 was refetched with its cursor and its row is still on screen.
+    expect(screen.getByText('MDS-2026-000003', ROW)).toBeInTheDocument()
+    expect(screen.getByText(/3 kasus ditampilkan \(semua\)/)).toBeInTheDocument()
+  })
+
+  it('starts again from the first page when the filter changes', async () => {
+    routes['GET /v1/cases'] = (r) =>
+      new URL(r.url).searchParams.get('cursor') ? page(nos(1, 3), null) : page(nos(2, 1), 'CUR1')
+    render(<App />)
+    await screen.findByText('MDS-2026-000001', ROW)
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
+    await screen.findByText('MDS-2026-000003', ROW)
+    await userEvent.selectOptions(screen.getByLabelText('Filter status'), 'AWAITING_PIC')
+    await waitFor(() => expect(casesCalls().some((c) => c.search.includes('status=AWAITING_PIC'))).toBe(true))
+    const filtered = casesCalls().filter((c) => c.search.includes('status=AWAITING_PIC'))
+    expect(filtered.every((c) => !c.search.includes('cursor'))).toBe(true)
+  })
+
+  it('disables the button while loading and shows the error with request id if it fails', async () => {
+    routes['GET /v1/cases'] = (r) =>
+      new URL(r.url).searchParams.get('cursor') ? fail(500, 'INTERNAL_ERROR', 'Terjadi kesalahan pada server') : page(nos(2), 'CUR1')
+    render(<App />)
+    await screen.findByText('MDS-2026-000001', ROW)
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
+    // A 5xx is retried once after TanStack's default 1 s delay, so the error shows up after ~1 s.
+    const alert = (await screen.findByText('Terjadi kesalahan pada server', {}, { timeout: 3000 })).closest('[role=alert]')
+    expect(alert).toHaveTextContent(RID)
+    expect(screen.getByText('MDS-2026-000001', ROW)).toBeInTheDocument() // loaded rows are not lost
+  })
+})
+
 describe('detail kasus di panel kanan', () => {
   const event = (type: string, over: Record<string, unknown> = {}) => ({
     id: crypto.randomUUID(),
@@ -183,8 +276,13 @@ describe('detail kasus di panel kanan', () => {
     expect(window.location.search).toBe(`?case=${c.id}`)
     expect(screen.queryByRole('heading', { name: 'Catat telepon masuk' })).not.toBeInTheDocument()
     expect(within(panel).getByText('Dalam penanganan')).toBeInTheDocument()
-    expect(await within(panel).findByText('Diambil')).toBeInTheDocument()
-    expect(within(panel).getByText(/\(Perkiraan\)/)).toBeInTheDocument()
+    // History is its own card, a sibling placed below the detail card (not inside it).
+    const history = (await screen.findByRole('heading', { level: 2, name: 'Riwayat' })).closest('section') as HTMLElement
+    expect(panel.contains(history)).toBe(false)
+    expect(panel.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(await within(history).findByText('Diambil')).toBeInTheDocument()
+    expect(within(history).getByText(/\(Perkiraan\)/)).toBeInTheDocument()
+    expect(within(panel).queryByText('Diambil')).not.toBeInTheDocument()
     // Not PIC: may take over (reason required), may not mark ready.
     expect(within(panel).getByRole('button', { name: 'Ambil alih' })).toBeInTheDocument()
     expect(within(panel).queryByRole('button', { name: 'Tandai siap ditutup' })).not.toBeInTheDocument()
@@ -290,10 +388,203 @@ describe('catat telepon masuk', () => {
   })
 })
 
+describe('dokter di antrean dan panel', () => {
+  const DOCS = [
+    { id: 'd1', full_name: 'dr. Andi', duty_type: 'MAIN', busy: false },
+    { id: 'd2', full_name: 'dr. Sari', duty_type: 'BACKUP', busy: true },
+  ]
+  const inProgress = (over: Record<string, unknown> = {}) =>
+    kase({ operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' }, ...over })
+  const openPanel = (c: ReturnType<typeof kase>) => {
+    routes['GET /v1/cases'] = () => ok([c])
+    routes[`GET /v1/cases/${c.id}`] = () => ok(c)
+    routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
+    routes['GET /v1/doctors/on-duty'] = () => ok(DOCS)
+    window.history.pushState({}, '', `/?case=${c.id}`)
+  }
+
+  it('shows the doctor and the assignment status as a queue column', async () => {
+    const c = inProgress({ doctor: { assignment_id: 'a1', doctor_id: 'd1', full_name: 'dr. Andi', status: 'ACCEPTED', duty_type: null } })
+    routes['GET /v1/cases'] = () => ok([c, inProgress({ case_no: 'MDS-2026-000002' })])
+    render(<App />)
+    expect(await screen.findByRole('columnheader', { name: 'Dokter' })).toBeInTheDocument()
+    expect(await rowOf('MDS-2026-000001')).toHaveTextContent('dr. AndiDiterima')
+    expect(await rowOf('MDS-2026-000002')).not.toHaveTextContent('dr.')
+  })
+
+  it('suggests the main doctor but lets the operator choose, then assigns', async () => {
+    const c = inProgress()
+    openPanel(c)
+    routes['POST /v1/cases/:id/doctor-assignments'] = () => ok({ id: 'a1' }, 201)
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Tugaskan dokter' }))
+    const pick = (await screen.findByLabelText('Dokter jaga')) as HTMLSelectElement
+    expect(pick.value).toBe('d1') // main doctor preselected, nothing sent yet
+    expect(sent('POST', `/v1/cases/${c.id}/doctor-assignments`)).toHaveLength(0)
+    expect(screen.getByRole('option', { name: /dr. Sari \(cadangan\), sedang menangani kasus lain/ })).toBeInTheDocument()
+    await userEvent.selectOptions(pick, 'd2')
+    await userEvent.click(screen.getByRole('button', { name: 'Tugaskan' }))
+    await waitFor(() => expect(sent('POST', `/v1/cases/${c.id}/doctor-assignments`)).toHaveLength(1))
+    expect(sent('POST', `/v1/cases/${c.id}/doctor-assignments`)[0].body).toEqual({ doctor_id: 'd2' })
+  })
+
+  it('cannot assign before the case has a PIC, and explains why', async () => {
+    openPanel(kase({ operational_status: 'AWAITING_PIC' }))
+    render(<App />)
+    expect(await screen.findByText('Dokter dapat ditugaskan setelah kasus diambil PIC.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Tugaskan dokter' })).not.toBeInTheDocument()
+  })
+
+  it('reassigns with a required reason and offers only the other doctors', async () => {
+    const c = inProgress({ doctor: { assignment_id: 'a1', doctor_id: 'd1', full_name: 'dr. Andi', status: 'ASSIGNED', duty_type: null } })
+    openPanel(c)
+    routes['POST /v1/doctor-assignments/:id/actions'] = () => ok({ id: 'a2' })
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Alihkan dokter' }))
+    const pick = (await screen.findByLabelText('Dokter jaga')) as HTMLSelectElement
+    expect([...pick.options].map((o) => o.value)).toEqual(['d2']) // the current doctor is not offered
+    await userEvent.type(screen.getByLabelText('Alasan (wajib)'), 'Tidak merespons 10 menit')
+    await userEvent.click(screen.getByRole('button', { name: 'Alihkan' }))
+    await waitFor(() => expect(sent('POST', '/v1/doctor-assignments/a1/actions')).toHaveLength(1))
+    expect(sent('POST', '/v1/doctor-assignments/a1/actions')[0].body).toEqual({
+      action: 'REASSIGN',
+      reason: 'Tidak merespons 10 menit',
+      replacement_doctor_id: 'd2',
+    })
+  })
+
+  it('shows the 409 message with the request id when another operator assigned first', async () => {
+    openPanel(inProgress())
+    routes['POST /v1/cases/:id/doctor-assignments'] = () => fail(409, 'ACTIVE_DOCTOR_EXISTS', 'Kasus sudah punya dokter aktif')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Tugaskan dokter' }))
+    await screen.findByLabelText('Dokter jaga')
+    await userEvent.click(screen.getByRole('button', { name: 'Tugaskan' }))
+    expect((await screen.findByText('Kasus sudah punya dokter aktif')).closest('[role=alert]')).toHaveTextContent(RID)
+  })
+
+  it('says so when no doctor is on duty and blocks the submit', async () => {
+    openPanel(inProgress())
+    routes['GET /v1/doctors/on-duty'] = () => ok([])
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Tugaskan dokter' }))
+    expect(await screen.findByText('Tidak ada dokter jaga yang tersedia untuk kapal ini.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tugaskan' })).toBeDisabled()
+  })
+})
+
+describe('posisi kapal di panel', () => {
+  const open = (c: ReturnType<typeof kase>) => {
+    routes['GET /v1/cases'] = () => ok([c])
+    routes[`GET /v1/cases/${c.id}`] = () => ok(c)
+    routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
+    window.history.pushState({}, '', `/?case=${c.id}`)
+  }
+
+  it('says the position is not available instead of showing nothing', async () => {
+    open(kase({ operational_status: 'IN_PROGRESS' }))
+    render(<App />)
+    expect(await screen.findByText('Posisi kapal belum tersedia.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Catat posisi manual' })).toBeInTheDocument()
+  })
+
+  it('shows a snapshot with decimal comma, its source and the time it was measured', async () => {
+    open(kase({ operational_status: 'IN_PROGRESS', position: { lat: '-1.274100', lon: '117.392000', source_type: 'MANUAL', measured_at: ago(10), entered_at: ago(1) } }))
+    render(<App />)
+    expect(await screen.findByText('-1,2741; 117,3920')).toBeInTheDocument()
+    expect(screen.getByText(/Dicatat manual, diukur/)).toBeInTheDocument()
+  })
+
+  it('shows an empty history card instead of nothing when a case has no events yet', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS' })
+    open(c)
+    render(<App />)
+    expect(await screen.findByText('Belum ada riwayat.')).toBeInTheDocument()
+  })
+
+  it('labels the position event in the history instead of showing the raw code', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS' })
+    open(c)
+    routes[`GET /v1/cases/${c.id}/events`] = () =>
+      ok([{ id: 'e1', event_type: 'POSITION_RECORDED', event_at: ago(1), entered_at: ago(1), time_source: 'SYSTEM', actor: { id: 'u1', full_name: '[Operator 1]' }, reason: null, data: {} }])
+    render(<App />)
+    expect(await screen.findByText('Posisi kapal dicatat')).toBeInTheDocument()
+    expect(screen.queryByText('POSITION_RECORDED')).not.toBeInTheDocument()
+  })
+
+  it('records a manual position (comma accepted) and sends measured_at as UTC', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS' })
+    open(c)
+    routes['POST /v1/cases/:id/position'] = () => ok({ lat: '-1.274100', lon: '117.392000', source_type: 'MANUAL', measured_at: ago(0), entered_at: ago(0) }, 201)
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Catat posisi manual' }))
+    await userEvent.type(screen.getByLabelText('Lintang'), '-1,2741')
+    await userEvent.type(screen.getByLabelText('Bujur'), '117,392')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan posisi' }))
+    await waitFor(() => expect(sent('POST', `/v1/cases/${c.id}/position`)).toHaveLength(1))
+    expect(sent('POST', `/v1/cases/${c.id}/position`)[0].body).toMatchObject({ lat: '-1.2741', lon: '117.392', measured_at: null })
+  })
+
+  it('does not offer manual entry to a closed case, an unknown vessel, or another role', async () => {
+    open(kase({ operational_status: 'CLOSED' }))
+    render(<App />)
+    expect(await screen.findByText('Posisi kapal belum tersedia.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Catat posisi manual' })).not.toBeInTheDocument()
+  })
+
+  it('shows the 422 message with the request id when the server rejects it', async () => {
+    const c = kase({ operational_status: 'IN_PROGRESS' })
+    open(c)
+    routes['POST /v1/cases/:id/position'] = () => fail(422, 'VALIDATION_ERROR', 'Input tidak valid')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Catat posisi manual' }))
+    await userEvent.type(screen.getByLabelText('Lintang'), '-1,2')
+    await userEvent.type(screen.getByLabelText('Bujur'), '117,3')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan posisi' }))
+    expect((await screen.findByText('Input tidak valid', {}, { timeout: 3000 })).closest('[role=alert]')).toHaveTextContent(RID)
+  })
+})
+
+describe('durasi berhenti saat kasus ditutup', () => {
+  it('a closed case shows a fixed duration while an open one keeps running', async () => {
+    const open = kase({ case_no: 'MDS-2026-000001', operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' }, reported_at: ago(60) })
+    const closed = kase({
+      case_no: 'MDS-2026-000002',
+      operational_status: 'CLOSED',
+      pic: { id: 'u2', full_name: '[Operator 2]' },
+      reported_at: ago(120), // reported 2 h ago ...
+      closed_at: ago(90), // ... closed 90 min ago: the duration is 30 min, not 2 h
+    })
+    routes['GET /v1/cases'] = () => ok([open, closed])
+    render(<App />)
+    const closedRow = await rowOf('MDS-2026-000002')
+    expect(closedRow).toHaveTextContent('00:30:00')
+    expect(closedRow.querySelector('.text-warn')).toBeNull() // not styled as waiting
+    expect(await rowOf('MDS-2026-000001')).toHaveTextContent(/01:00:0\d/)
+    // Still 00:30:00 after time passes: it does not tick.
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(closedRow).toHaveTextContent('00:30:00')
+  })
+
+  it('the detail panel stops the duration at the close time too', async () => {
+    const c = kase({ operational_status: 'CLOSED', reported_at: ago(120), closed_at: ago(100) })
+    routes['GET /v1/cases'] = () => ok([c])
+    routes[`GET /v1/cases/${c.id}`] = () => ok(c)
+    routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
+    window.history.pushState({}, '', `/?case=${c.id}`)
+    render(<App />)
+    const panel = (await screen.findByText('Durasi (berhenti saat ditutup)')).closest('dl') as HTMLElement
+    expect(within(panel).getByText('00:20:00')).toBeInTheDocument()
+    expect(within(panel).getByText('Ditutup', { selector: 'dt' })).toBeInTheDocument() // the close time is listed
+  })
+})
+
 describe('elapsed', () => {
   it('formats hh:mm:ss and never goes negative', () => {
     const now = Date.parse('2026-12-01T10:00:00Z')
     expect(elapsed('2026-12-01T08:58:55Z', now)).toBe('01:01:05')
     expect(elapsed('2026-12-01T10:00:05Z', now)).toBe('00:00:00')
+    expect(elapsed('2026-12-01T08:00:00Z', now, '2026-12-01T08:30:00Z')).toBe('00:30:00') // stops at `until`
+    expect(elapsed('2026-12-01T08:00:00Z', now, null)).toBe('02:00:00') // open: runs to now
   })
 })

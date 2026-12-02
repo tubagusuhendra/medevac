@@ -236,7 +236,7 @@ Tabel: `refresh_tokens(id, user_id, family_id, token_hash, ctx_scope_id, expires
 ### Alur FE
 
 Saat start: panggil `/auth/refresh` diam-diam. Interceptor menangkap 401 → satu refresh (single-flight, request lain antre) → ulang request. Gagal → ke halaman login.
-Layar 1 Alarm Center (`src/features/cases/`): `QueuePage` (antrean, filter, polling 10 detik), `QueueTable` (aksi baris), `CallForm` + `VesselSuggestion` (catat telepon), `CaseDetail` + `CaseActions` (panel kanan saat kasus dipilih, `?case=<id>` di URL; menggantikan form telepon). Saran kapal tidak pernah memilih otomatis. Panel tidak menampilkan isi klinis.
+Layar 1 Alarm Center (`src/features/cases/`): `QueuePage` (antrean, filter, polling 10 detik), `QueueTable` (aksi baris), `CallForm` + `VesselSuggestion` (catat telepon), `CaseDetail` + `CaseActions` (panel kanan saat kasus dipilih, `?case=<id>` di URL; menggantikan form telepon). Saran kapal tidak pernah memilih otomatis. Panel tidak menampilkan isi klinis. Antrean memakai `useInfiniteQuery` + `unwrapPage()` (cursor dari `meta.next_cursor`); tombol "Muat lebih banyak", bukan infinite scroll otomatis (daftar dipolling dan tidak boleh melompat; tombol bisa difokuskan keyboard).
 
 Implementasi: `src/api/client.ts` (middleware `openapi-fetch`, `unwrap()` melempar `ApiError` berisi `code` + `requestId`), `src/features/auth/AuthProvider.tsx`. Rute: `/login`, `/select-context`, `/` (layout desktop).
 
@@ -333,8 +333,9 @@ lock → baca kondisi → validasi → update status → event → audit → out
 
 Implementasi D5: `domain/state_machines.py` (tabel transisi), `services/case_service.py` (lock `FOR UPDATE OF cases` → transisi → `case_events` → audit `CASE_<ACTION>` → outbox `case.<action>` → commit).
 `POST /cases` membuka kasus dari laporan (`intake_report_id`), opsional `vessel_id` (= VERIFY_VESSEL) dan `claim` dalam transaksi yang sama.
+`CaseOut.reported_at` (laporan pertama) dan `closed_at` (`event_at` `CLOSE` terbaru selama status `CLOSED`, selain itu `null`): durasi antrean = `(closed_at ?? sekarang) − reported_at`. Durasi berhenti saat `CLOSE` dan berjalan lagi setelah `REOPEN`; FE tidak menghitung dari status.
 Kasus di luar cakupan atau dengan kapal belum terverifikasi (hanya terlihat cakupan semua kapal) → 404, bukan 403, agar keberadaannya tidak bocor.
-Akses baca kasus: Alarm Center, Site Medic, PJ Klinik, Viewer (Viewer tanpa riwayat). Dokter lewat penugasan (D7). Admin ditolak.
+Akses baca kasus: Alarm Center, Site Medic, PJ Klinik, Viewer (Viewer tanpa riwayat). **Dokter** membaca detail dan riwayat hanya untuk kasus yang pernah ditugaskan kepadanya (cakupannya penugasan, bukan kapal; kasus lain di kapal yang sama dibalas 404) dan tidak punya akses ke daftar antrean; aksi tulis hanya lewat penugasannya. Admin ditolak.
 Idempotency intake: key sama + payload sama → 200 dengan laporan lama; payload beda → 409 `DUPLICATE_REQUEST`. Header wajib untuk `QUICK_REPORT`.
 
 ### Penugasan dokter
@@ -388,6 +389,10 @@ List memakai cursor pagination (keyset) `?cursor=&limit=50` (maks 100). Reposito
 Aturan: `PUT` mengganti semua field yang bisa diubah (kode/registrasi tetap). Tidak ada `DELETE` master; nonaktifkan dengan `active=false` karena kasus lama merujuknya. Kontak dihapus secara soft delete. `?status=active|inactive|all` (default list operasional = `active`; selain itu hanya Admin). List master dikembalikan utuh (maks 500, kecil) dan dicari di browser, tanpa cursor. Setiap tulis = satu transaksi + `audit_events` berisi nama field yang berubah (bukan nilai). Kode unik ganda = 409 `CONFLICT`.
 
 Belum dibuat (layar khusus, bukan form sederhana): pengguna dan cakupan role, jadwal dokter, perangkat dan penempatan, formulir klinis. Aturan SLA dan GPS menunggu keputusan SOP.
+
+### Master data frontend (`src/features/master/`)
+
+`MasterPage` (sub-menu + tabel + form), `ResourceForm`, `FieldControl`, `ContactList`, hook `api.ts`, dan satu `ResourceDef` per resource di `resources.tsx`. Menambah master baru = menambah satu `ResourceDef` (kolom, field, skema zod, adapter ke client ter-generate) dan satu entri di `RESOURCES`. Rute `/master/:slug` (`vessels`, `referral-facilities`, `asset-operators`, `transport-assets`, `ref-codes`); baris terpilih di `?item=<id>` (`new` = form tambah). Daftar master dimuat utuh dan dicari di browser. Endpoint BE: lihat bagian master data di `be/d7-master-data`.
 
 Konvensi: path plural kebab-case, field JSON snake_case, waktu ISO 8601 UTC, ID UUID.
 
@@ -447,3 +452,7 @@ Semua dibaca dari `medevac-backend/.env` (salin dari `.env.example`). Tidak ada 
 | PJ Klinik | Akses ringkasan rujukan | Belum diimplementasi |
 | Vendor | Format HL7 Contec, protokol GPS | Belum diimplementasi |
 | Pertamina | Akses peta untuk Viewer, retensi data | Peta nonaktif untuk Viewer |
+
+### Penugasan dokter (`app/api/v1/assignments.py`, `services/assignment_service.py`)
+
+`GET /doctors/on-duty` (Alarm Center, utama dulu lalu cadangan, hanya saran), `POST /cases/{id}/doctor-assignments` (Alarm Center; kasus harus ber-PIC dan `IN_PROGRESS`), `GET /cases/{id}/doctor-assignments`, `POST /doctor-assignments/{id}/actions` (dokter ybs: `ACCEPT`/`DECLINE`/`START_CONSULT`/`COMPLETE`; Alarm Center: `REASSIGN` dengan alasan + pengganti dalam satu transaksi), `GET /doctors/me/cases`. Satu dokter aktif per kasus dijaga index DB `uq_doctor_assignments_active` plus kunci baris kasus (selalu kasus dulu, baru penugasan). `DECLINE` mengembalikan kasus ke menunggu dokter, tanpa eskalasi otomatis (`TODO(SOP)`). `CaseOut.doctor` dimuat dengan satu query per halaman antrean. FE: kolom Dokter di antrean, `DoctorCard` di panel (Alarm Center), `/` untuk role Dokter = `MyCasesPage` ("Kasus saya").

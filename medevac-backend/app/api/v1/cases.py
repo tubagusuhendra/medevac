@@ -3,6 +3,7 @@
 import base64
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, Header, Query, Response
@@ -13,7 +14,9 @@ from app.core.errors import AppError
 from app.core.response import ApiResponse, PageMeta, ok
 from app.domain.state_machines import CaseAction, CaseStatus
 from app.models.cases import Case, CaseEvent
+from app.repositories import assignments as assign_repo
 from app.repositories import cases as repo
+from app.repositories import positions as pos_repo
 from app.services import case_service as svc
 from app.services.case_service import ActionData, EventTime, IntakeData
 
@@ -27,7 +30,11 @@ CASE_READERS = ("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK", "VIEWER")
 AlarmCenter = Annotated[Principal, Depends(require_role("ALARM_CENTER"))]
 Reporter = Annotated[Principal, Depends(require_role("SITE_MEDIC", "ALARM_CENTER"))]
 CaseReader = Annotated[Principal, Depends(require_role(*CASE_READERS))]
-EventReader = Annotated[Principal, Depends(require_role("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK"))]
+# Doctors read only the cases assigned to them (visible_case checks the assignment).
+DetailReader = Annotated[Principal, Depends(require_role(*CASE_READERS, "DOCTOR"))]
+EventsReader = Annotated[
+    Principal, Depends(require_role("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK", "DOCTOR"))
+]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Cursor = Annotated[str | None, Query(description="next_cursor dari halaman sebelumnya")]
 
@@ -187,6 +194,18 @@ class UserRef(BaseModel):
     full_name: str
 
 
+class DoctorRef(BaseModel):
+    """Doctor currently handling the case (active assignment); null = none assigned."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    assignment_id: Uuid
+    doctor_id: Uuid
+    full_name: str = Field(examples=["dr. Andi"])
+    status: Literal["ASSIGNED", "ACCEPTED", "IN_CONSULTATION"]
+    duty_type: Literal["MAIN", "BACKUP"] | None = Field(description="Jaga utama atau cadangan")
+
+
 class CaseOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -198,8 +217,37 @@ class CaseOut(BaseModel):
     pic: UserRef | None
     related_case_id: Uuid | None
     reported_at: datetime | None = Field(description="Laporan pertama; awal durasi antrean")
+    closed_at: datetime | None = Field(
+        description="Waktu kasus ditutup; akhir durasi antrean. null selama kasus belum ditutup"
+    )
     created_at: datetime
     updated_at: datetime
+    doctor: DoctorRef | None = Field(None, description="Dokter aktif; null = belum ditugaskan")
+
+
+class PositionOut(BaseModel):
+    """Vessel position when the case opened (snapshot). Vessel coordinates only, no patient data."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    lat: Decimal = Field(examples=["-1.274100"])
+    lon: Decimal = Field(examples=["117.392000"])
+    source_type: Literal["DEVICE", "MANUAL"]
+    measured_at: datetime = Field(description="Waktu kejadian posisi (bukan waktu input)")
+    entered_at: datetime
+
+
+class CaseDetailOut(CaseOut):
+    position: PositionOut | None = Field(
+        description="Snapshot posisi terakhir; null = posisi belum tersedia"
+    )
+
+
+class PositionIn(BaseModel):
+    lat: Decimal = Field(ge=-90, le=90, max_digits=9, decimal_places=6, examples=["-1.274100"])
+    lon: Decimal = Field(ge=-180, le=180, max_digits=9, decimal_places=6, examples=["117.392000"])
+    measured_at: AwareDatetime | None = Field(None, description="null = sekarang (SYSTEM)")
+    time_source: Literal["REPORTED", "ESTIMATED"] | None = None
 
 
 class CaseCreateIn(BaseModel):
@@ -244,8 +292,22 @@ class CaseEventOut(BaseModel):
     data: dict[str, Any]
 
 
-def _case(c: Case) -> CaseOut:
-    return CaseOut.model_validate(c)
+def _doctor(a: Any) -> DoctorRef | None:
+    if a is None:
+        return None
+    return DoctorRef(
+        assignment_id=a.id,
+        doctor_id=a.doctor_id,
+        full_name=a.doctor.full_name,
+        status=a.status,
+        duty_type=None,
+    )
+
+
+def _case(c: Case, active: Any = None) -> CaseOut:
+    out = CaseOut.model_validate(c)
+    out.doctor = _doctor(active)
+    return out
 
 
 @router.post("/cases", status_code=201, summary="Buka kasus dari laporan masuk")
@@ -275,16 +337,39 @@ def list_cases(
         "created_at",
         limit,
     )
-    return ok([_case(c) for c in rows], meta)
+    active = assign_repo.active_for_cases(db, [c.id for c in rows])  # one query for the page
+    return ok([_case(c, active.get(c.id)) for c in rows], meta)
 
 
-@router.get("/cases/{case_id}", summary="Detail kasus")
-def get_case(case_id: Uuid, p: CaseReader, db: DbDep) -> ApiResponse[CaseOut]:
-    return ok(_case(svc.visible_case(db, p, case_id)))
+def _detail(db: DbDep, c: Case) -> CaseDetailOut:
+    snap = pos_repo.latest_snapshot(db, c.id)
+    return CaseDetailOut(
+        **_case(c, assign_repo.active_for_case(db, c.id)).model_dump(),
+        position=PositionOut.model_validate(snap) if snap else None,
+    )
+
+
+@router.get("/cases/{case_id}", summary="Detail kasus (+ snapshot posisi)")
+def get_case(case_id: Uuid, p: DetailReader, db: DbDep) -> ApiResponse[CaseDetailOut]:
+    return ok(_detail(db, svc.visible_case(db, p, case_id)))
+
+
+@router.post(
+    "/cases/{case_id}/position",
+    status_code=201,
+    summary="Catat posisi kapal manual (selama belum ada data GPS)",
+)
+def record_position(
+    case_id: Uuid, body: PositionIn, p: AlarmCenter, db: DbDep
+) -> ApiResponse[PositionOut]:
+    when = EventTime.resolve(body.measured_at, body.time_source, "measured_at")
+    return ok(
+        PositionOut.model_validate(svc.record_position(db, p, case_id, body.lat, body.lon, when))
+    )
 
 
 @router.get("/cases/{case_id}/events", summary="Riwayat kasus (urut waktu kejadian)")
-def list_case_events(case_id: Uuid, p: EventReader, db: DbDep) -> ApiResponse[list[CaseEventOut]]:
+def list_case_events(case_id: Uuid, p: EventsReader, db: DbDep) -> ApiResponse[list[CaseEventOut]]:
     svc.visible_case(db, p, case_id)
     events: list[CaseEvent] = repo.list_case_events(db, case_id)
     return ok([CaseEventOut.model_validate(e) for e in events])

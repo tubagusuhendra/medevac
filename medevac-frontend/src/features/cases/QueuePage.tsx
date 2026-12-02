@@ -25,11 +25,17 @@ export function QueuePage() {
   const showIntakes = !search && (status === '' || status === 'NEW_REPORT')
   const intakes = useUnlinkedIntakes(showIntakes)
 
-  const rows = cases.data ?? []
-  const intakeRows = showIntakes ? (intakes.data ?? []) : []
+  const rows = cases.rows
+  const intakeRows = showIntakes ? intakes.rows : []
   const waiting = rows.filter((c) => c.operational_status === 'AWAITING_PIC').length
   const empty = !cases.isPending && !cases.error && rows.length === 0 && intakeRows.length === 0
   const error = actionError ?? cases.error ?? intakes.error
+  const hasMore = cases.hasNextPage || (showIntakes && intakes.hasNextPage)
+  const loadingMore = cases.isFetchingNextPage || intakes.isFetchingNextPage
+  const loadMore = () => {
+    if (cases.hasNextPage) void cases.fetchNextPage()
+    if (showIntakes && intakes.hasNextPage) void intakes.fetchNextPage()
+  }
 
   return (
     <div className="flex flex-col gap-6 min-[1360px]:flex-row min-[1360px]:items-start">
@@ -96,6 +102,24 @@ export function QueuePage() {
             </p>
           )}
         </div>
+        {rows.length + intakeRows.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 border-t border-line-soft px-5 py-3">
+            <p role="status" className="text-sm text-muted">
+              {rows.length} kasus{intakeRows.length > 0 ? `, ${intakeRows.length} laporan belum tertaut` : ''} ditampilkan
+              {hasMore ? '' : ' (semua)'}
+            </p>
+            {hasMore && (
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="h-9 rounded-md border border-line bg-white px-3 text-sm font-semibold hover:border-action disabled:opacity-60"
+              >
+                {loadingMore ? 'Memuat…' : 'Muat lebih banyak'}
+              </button>
+            )}
+          </div>
+        )}
         <p className="border-t border-line-soft px-5 py-3 text-xs text-muted">
           Durasi dihitung dari waktu laporan dan tidak diulang saat ganti shift atau ganti PIC.
         </p>
