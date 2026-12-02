@@ -93,6 +93,11 @@ Perlu `make seed` dulu (kapal dan user). Mengulang dari nol: lihat "Reset DB dev
 
 Login lewat frontend di http://localhost:5173/login. User dengan satu cakupan langsung masuk; lebih dari satu cakupan memilih peran dulu.
 
+## Deploy ke server
+
+Docker Compose (PostgreSQL + API + nginx): lihat [`deploy/README.md`](deploy/README.md).
+Ringkas: `bash deploy/setup.sh`, isi `.env`, lalu `docker compose up -d --build`.
+
 ## Perintah harian
 
 | Perintah | Fungsi |

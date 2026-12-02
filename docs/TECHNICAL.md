@@ -433,6 +433,7 @@ Semua dibaca dari `medevac-backend/.env` (salin dari `.env.example`). Tidak ada 
 
 ## 10. Non-fungsional
 
+- Deploy lewat Docker Compose (`docker-compose.yml`, panduan `deploy/README.md`): `db` → `migrate` (sekali) → `api` → `web` (nginx). API berjalan non-root; `uvicorn --proxy-headers` agar IP klien asli (pembatas login) terbaca dari `X-Forwarded-For`.
 - Log JSON dengan `request_id`, tanpa data pasien.
 - Pembaruan layar: polling 5–10 detik (Tahap 1), SSE dari outbox sebelum pilot.
 - Produksi khusus Pertamina: DB, lampiran, backup, akses admin terpisah; backup diuji restore (UAT 10).
