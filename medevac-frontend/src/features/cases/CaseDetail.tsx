@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { useAuth } from '../auth/AuthProvider'
 import { useCase, usePriorities } from './api'
@@ -49,13 +50,21 @@ export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () =>
     <div className="flex w-full max-w-2xl min-w-0 flex-col gap-6 min-[1360px]:w-88 min-[1360px]:shrink-0 2xl:w-96">
       <section aria-labelledby="detail-title" className="flex min-w-0 flex-col gap-4 rounded-lg border border-line-soft bg-white p-5">
         <div className="flex items-start gap-3">
-          <h2 id="detail-title" ref={heading} tabIndex={-1} className="flex-1 text-lg font-semibold">
-            {c ? c.case_no : 'Detail kasus'}
-          </h2>
+          <div className="min-w-0 flex-1">
+            {/* nowrap: a case number split at its hyphens is unreadable */}
+            <h2 id="detail-title" ref={heading} tabIndex={-1} className="text-lg font-semibold whitespace-nowrap">
+              {c ? c.case_no : 'Detail kasus'}
+            </h2>
+            {c && (
+              <Link to={`/cases/${c.id}`} className="mt-0.5 inline-block py-1 text-sm font-medium text-action underline underline-offset-2 hover:text-action-hover">
+                Buka halaman penuh
+              </Link>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="h-9 rounded-md border border-line bg-white px-3 text-sm font-semibold hover:border-action"
+            className="h-9 shrink-0 rounded-md border border-line bg-white px-3 text-sm font-semibold whitespace-nowrap hover:border-action"
           >
             Tutup panel
           </button>
