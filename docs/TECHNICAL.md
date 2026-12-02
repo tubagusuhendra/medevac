@@ -305,7 +305,9 @@ PostgreSQL 16, PK UUID, semua waktu `timestamptz` UTC, tabel event append-only.
 
 ### Migrasi
 
-`001_core` → `002_rujukan_formulir_satu_pasien` → `003_master_aset_evakuasi` → `004_medevac` (002/003 dikonversi dari SQL yang sudah diuji di PG16).
+`001_core` → `002_rujukan_formulir_satu_pasien` → `003_master_aset_evakuasi` → `004_medevac` (002/003 dikonversi dari SQL yang sudah diuji di PG16) → `005_case_queue_indexes`.
+
+`005`: index `cases(created_at DESC, id DESC)` untuk urutan antrean + cursor, dan `intake_reports(case_id, reported_at)` parsial untuk `Case.reported_at`. Diukur di 50 ribu kasus sintetis (median 7 run `EXPLAIN ANALYZE`): `GET /v1/cases` halaman 1 138 → 0,45 ms; lewat API nyata 153 → 8 ms. Biaya tulis: insert kasus + laporan 12 → 18 µs/baris. Tanpa index kedua, setiap baris daftar memindai seluruh `intake_reports`.
 
 Kolom hasil keputusan 2026-12-01 (ditulis langsung di 001/003, belum rilis): `users.phone`; `doctor_profiles.str_no` + `str_valid_until`, SIP per tempat praktik di `doctor_sips`; detail pasien (jabatan, perusahaan, kewarganegaraan, HP, alamat, kontak darurat); `patient_identifiers.id_type` ∈ `NIK`, `CREW_NO`, `PASSPORT`, `SEAMAN_BOOK`; `transport_assets.mode` ∈ `HELICOPTER`, `BOAT`, `AMBULANCE`; `attachments` (metadata + checksum, file di object storage); `case_position_snapshots` (append-only). `clinical_instructions.content` tetap teks bebas.
 Seed sintetis lewat `python -m seed`: 5 kapal, 6 role, dokter utama + cadangan, 2 alat per kapal, RS, aset.
