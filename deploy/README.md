@@ -123,6 +123,49 @@ Proxy harus meneruskan `X-Forwarded-For` (Caddy melakukannya) agar pembatas logi
 Uji restore secara berkala di mesin lain; backup yang belum pernah diuji restore belum bisa dipercaya
 (UAT 10 di `docs/TECHNICAL.md`).
 
+## Melihat isi database
+
+Port PostgreSQL **sengaja tidak dibuka** ke luar. Jangan mem-publish `5432` ke internet: password DB akan
+diserang dan datanya (pada produksi: data pasien) ikut terekspos. Tiga cara aman, dari yang paling sederhana:
+
+**1. psql di dalam container (tanpa port apa pun).** Cukup SSH ke server:
+
+```bash
+bash deploy/psql.sh                                          # shell interaktif
+bash deploy/psql.sh -c "select operational_status, count(*) from cases group by 1"
+```
+
+Di dalam `psql`: `\dt` daftar tabel, `\d cases` struktur tabel, `\q` keluar.
+
+**2. Klien GUI (DBeaver, TablePlus, DataGrip) lewat SSH tunnel.** Buka port DB hanya di `127.0.0.1` server:
+
+```bash
+# di server, sekali saja
+docker compose -f docker-compose.yml -f docker-compose.db-access.yml up -d db
+```
+
+Di klien GUI pakai koneksi *SSH tunnel*: SSH host = IP server dan user SSH Anda; database host = `127.0.0.1`,
+port `5432`, database `medevac`, user `medevac`, password = `POSTGRES_PASSWORD` di `.env`. Atau dari terminal laptop:
+
+```bash
+ssh -L 5432:127.0.0.1:5432 user@IP-SERVER      # biarkan terbuka, lalu sambungkan GUI ke localhost:5432
+```
+
+Port hanya terikat ke `127.0.0.1` server, jadi tidak bisa dijangkau dari luar tanpa login SSH
+(diuji: koneksi ke IP publik ditolak). Bentrok dengan Postgres lain? Set `DB_PORT=15432` di `.env`.
+Setelah selesai, tutup lagi: `docker compose up -d db` (tanpa file tambahan).
+
+**3. Hanya baca, untuk orang lain.** Jangan bagikan password `medevac`. Buat user baca-saja:
+
+```bash
+bash deploy/psql.sh -c "create role viewer_ro login password 'GANTI';
+  grant connect on database medevac to viewer_ro; grant usage on schema public to viewer_ro;
+  grant select on all tables in schema public to viewer_ro;"
+```
+
+Pada produksi, isi tabel pasien tidak boleh dibaca Admin Sistem (CLAUDE.md aturan 3); akses DB langsung
+melewati aturan itu, jadi batasi ke orang yang memang berwenang dan catat siapa yang mengakses.
+
 ## Keamanan
 
 - `.env` dan `deploy/secrets/` tidak masuk git (sudah di `.gitignore`). Simpan salinannya di tempat aman:
