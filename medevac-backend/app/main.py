@@ -8,11 +8,12 @@ from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.request_id import RequestIdMiddleware
-from app.core.security import jwks
+from app.core.security import jwks, load_signing_key
 
 
 def create_app() -> FastAPI:
     setup_logging(settings.log_level)
+    load_signing_key()  # fail at startup, not on the first login, if the key is missing/unreadable
     app = FastAPI(title="Medevac API", version="0.1.0")
     register_exception_handlers(app)
     app.add_middleware(
