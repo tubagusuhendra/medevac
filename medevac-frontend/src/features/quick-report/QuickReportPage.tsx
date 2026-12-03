@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { RowMenu } from '../../components/RowMenu'
 import { listPanelLayout, onRowClick, selectedRow, sidePanel } from '../../lib/listPanel'
-import { DesktopLayout } from '../../layouts/DesktopLayout'
+import { AppShell } from '../../layouts/AppShell'
 import { MobileLayout } from '../../layouts/MobileLayout'
 import { useIsPhone } from '../../lib/useIsPhone'
 import { useAuth } from '../auth/AuthProvider'
@@ -166,7 +166,7 @@ function DesktopScreen() {
   }, [item])
 
   return (
-    <DesktopLayout>
+    <AppShell>
       <div className={listPanelLayout}>
         <section aria-labelledby="quick-report-title" className="min-w-0 flex-1 rounded-lg border border-line-soft bg-white p-5">
           <div className="mb-4 flex items-center gap-3">
@@ -194,7 +194,7 @@ function DesktopScreen() {
           </section>
         )}
       </div>
-    </DesktopLayout>
+    </AppShell>
   )
 }
 

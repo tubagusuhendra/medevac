@@ -11,7 +11,7 @@ import { QueuePage } from './features/cases/QueuePage'
 import { QuickReportPage } from './features/quick-report/QuickReportPage'
 import { MyCasesPage } from './features/doctor/MyCasesPage'
 import { MasterPage } from './features/master/MasterPage'
-import { DesktopLayout } from './layouts/DesktopLayout'
+import { AppShell } from './layouts/AppShell'
 
 // Retry once for network/5xx blips; a 4xx (forbidden, not found, invalid) will not change on retry.
 const retry = (count: number, e: unknown) => count < 1 && !(e instanceof ApiError && e.status < 500)
@@ -80,7 +80,7 @@ export default function App() {
             <Route
               element={
                 <Guard stage="context">
-                  <DesktopLayout />
+                  <AppShell />
                 </Guard>
               }
             >
