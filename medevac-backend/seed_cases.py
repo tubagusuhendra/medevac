@@ -80,6 +80,7 @@ def main() -> None:
                     incident_types=sorted(rng.sample(INCIDENTS, k=rng.choice([1, 1, 2]))),
                     complaint=rng.choice(COMPLAINTS),
                     patient_hint=None,
+                    reporter_name="[Pelapor sintetis]",
                     callback_phone=f"+62-000-{rng.randint(100, 999)}",
                     incident_at=at - timedelta(minutes=10),
                     reported=when,
