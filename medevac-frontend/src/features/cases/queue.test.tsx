@@ -284,7 +284,9 @@ describe('detail kasus di panel kanan', () => {
 
   it('shows the signed-in user name in the header', async () => {
     render(<App />)
-    expect(await screen.findByText('[Operator 1] (Alarm Center)')).toBeInTheDocument()
+    const header = await screen.findByRole('banner')
+    expect(within(header).getByText('[Operator 1]')).toBeInTheDocument()
+    expect(within(header).getByText('Alarm Center, semua kapal')).toBeInTheDocument()
   })
 
   it('clicking a case opens its detail and history instead of the call form, and can be closed', async () => {

@@ -7,6 +7,7 @@ import { useAuth } from '../features/auth/AuthProvider'
 import { roleLabel } from '../features/auth/labels'
 import { useMyCases } from '../features/doctor/api'
 import { useCollapsed } from '../lib/useCollapsed'
+import { useEffect, useState } from 'react'
 
 type Item = {
   to: string
@@ -78,6 +79,22 @@ function ActiveBadge({ active }: { active: boolean }) {
  * Sidebar toggle icon (collapse.png): a framed panel with the bar on the left and an arrow.
  * Open -> arrow points left ("close the panel"); collapsed -> arrow points right ("open it").
  */
+/** "Kam, 03 Des · 21.50" (prototype header), refreshed every 30 s. */
+function Clock() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30_000)
+    return () => clearInterval(t)
+  }, [])
+  const day = now.toLocaleDateString('id-ID', { weekday: 'short', day: '2-digit', month: 'short' })
+  const time = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+  return (
+    <time dateTime={now.toISOString()} className="text-[13px] text-body">
+      {day} · {time}
+    </time>
+  )
+}
+
 function PanelIcon({ collapsed }: { collapsed: boolean }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -88,8 +105,12 @@ function PanelIcon({ collapsed }: { collapsed: boolean }) {
   )
 }
 
-/** Frame with the side menu. Routed screens go through `<Outlet />`; a screen that picks its own frame passes `children`. */
-export function DesktopLayout({ children }: { children?: ReactNode } = {}) {
+/**
+ * App frame (HANDOFF §6.8): sidebar MEDSA / EMERGENCY OPS (sticky, collapsible), header with screen title,
+ * OPS chip, date-time, "Systems nominal" and the user chip, and the disclaimer under every page.
+ * Routed screens render through `<Outlet />`; a screen that picks its own frame passes `children`.
+ */
+export function AppShell({ children, title }: { children?: ReactNode; title?: string } = {}) {
   const { session, logout } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -110,13 +131,13 @@ export function DesktopLayout({ children }: { children?: ReactNode } = {}) {
       */}
       <nav
         aria-label="Menu utama"
-        className={`flex flex-col border-line-soft bg-white md:sticky md:top-0 md:h-dvh md:shrink-0 md:border-r md:transition-[width] ${collapsed ? 'md:w-18' : 'md:w-62'}`}
+        className={`flex flex-col border-sidebar-line bg-sidebar md:sticky md:top-0 md:h-dvh md:shrink-0 md:border-r md:transition-[width] ${collapsed ? 'md:w-18' : 'md:w-62'}`}
       >
         <div className={`flex items-center gap-3 border-b border-line-soft px-3.5 py-4 ${collapsed ? 'md:justify-center md:px-2' : ''}`}>
           <Logo className="size-10" />
           <div className={`min-w-0 flex-1 leading-tight ${collapsed ? 'md:hidden' : ''}`}>
-            <div className="font-semibold">MEDSA</div>
-            <div className="text-sm text-muted">Kapal Pertamina</div>
+            <div className="font-display text-[17px] font-bold">MEDSA</div>
+            <div className="text-[10px] font-semibold tracking-[.12em] text-label">EMERGENCY OPS</div>
           </div>
           <button
             type="button"
@@ -133,7 +154,7 @@ export function DesktopLayout({ children }: { children?: ReactNode } = {}) {
         <div id="sidebar-body" className={`flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3.5 py-3 ${collapsed ? 'md:px-2 md:pt-14' : ''}`}>
           {groups.map((g) => (
             <div key={g.title}>
-              <h2 className={`px-2.5 pt-3.5 pb-1.5 text-xs font-semibold text-muted ${collapsed ? 'md:sr-only' : ''}`}>{g.title}</h2>
+              <h2 className={`px-2.5 pt-3.5 pb-1.5 text-[10px] font-semibold tracking-[.14em] text-label uppercase ${collapsed ? 'md:sr-only' : ''}`}>{g.title}</h2>
               {g.items.map((i) => {
                 return i.soon ? (
                   <span key={i.label} aria-disabled="true" title="Menyusul di tiket berikutnya" className={`flex min-h-10.5 cursor-not-allowed items-center rounded-lg px-2.5 text-sm text-muted ${collapsed ? 'md:justify-center md:px-0' : ''}`}>
@@ -148,7 +169,7 @@ export function DesktopLayout({ children }: { children?: ReactNode } = {}) {
                     title={collapsed ? i.label : undefined}
                     className={({ isActive }) =>
                       `flex min-h-10.5 items-center rounded-lg px-2.5 text-sm ${collapsed ? 'md:justify-center md:px-0' : ''} ` +
-                      (isActive ? 'bg-action font-semibold text-white' : 'text-ink-2 hover:bg-canvas')
+                      (isActive ? 'bg-primary font-semibold text-white' : 'text-body hover:bg-white')
                     }
                   >
                     {({ isActive }) => (
@@ -186,19 +207,35 @@ export function DesktopLayout({ children }: { children?: ReactNode } = {}) {
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center gap-4 bg-ink px-6 py-3 text-white">
-          <div className="text-sm text-on-ink-muted">
-            {roleLabel(ctx.role_code)}, {ctx.vessel_name ?? 'semua kapal'}
+        <header className="flex flex-wrap items-center gap-x-4.5 gap-y-2.5 border-b border-card-line bg-white px-5 py-2.5">
+          <div className="flex flex-col gap-0.5">
+            <div className="flex items-center gap-2">
+              <p className="text-[17px] font-bold">{title ?? roleLabel(ctx.role_code)}</p>
+              <span className="rounded-md border border-input-line px-1.5 text-[11px] font-semibold text-body">OPS</span>
+              {/* Working context chosen at login (FR-01): role and vessel scope. */}
+              <span className="rounded-md bg-chip px-1.5 text-[11px] font-semibold text-primary">
+                {roleLabel(ctx.role_code)}, {ctx.vessel_name ?? 'semua kapal'}
+              </span>
+            </div>
+            <p className="text-xs text-label">Emergency medical incident coordination</p>
           </div>
           <div className="flex-1" />
-          <div className="rounded-md bg-ink-2 px-2.5 py-1.5 text-sm">
-            {session.user.full_name} ({roleLabel(ctx.role_code)})
+          <Clock />
+          <p className="flex items-center gap-1.5 rounded-full border border-input-line px-2.5 py-1 text-xs font-semibold text-ok-text">
+            <span aria-hidden="true" className="size-1.75 rounded-full bg-ok-dot" />
+            Systems nominal
+          </p>
+          <div className="flex items-center gap-2 rounded-xl border border-input-line py-1 pr-2.5 pl-1">
+            <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-bold text-white">
+              {initial}
+            </span>
+            <span className="text-[13px] font-semibold">{session.user.full_name}</span>
           </div>
           {canSwitch && (
             <button
               type="button"
               onClick={() => navigate('/select-context')}
-              className="rounded-md bg-ink-2 px-2.5 py-1.5 text-sm hover:bg-ink-3"
+              className="h-9 rounded-lg border border-input-line px-3 text-sm font-semibold text-body hover:border-primary"
             >
               Ganti peran
             </button>
@@ -211,6 +248,9 @@ export function DesktopLayout({ children }: { children?: ReactNode } = {}) {
           <ErrorBoundary key={pathname}>
             {children ?? <Outlet />}
           </ErrorBoundary>
+          <p className="mt-6 text-xs text-label">
+            MEDSA mencatat koordinasi kasus. Keputusan medis dan persetujuan evakuasi tetap oleh dokter dan pejabat berwenang.
+          </p>
         </main>
       </div>
     </div>

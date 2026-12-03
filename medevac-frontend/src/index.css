@@ -1,38 +1,120 @@
 @import "tailwindcss";
 
-/* Tokens from docs/mockup-medsa (brief wins over free choices). */
+/*
+ * Design tokens: docs/design/HANDOFF_FRONTEND.md §3 (source of truth). Older token names (ink, action,
+ * canvas, line, muted ...) are kept and remapped so existing screens take the new look; new code uses
+ * the semantic names (primary, page, sidebar, card, badge-*).
+ */
 @theme {
   --font-sans: "Inter Variable", system-ui, sans-serif;
-  --color-ink: #0f1b2d;
-  --color-ink-2: #1e2e46;
-  --color-action: #1f5fbf;
-  --color-action-hover: #174a94;
-  --color-canvas: #f4f6f9;
-  --color-line: #c9d2de;
-  --color-line-soft: #e6ebf1;
-  --color-muted: #5b6b80;
-  --color-on-ink-muted: #b8c4d6; /* secondary text on navy, 9.8:1 */
-  --color-ink-3: #2a3d5a;
-  --color-danger: #9b1c1c;
-  --color-danger-bg: #fdecec;
-  --color-ink-soft: #3b4a5e; /* form labels */
-  --color-warn: #9a3412; /* waiting too long, unconfirmed vessel */
-  --color-warn-bg: #fff8f1; /* row awaiting PIC */
-  --color-info-bg: #eef4fc;
-  --color-info-line: #c7daf3;
-  --color-prio-red: #9b1c1c;
-  --color-prio-yellow: #7c3a06;
-  --color-prio-yellow-bg: #fde7c8;
-  --color-prio-green: #14532d;
-  --color-prio-green-bg: #dcefe3;
-  --color-crit-line: #e9a3a3; /* patient condition chips (LaporCepat.html) */
-  --color-need-line: #e8b46a;
-  --color-notice-bg: #fff4e5; /* heads-up banner */
-  --color-notice-line: #f5c98b;
+  --font-display: "Space Grotesk", "Inter Variable", system-ui, sans-serif; /* large titles */
+  --font-mono: "JetBrains Mono", ui-monospace, monospace; /* case numbers */
+
+  /* surfaces */
+  --color-page: #f1f7f5;
+  --color-sidebar: #eaf4f0;
+  --color-sidebar-line: #d5e6e0;
+  --color-card-line: #dce7e3;
+  --color-input-line: #cfddd8;
+  --color-input-disabled: #f4f7f6;
+  --color-soft-line: #e2eeea; /* inner cards, tab bar */
+  --color-chip: #ddf3ec; /* role chip in the header */
+
+  /* brand */
+  --color-primary: #0f5f58;
+  --color-primary-hover: #0b4a45;
+  --color-header-from: #0b4a45; /* case header gradient */
+  --color-header-to: #0f6b60;
+  --color-step-active: #2563eb;
+  --color-step-done: #1d4ed8;
+  --color-step-todo: #64748b;
+  --color-focus: #2563eb;
+  --color-text: #0f172a;
+  --color-label: #475569;
+  --color-body: #334155;
+  --color-ok-dot: #16a34a;
+  --color-ok-text: #14532d;
+
+  /* priority (bg / text / queue edge) */
+  --color-p1: #dc2626;
+  --color-p1-text: #ffffff;
+  --color-p2: #ea580c;
+  --color-p2-text: #ffffff;
+  --color-p3: #facc15;
+  --color-p3-text: #422006;
+  --color-p3-edge: #eab308;
+  --color-p4: #cbd5e1;
+  --color-p4-text: #1e293b;
+  --color-p4-edge: #94a3b8;
+
+  /* severity / status / SLA (bg, text) */
+  --color-red-bg: #fee2e2;
+  --color-red-text: #b91c1c;
+  --color-amber-bg: #fef3c7;
+  --color-amber-text: #92400e;
+  --color-green-bg: #dcfce7;
+  --color-green-text: #166534;
+  --color-blue-bg: #dbeafe;
+  --color-blue-text: #1e40af;
+  --color-violet-bg: #ede9fe;
+  --color-violet-text: #5b21b6;
+  --color-teal-bg: #ccfbf1;
+  --color-teal-text: #115e59;
+  --color-yellow-bg: #fef9c3;
+  --color-yellow-text: #854d0e;
+  --color-slate-bg: #e2e8f0;
+  --color-slate-text: #334155;
+  --color-sky-bg: #e0f2fe;
+  --color-sky-text: #075985;
+
+  /* DeviceTodo */
+  --color-todo-line: #e5b53a;
+  --color-todo-bg: #fffbeb;
+  --color-todo-text: #713f12;
+
+  /* legacy names, remapped to the design */
+  --color-ink: #0f172a;
+  --color-ink-2: #334155;
+  --color-ink-3: #1e293b;
+  --color-action: #0f5f58;
+  --color-action-hover: #0b4a45;
+  --color-canvas: #f1f7f5;
+  --color-line: #cfddd8;
+  --color-line-soft: #dce7e3;
+  --color-muted: #475569;
+  --color-on-ink-muted: #cbd5e1;
+  --color-ink-soft: #475569;
+  --color-danger: #b91c1c;
+  --color-danger-bg: #fee2e2;
+  --color-warn: #92400e;
+  --color-warn-bg: #fffbeb;
+  --color-info-bg: #eaf6f2;
+  --color-info-line: #cfddd8;
+  --color-prio-red: #dc2626;
+  --color-prio-yellow: #92400e;
+  --color-prio-yellow-bg: #fef3c7;
+  --color-prio-green: #166534;
+  --color-prio-green-bg: #dcfce7;
+  --color-crit-line: #fca5a5;
+  --color-need-line: #fcd34d;
+  --color-notice-bg: #fef3c7;
+  --color-notice-line: #fcd34d;
+
+  --radius-card: 14px;
+  --radius-header: 18px;
 }
 
 body {
-  @apply bg-canvas text-ink font-sans antialiased;
+  @apply bg-page text-text font-sans antialiased;
+}
+
+/* Form label (§3): 11px, 600, uppercase, tracking .06em. Inputs: 40px high, radius 8. */
+@utility label-caps {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-label);
 }
 
 /* Tailwind v4 dropped the pointer cursor on buttons; bring it back for anything clickable. */
@@ -43,7 +125,7 @@ button:not(:disabled),
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-action);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 

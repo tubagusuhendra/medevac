@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
 import { useIsPhone } from '../lib/useIsPhone'
-import { DesktopLayout } from './DesktopLayout'
+import { AppShell } from './AppShell'
 import { MobileLayout } from './MobileLayout'
 
 /**
  * A screen that has both designs in the mockups (e.g. LaporCepat.html is the phone view): on a phone
- * it is drawn with `MobileLayout`, on a browser it is the normal page inside `DesktopLayout`.
+ * it is drawn with `MobileLayout`, on a browser it is the normal page inside `AppShell`.
  * `children` is the same content in both; only the frame around it changes.
  */
 export function ResponsiveLayout({
@@ -29,7 +29,7 @@ export function ResponsiveLayout({
     )
   }
   return (
-    <DesktopLayout>
+    <AppShell>
       <section aria-labelledby="screen-title" className="mx-auto w-full max-w-2xl rounded-lg border border-line-soft bg-white">
         <div className="border-b border-line-soft px-6 py-4">
           <h1 id="screen-title" className="text-lg font-semibold">
@@ -40,6 +40,6 @@ export function ResponsiveLayout({
         {children}
         {actions && <div className="border-t border-line-soft px-6 py-4">{actions}</div>}
       </section>
-    </DesktopLayout>
+    </AppShell>
   )
 }
