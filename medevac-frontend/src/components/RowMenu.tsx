@@ -31,7 +31,7 @@ export function RowMenu({ name, items }: { name: string; items: MenuItem[] }) {
         aria-label={`Aksi ${name}`}
         title="Aksi"
         onClick={() => setOpen((o) => !o)}
-        className="flex size-9 items-center justify-center rounded-md border border-line bg-white text-lg leading-none text-ink-soft shadow-sm hover:border-action hover:text-action aria-expanded:border-action aria-expanded:bg-info-bg aria-expanded:text-action"
+        className="flex h-5 w-7 items-center justify-center rounded-md border border-line bg-gray-100 text-lg leading-none text-ink-soft shadow-sm hover:border-action hover:text-action aria-expanded:border-action aria-expanded:bg-info-bg aria-expanded:text-action"
       >
         <span aria-hidden="true">⋯</span>
       </button>
