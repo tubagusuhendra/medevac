@@ -41,12 +41,18 @@ type RowProps<T> = { row: T; now: number; onError: (e: unknown) => void }
 function IntakeRow({ row: r, now, onError }: RowProps<IntakeOut>) {
   const [vessel, setVessel] = useState(r.vessel?.id ?? '')
   const open = useOpenCase()
-  const name = `Laporan ${CHANNEL_LABEL[r.channel] ?? r.channel}${r.callback_phone ? ` ${r.callback_phone}` : ''}`
+  const channel = CHANNEL_LABEL[r.channel] ?? r.channel
+  const name = `${r.report_no} ${channel}`
   return (
     <tr className="border-t border-line-soft">
-      <th scope="row" className={`${first} font-semibold text-muted`}>
-        Laporan {CHANNEL_LABEL[r.channel] ?? r.channel}
-        {r.callback_phone && <span className="block text-xs font-normal">{r.callback_phone}</span>}
+      <th scope="row" className={`${first} font-semibold`}>
+        {r.report_no}
+        <span className="block text-xs font-normal text-muted">Laporan {channel}</span>
+        <span className="block text-xs font-normal">Pasien: {r.patient_hint || 'belum diketahui'}</span>
+        <span className="block text-xs font-normal">
+          Pelapor: {r.reporter.full_name}
+          {r.callback_phone && `, ${r.callback_phone}`}
+        </span>
       </th>
       <td className={cell}>
         <VesselPicker label={`Kapal untuk ${name}`} value={vessel} onChange={setVessel} />
@@ -184,7 +190,7 @@ export function QueueTable({
       <caption className="sr-only">Kasus dan laporan dalam cakupan Anda</caption>
       <thead>
         <tr className="text-left text-xs text-muted">
-          <th scope="col" className={`${head} pl-4`}>No. kasus</th>
+          <th scope="col" className={`${head} pl-4`}>No. kasus / laporan</th>
           <th scope="col" className={head}>Kapal</th>
           <th scope="col" className={head}>Prioritas</th>
           <th scope="col" className={`${head} status-col`}>Status</th>

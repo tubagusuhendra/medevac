@@ -35,6 +35,11 @@ const kase = (over: Record<string, unknown>) => ({
 })
 const intake = (over: Record<string, unknown> = {}) => ({
   id: crypto.randomUUID(),
+  report_no: 'LPR-2026-000007',
+  reporter: { id: 'u9', full_name: '[Site Medic 3]' },
+  edited_at: null,
+  cancelled_at: null,
+  cancel_reason: null,
   case_id: null,
   vessel: null,
   channel: 'PHONE',
@@ -103,7 +108,10 @@ describe('antrean kasus', () => {
     expect(row).toHaveTextContent('Merah')
     expect(row).toHaveTextContent(/00:0[56]:\d\d/)
     expect(within(table).getByRole('row', { name: /MDS-2026-000002/ })).toHaveTextContent('[Operator 2]')
-    expect(within(table).getByRole('row', { name: /Laporan Telepon/ })).toHaveTextContent('Kapal belum terkonfirmasi')
+    const report = within(table).getByRole('row', { name: /LPR-2026-000007/ })
+    expect(report).toHaveTextContent('Kapal belum terkonfirmasi')
+    expect(report).toHaveTextContent('Pasien: belum diketahui')
+    expect(report).toHaveTextContent('Pelapor: [Site Medic 3], +62-000-9')
     expect(screen.getByText('1 menunggu PIC')).toBeInTheDocument()
   })
 
@@ -134,7 +142,7 @@ describe('antrean kasus', () => {
     routes['GET /v1/intake-reports'] = () => ok([r])
     routes['POST /v1/cases'] = () => ok(kase({ operational_status: 'IN_PROGRESS' }), 201)
     render(<App />)
-    const row = await screen.findByRole('row', { name: /Laporan Telepon/ })
+    const row = await screen.findByRole('row', { name: /LPR-2026-000007/ })
     await userEvent.selectOptions(within(row).getByRole('combobox'), 'v1')
     await userEvent.click(within(row).getByRole('button', { name: /Buka dan ambil/ }))
     await waitFor(() => expect(sent('POST', '/v1/cases')).toHaveLength(1))

@@ -1,5 +1,6 @@
 """Intake + cases + actions on real PostgreSQL: state machine, scope, roles, CLAIM race."""
 
+import re
 import threading
 import uuid
 from collections.abc import Iterator
@@ -728,3 +729,175 @@ def test_site_medic_report_lands_in_the_alarm_center_queue_as_unlinked(
     assert (
         row["incident_types"] == ["INJURY"] and row["case_id"] is None
     )  # Alarm Center opens the case
+
+
+# ---------------------------------------------------------------- Lapor Cepat CRUD (SPEC §15)
+
+
+def _medic_report(client: TestClient, db: Session, vessel: uuid.UUID) -> tuple[H, dict[str, Any]]:
+    medic = _auth(db, "SITE_MEDIC", vessel)
+    r = client.post("/v1/intake-reports", json=_quick(patient_hint="Agus"), headers=_key(medic))
+    assert r.status_code == 201, r.json()
+    return medic, r.json()["data"]
+
+
+def test_report_has_a_number_reporter_and_patient_in_the_alarm_center_queue(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    _, sent = _medic_report(client, db, vessel)
+    assert re.fullmatch(r"LPR-\d{4}-\d{6,}", sent["report_no"])
+    queue = client.get("/v1/intake-reports?limit=100", headers=alarm).json()["data"]
+    row = next(r for r in queue if r["id"] == sent["id"])
+    assert row["report_no"] == sent["report_no"]
+    assert row["patient_hint"] == "Agus" and row["reporter"]["full_name"] == "[Petugas]"
+    other = client.post(
+        "/v1/intake-reports", json=_quick(), headers=_key(_auth(db, "SITE_MEDIC", vessel))
+    )
+    assert other.json()["data"]["report_no"] != sent["report_no"]  # unique
+
+
+def test_report_no_is_unique_and_formatted_in_the_db(db: Session) -> None:
+    uid, _ = _scope(db, "SITE_MEDIC", None)
+    with pytest.raises(Exception, match="ck_intake_reports_report_no"):
+        db.execute(
+            text("INSERT INTO intake_reports (report_no, channel, reported_at, received_at, "
+                 "time_source, entered_by) VALUES ('X-1', 'PHONE', now(), now(), 'SYSTEM', :u)"),
+            {"u": uid},
+        )  # fmt: skip
+
+
+def test_reporter_lists_reads_and_edits_own_report(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic, sent = _medic_report(client, db, vessel)
+    mine = client.get("/v1/intake-reports/mine", headers=medic).json()["data"]
+    assert [r["id"] for r in mine] == [sent["id"]]
+    assert client.get(f"/v1/intake-reports/{sent['id']}", headers=medic).status_code == 200
+
+    r = client.put(
+        f"/v1/intake-reports/{sent['id']}",
+        json={"complaint": "Sintetis: nyeri bertambah", "incident_types": ["ILLNESS", "INJURY"]},
+        headers=medic,
+    )
+    data = r.json()["data"]
+    assert r.status_code == 200 and data["edited_at"] is not None
+    assert data["complaint"] == "Sintetis: nyeri bertambah"
+    assert data["incident_types"] == ["ILLNESS", "INJURY"]
+    assert data["reported_at"] == sent["reported_at"] and data["channel"] == "QUICK_REPORT"
+    audit = db.scalars(
+        select(AuditEvent).where(
+            AuditEvent.entity_id == uuid.UUID(sent["id"]), AuditEvent.action == "INTAKE_UPDATED"
+        )
+    ).one()
+    assert audit.details == {"fields": ["complaint", "incident_types"]}  # names, never content
+
+
+def test_edit_rules(client: TestClient, db: Session, alarm: H, vessel: uuid.UUID) -> None:
+    medic, sent = _medic_report(client, db, vessel)
+    url = f"/v1/intake-reports/{sent['id']}"
+    assert _err(client.put(url, json={"condition": None}, headers=medic)) == (
+        422, "VALIDATION_ERROR",
+    )  # fmt: skip
+    assert _err(client.put(url, json={"complaint": "  "}, headers=medic)) == (
+        422, "VALIDATION_ERROR",
+    )  # fmt: skip
+    future = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    assert _err(client.put(url, json={"incident_at": future}, headers=medic)) == (
+        422, "VALIDATION_ERROR",
+    )  # fmt: skip
+    # Another Site Medic on the same vessel cannot see it; Alarm Center sees but cannot edit.
+    stranger = _auth(db, "SITE_MEDIC", vessel)
+    assert _err(client.get(url, headers=stranger)) == (404, "NOT_FOUND")
+    assert client.get(url, headers=alarm).status_code == 200
+    assert _err(client.put(url, json={"complaint": "x"}, headers=alarm)) == (403, "NOT_REPORTER")
+    # Once Alarm Center opens a case, the report is frozen.
+    client.post("/v1/cases", json={"intake_report_id": sent["id"]}, headers=alarm)
+    assert _err(client.put(url, json={"complaint": "x"}, headers=medic)) == (
+        409, "INTAKE_ALREADY_LINKED",
+    )  # fmt: skip
+    assert _err(client.post(f"{url}/cancel", json={"reason": "x"}, headers=medic)) == (
+        409, "INTAKE_ALREADY_LINKED",
+    )  # fmt: skip
+
+
+def test_cancel_keeps_the_row_and_removes_it_from_the_queue(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    medic, sent = _medic_report(client, db, vessel)
+    url = f"/v1/intake-reports/{sent['id']}"
+    assert _err(client.post(f"{url}/cancel", json={"reason": ""}, headers=medic))[0] == 422
+    r = client.post(f"{url}/cancel", json={"reason": "Laporan ganda"}, headers=medic)
+    assert r.status_code == 200 and r.json()["data"]["cancel_reason"] == "Laporan ganda"
+    queue = client.get("/v1/intake-reports?limit=100", headers=alarm).json()["data"]
+    assert sent["id"] not in [q["id"] for q in queue]
+    assert client.get("/v1/intake-reports/mine", headers=medic).json()["data"][0]["cancelled_at"]
+    assert _err(client.put(url, json={"complaint": "x"}, headers=medic)) == (
+        409, "INTAKE_CANCELLED",
+    )  # fmt: skip
+    assert _err(client.post("/v1/cases", json={"intake_report_id": sent["id"]}, headers=alarm)) == (
+        409, "INTAKE_CANCELLED",
+    )  # fmt: skip
+
+
+def test_db_refuses_a_cancelled_report_linked_to_a_case(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    _, sent = _medic_report(client, db, vessel)
+    case = _case(client, alarm, None)
+    with pytest.raises(Exception, match="ck_intake_reports_cancel"):
+        db.execute(
+            text("UPDATE intake_reports SET cancelled_at = now(), cancelled_by = entered_by, "
+                 "cancel_reason = 'x', case_id = :c WHERE id = :i"),
+            {"c": case["id"], "i": sent["id"]},
+        )  # fmt: skip
+
+
+@pytest.mark.parametrize("role", ["DOCTOR", "ADMIN", "VIEWER", "PJ_KLINIK"])
+def test_only_reporters_use_report_crud(client: TestClient, db: Session, role: str) -> None:
+    h = _auth(db, role)
+    some = uuid.uuid4()
+    assert client.get("/v1/intake-reports/mine", headers=h).status_code == 403
+    assert client.get(f"/v1/intake-reports/{some}", headers=h).status_code == 403
+    assert client.put(f"/v1/intake-reports/{some}", json={}, headers=h).status_code == 403
+    assert (
+        client.post(
+            f"/v1/intake-reports/{some}/cancel", json={"reason": "x"}, headers=h
+        ).status_code
+        == 403
+    )
+
+
+def test_phone_report_carries_the_caller_name_separate_from_the_entering_operator(
+    client: TestClient, alarm: H, vessel: uuid.UUID
+) -> None:
+    """Main.html: "Nama pelapor" is who called, which is usually not the Alarm Center operator
+    typing the report (`entered_by`/`reporter`)."""
+    r = client.post(
+        "/v1/intake-reports",
+        json={
+            "channel": "PHONE",
+            "vessel_id": str(vessel),
+            "reporter_name": "Site Medic Hendra",
+            "callback_phone": "+62-000-1",
+            "complaint": "x",
+        },
+        headers=alarm,
+    )
+    assert r.status_code == 201
+    data = r.json()["data"]
+    assert data["reporter_name"] == "Site Medic Hendra"
+    assert (
+        data["reporter"]["full_name"] == "[Petugas]"
+    )  # entered_by stays the operator, not the caller
+
+
+def test_reporter_name_is_editable_like_other_report_fields(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic, sent = _medic_report(client, db, vessel)
+    r = client.put(
+        f"/v1/intake-reports/{sent['id']}",
+        json={"reporter_name": "Hendra Site Medic"},
+        headers=medic,
+    )
+    assert r.status_code == 200 and r.json()["data"]["reporter_name"] == "Hendra Site Medic"

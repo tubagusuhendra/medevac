@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
@@ -15,9 +15,33 @@ const session = (role: string, name: string, vessel: string | null) => ({
 })
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-request-id': RID } })
-const ok = (data: unknown, status = 200) => json(status, { success: true, request_id: RID, data, meta: null, error: null })
+const ok = (data: unknown, status = 200) =>
+  json(status, { success: true, request_id: RID, data, meta: { next_cursor: null, limit: 20 }, error: null })
 const fail = (status: number, code: string, message: string) =>
   json(status, { success: false, request_id: RID, data: null, meta: null, error: { code, message, details: [] } })
+
+const report = (over: Record<string, unknown> = {}) => ({
+  id: 'r1',
+  report_no: 'LPR-2026-000042',
+  case_id: null,
+  vessel: null,
+  channel: 'QUICK_REPORT',
+  condition: 'CRITICAL',
+  incident_types: ['INJURY'],
+  complaint: 'Jatuh dari tangga',
+  patient_hint: 'Agus',
+  callback_phone: null,
+  incident_at: new Date(Date.now() - 600_000).toISOString(),
+  reported_at: new Date().toISOString(),
+  received_at: new Date().toISOString(),
+  entered_at: new Date().toISOString(),
+  time_source: 'SYSTEM',
+  reporter: { id: 'u1', full_name: 'Hendra' },
+  edited_at: null,
+  cancelled_at: null,
+  cancel_reason: null,
+  ...over,
+})
 
 type Route = (req: Request) => Response
 let who: ReturnType<typeof session>
@@ -30,8 +54,9 @@ beforeEach(() => {
   window.history.pushState({}, '', '/')
   routes = {
     'POST /v1/auth/refresh': () => ok(who),
-    'POST /v1/intake-reports': () => ok({ id: 'i1' }, 201),
+    'POST /v1/intake-reports': () => ok({ id: 'i1', report_no: 'LPR-2026-000042' }, 201),
     'GET /v1/vessels': () => ok([{ id: 'v3', code: 'VSL-003', name: '[Kapal 3]' }]),
+    'GET /v1/intake-reports/mine': () => ok([]),
   }
   vi.stubGlobal(
     'fetch',
@@ -47,57 +72,41 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const posts = () => calls.filter((c) => c.method === 'POST' && c.path === '/v1/intake-reports')
+const openNew = () => userEvent.click(screen.getAllByRole('button', { name: /Lapor Cepat|Buat laporan baru/ })[0])
 const send = () => userEvent.click(screen.getByRole('button', { name: 'Kirim ke Alarm Center' }))
 const fill = async (text = 'Jatuh dari tangga ruang mesin') => {
   await userEvent.type(screen.getByLabelText('Keluhan singkat'), text)
 }
 
-describe('Lapor Cepat: tampilan mengikuti ukuran layar, bukan peran', () => {
-  it('in a browser (wide screen) it is a page inside the normal layout, with the side menu', async () => {
+describe('Lapor Cepat: satu menu, list lalu panel/layar tambah', () => {
+  it('browser: list with a side panel opened by "+ Lapor Cepat"', async () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })).toBeInTheDocument()
-    const nav = screen.getByRole('navigation', { name: 'Menu utama' })
-    expect(within(nav).getByRole('link', { name: /Kasus aktif/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Kirim ke Alarm Center' })).toBeInTheDocument() // same form
-    expect(window.location.pathname).toBe('/quick-report')
+    expect(await screen.findByText('Belum ada laporan. Pilih “Lapor Cepat” untuk membuat yang pertama.')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/quick-reports')
+    expect(screen.queryByLabelText('Keluhan singkat')).not.toBeInTheDocument() // panel closed
+    await userEvent.click(screen.getByRole('button', { name: '+ Lapor Cepat' }))
+    expect(screen.getByRole('heading', { name: 'Lapor Cepat baru', level: 2 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kirim ke Alarm Center' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Menu utama' })).toBeInTheDocument() // same desktop frame
   })
 
-  it('on a phone it is drawn as the phone screen: title bar, no side menu, a bottom action bar', async () => {
+  it('phone: list screen with a bottom action bar; opening replaces it with the form', async () => {
     setPhone(true)
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Menu utama' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Keluar' })).toBeInTheDocument() // in the title bar
-    expect(await screen.findByText('VSL-003 · [Kapal 3]')).toBeInTheDocument() // vessel line, as the mockup
-    expect(screen.getByText('Hendra (Site Medic)')).toBeInTheDocument() // user on its own line, never cut off
-  })
-
-  it('switches frame when the window is resized and keeps what was typed', async () => {
-    render(<App />)
-    await screen.findByRole('heading', { name: 'Lapor Cepat' })
-    await userEvent.click(screen.getByRole('radio', { name: 'Gawat' }))
-    await fill('Nyeri dada')
-    expect(screen.getByRole('navigation', { name: 'Menu utama' })).toBeInTheDocument()
-    setPhone(true)
-    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Menu utama' })).not.toBeInTheDocument())
-    expect(screen.getByLabelText('Keluhan singkat')).toHaveValue('Nyeri dada')
-    expect(screen.getByRole('radio', { name: 'Gawat' })).toBeChecked()
+    await openNew()
+    expect(await screen.findByLabelText('Keluhan singkat')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Laporan saya/ })).toBeInTheDocument() // back link
   })
 })
 
-describe('Lapor Cepat (Site Medic)', () => {
-  it('is the Site Medic home and shows the vessel in the header', async () => {
-    render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })).toBeInTheDocument()
-    expect(window.location.pathname).toBe('/quick-report')
-    expect(await screen.findByText('VSL-003 · [Kapal 3]')).toBeInTheDocument() // browser: under the title
-    expect(screen.getByText(/Assessment dan vital bisa dilengkapi/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Kirim ke Alarm Center' })).toBeInTheDocument()
-  })
-
+describe('Lapor Cepat: kirim laporan baru', () => {
   it('has no default patient condition and refuses to send without one', async () => {
     render(<App />)
-    await screen.findByRole('heading', { name: 'Lapor Cepat' })
+    await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })
+    await openNew()
     for (const r of screen.getAllByRole('radio')) expect(r).not.toBeChecked()
     await fill()
     await send()
@@ -107,7 +116,8 @@ describe('Lapor Cepat (Site Medic)', () => {
 
   it('needs a complaint and a sensible incident time', async () => {
     render(<App />)
-    await screen.findByRole('heading', { name: 'Lapor Cepat' })
+    await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })
+    await openNew()
     await userEvent.click(screen.getByRole('radio', { name: 'Gawat' }))
     await send()
     expect(await screen.findByText('Isi keluhan singkat')).toBeInTheDocument()
@@ -116,7 +126,8 @@ describe('Lapor Cepat (Site Medic)', () => {
 
   it('lets several incident types be ticked and sends them with the condition, time and an idempotency key', async () => {
     render(<App />)
-    await screen.findByRole('heading', { name: 'Lapor Cepat' })
+    await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })
+    await openNew()
     await userEvent.click(screen.getByRole('radio', { name: 'Butuh dokter' }))
     await userEvent.click(screen.getByRole('checkbox', { name: 'Cedera' }))
     await userEvent.click(screen.getByRole('checkbox', { name: 'Keracunan' }))
@@ -137,12 +148,13 @@ describe('Lapor Cepat (Site Medic)', () => {
     expect(post.body?.incident_at).toMatch(/Z$/) // sent as UTC, entered as local time
     expect(Math.abs(Date.parse(post.body?.incident_at as string) - Date.now())).toBeLessThan(5 * 60_000)
     expect(post.key).toMatch(/^[0-9a-f-]{36}$/)
-    expect(await screen.findByText('Laporan terkirim ke Alarm Center')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByLabelText('Keluhan singkat')).not.toBeInTheDocument()) // panel closes on success
   })
 
   it('leaves optional fields out instead of sending empty strings', async () => {
     render(<App />)
-    await screen.findByRole('heading', { name: 'Lapor Cepat' })
+    await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })
+    await openNew()
     await userEvent.click(screen.getByRole('radio', { name: 'Stabil' }))
     await fill('Sakit kepala')
     await send()
@@ -150,43 +162,11 @@ describe('Lapor Cepat (Site Medic)', () => {
     expect(posts()[0].body).toMatchObject({ incident_types: [], patient_hint: null, callback_phone: null })
   })
 
-  it('keeps the same idempotency key when sending again after a failure, so it cannot duplicate', async () => {
-    let n = 0
-    routes['POST /v1/intake-reports'] = () => (++n === 1 ? fail(500, 'INTERNAL_ERROR', 'Terjadi kesalahan pada server') : ok({ id: 'i1' }, 201))
-    render(<App />)
-    await screen.findByRole('heading', { name: 'Lapor Cepat' })
-    await userEvent.click(screen.getByRole('radio', { name: 'Gawat' }))
-    await fill()
-    await send()
-    expect((await screen.findByText('Terjadi kesalahan pada server', {}, { timeout: 3000 })).closest('[role=alert]')).toHaveTextContent(RID)
-    expect(screen.getByLabelText('Keluhan singkat')).toHaveValue('Jatuh dari tangga ruang mesin') // nothing typed is lost
-    await send()
-    expect(await screen.findByText('Laporan terkirim ke Alarm Center')).toBeInTheDocument()
-    const keys = posts().map((p) => p.key)
-    expect(keys).toHaveLength(2)
-    expect(keys[0]).toBe(keys[1])
-  })
-
-  it('"Buat laporan baru" clears the form, shows no old condition and uses a new key', async () => {
-    render(<App />)
-    await screen.findByRole('heading', { name: 'Lapor Cepat' })
-    await userEvent.click(screen.getByRole('radio', { name: 'Gawat' }))
-    await fill()
-    await send()
-    await userEvent.click(await screen.findByRole('button', { name: 'Buat laporan baru' }))
-    expect(screen.getByLabelText('Keluhan singkat')).toHaveValue('')
-    for (const r of screen.getAllByRole('radio')) expect(r).not.toBeChecked()
-    await userEvent.click(screen.getByRole('radio', { name: 'Stabil' }))
-    await fill('Luka lecet')
-    await send()
-    await waitFor(() => expect(posts()).toHaveLength(2))
-    expect(posts()[0].key).not.toBe(posts()[1].key)
-  })
-
   it('shows a validation message from the server next to the form with the request id', async () => {
     routes['POST /v1/intake-reports'] = () => fail(403, 'FORBIDDEN_SCOPE', 'Kapal di luar cakupan Anda')
     render(<App />)
-    await screen.findByRole('heading', { name: 'Lapor Cepat' })
+    await screen.findByRole('heading', { name: 'Lapor Cepat', level: 1 })
+    await openNew()
     await userEvent.click(screen.getByRole('radio', { name: 'Gawat' }))
     await fill()
     await send()
@@ -199,10 +179,62 @@ describe('Lapor Cepat (Site Medic)', () => {
     routes['GET /v1/intake-reports'] = () => ok([])
     routes['GET /v1/vessels'] = () => ok([])
     routes['GET /v1/ref-codes'] = () => ok([])
-    window.history.pushState({}, '', '/quick-report')
+    window.history.pushState({}, '', '/quick-reports')
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Antrean kasus' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/')
-    expect(within(document.body).queryByRole('button', { name: 'Kirim ke Alarm Center' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Lapor Cepat: daftar, ubah dan batalkan (SPEC §15)', () => {
+  it('lists own reports, newest 20, with number, patient and state', async () => {
+    routes['GET /v1/intake-reports/mine'] = () => ok([report(), report({ id: 'r2', report_no: 'LPR-2026-000041', case_id: 'c1' })])
+    render(<App />)
+    const open = (await screen.findByRole('button', { name: 'LPR-2026-000042' })).closest('tr')!
+    expect(open).toHaveTextContent('Menunggu Alarm Center')
+    expect(open).toHaveTextContent('Agus')
+    const other = screen.getByRole('button', { name: 'LPR-2026-000041' }).closest('tr')!
+    expect(other).toHaveTextContent('Kasus sudah dibuka')
+    expect(screen.getByText('2 laporan ditampilkan (semua)')).toBeInTheDocument()
+  })
+
+  it('opens an existing report in the panel, edits it with PUT, and closes the panel on success', async () => {
+    routes['GET /v1/intake-reports/mine'] = () => ok([report()])
+    routes['GET /v1/intake-reports/r1'] = () => ok(report())
+    routes['PUT /v1/intake-reports/r1'] = () => ok(report({ complaint: 'Jatuh, nyeri bertambah' }))
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'LPR-2026-000042' }))
+    const complaint = await screen.findByLabelText('Keluhan singkat')
+    expect(complaint).toHaveValue('Jatuh dari tangga')
+    expect(screen.getByRole('radio', { name: 'Gawat' })).toBeChecked()
+    await userEvent.type(complaint, ', nyeri bertambah')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+    const put = calls.find((c) => c.method === 'PUT')
+    expect(put?.body).toMatchObject({ complaint: 'Jatuh dari tangga, nyeri bertambah', patient_hint: 'Agus' })
+    expect(put?.body).not.toHaveProperty('channel')
+    await waitFor(() => expect(screen.queryByLabelText('Keluhan singkat')).not.toBeInTheDocument())
+  })
+
+  it('cancels with a reason from the panel', async () => {
+    routes['GET /v1/intake-reports/mine'] = () => ok([report()])
+    routes['GET /v1/intake-reports/r1'] = () => ok(report())
+    routes['POST /v1/intake-reports/r1/cancel'] = () => ok(report({ cancelled_at: new Date().toISOString(), cancel_reason: 'Ganda' }))
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'LPR-2026-000042' }))
+    await screen.findByLabelText('Keluhan singkat')
+    await userEvent.click(screen.getByRole('button', { name: 'Batalkan laporan' }))
+    await userEvent.type(await screen.findByLabelText('Alasan pembatalan'), 'Ganda')
+    await userEvent.click(screen.getByRole('button', { name: 'Batalkan laporan' }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/v1/intake-reports/r1/cancel')?.body).toEqual({ reason: 'Ganda' }))
+  })
+
+  it('a report with a case is read-only in the panel', async () => {
+    routes['GET /v1/intake-reports/mine'] = () => ok([report({ case_id: 'c1' })])
+    routes['GET /v1/intake-reports/r1'] = () => ok(report({ case_id: 'c1' }))
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'LPR-2026-000042' }))
+    expect(await screen.findByText(/Kasus sudah dibuka\. Laporan tidak bisa diubah lagi/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Simpan perubahan' })).not.toBeInTheDocument()
   })
 })

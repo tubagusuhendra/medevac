@@ -220,6 +220,7 @@ Sumber: Rancangan Teknis, "Alur kerja satu kasus" langkah 1–2 dan "Gangguan da
 | Delete | Pelapor | **Batalkan, bukan hapus**: `POST /intake-reports/{id}/cancel` dengan alasan wajib. Record tetap (awal SLA S1, jejak audit). Hanya selama belum bertaut. DB: `CHECK` laporan batal tidak boleh punya `case_id` |
 | Masuk antrean | Alarm Center | Laporan belum bertaut tampil di antrean (tanpa yang dibatalkan), diklik → panel kanan: isi laporan, **Buka kasus** (kapal, prioritas, ambil) atau **Tautkan ke kasus aktif** (`POST /intake-reports/{id}/link`) |
 
-Kode error baru: `INTAKE_CANCELLED` (409), `NOT_REPORTER` (403), `VESSEL_MISMATCH` (422).
+Kode error baru: `INTAKE_CANCELLED` (409), `NOT_REPORTER` (403). (`VESSEL_MISMATCH` tidak dipakai: kapal tidak bisa diubah lewat `PUT`.)
+No. laporan: `report_no` `LPR-YYYY-NNNNNN` (migrasi `008`), tampil di konfirmasi kirim, "Laporan saya", dan antrean Alarm Center bersama nama pasien (`patient_hint`) dan pelapor (`reporter.full_name`).
 Pintasan yang disengaja: tidak ada riwayat revisi isi laporan (hanya `edited_at` + nama field di audit); naikkan jadi tabel revisi append-only bila SOP minta jejak isi.
 FE: rute `/quick-reports` (daftar "Laporan saya"), `/quick-reports/new` (menggantikan `/quick-report`), `/quick-reports/:id` (ubah/batalkan). Bingkai ponsel/browser mengikuti ukuran layar (aturan 14a).

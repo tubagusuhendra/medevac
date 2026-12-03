@@ -59,8 +59,21 @@ def list_unlinked_intakes(
     db: Session, scope: UserRoleScope, cursor: tuple[datetime, uuid.UUID] | None, limit: int
 ) -> list[IntakeReport]:
     q = select(IntakeReport).where(
-        IntakeReport.case_id.is_(None), in_scope(IntakeReport.vessel_id, scope)
+        IntakeReport.case_id.is_(None),
+        IntakeReport.cancelled_at.is_(None),
+        in_scope(IntakeReport.vessel_id, scope),
     )
+    return list(
+        db.scalars(_page(q, IntakeReport.received_at, IntakeReport.id, cursor).limit(limit + 1))
+    )
+
+
+def list_my_intakes(
+    db: Session, user_id: uuid.UUID, cursor: tuple[datetime, uuid.UUID] | None, limit: int
+) -> list[IntakeReport]:
+    """ "Laporan saya": everything the user reported (linked and cancelled too). Uses
+    ix_intake_reports_author."""
+    q = select(IntakeReport).where(IntakeReport.entered_by == user_id)
     return list(
         db.scalars(_page(q, IntakeReport.received_at, IntakeReport.id, cursor).limit(limit + 1))
     )

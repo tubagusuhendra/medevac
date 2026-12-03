@@ -39,8 +39,8 @@ function Home() {
   const { session } = useAuth()
   if (session?.context?.role_code === 'ALARM_CENTER') return <QueuePage />
   if (session?.context?.role_code === 'DOCTOR') return <MyCasesPage />
-  // Site Medic's home is the quick report form (the layout follows the screen size, not the role).
-  if (session?.context?.role_code === 'SITE_MEDIC') return <Navigate to="/quick-report" replace />
+  // Site Medic's home is the Lapor Cepat list (the layout follows the screen size, not the role).
+  if (session?.context?.role_code === 'SITE_MEDIC') return <Navigate to="/quick-reports" replace />
   return (
     <section className="rounded-lg border border-line-soft bg-white p-6">
       <h1 className="text-lg font-semibold">Halo, {session?.user.full_name}</h1>
@@ -66,8 +66,9 @@ export default function App() {
                 </Guard>
               }
             />
+            <Route path="/quick-report" element={<Navigate to="/quick-reports" replace />} />
             <Route
-              path="/quick-report"
+              path="/quick-reports"
               element={
                 <Guard stage="context" roles={['SITE_MEDIC']}>
                   <QuickReportPage />

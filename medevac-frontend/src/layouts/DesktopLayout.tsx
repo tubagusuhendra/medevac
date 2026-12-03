@@ -25,7 +25,15 @@ const MENU: Record<string, Group[]> = {
   ALARM_CENTER: [
     { title: 'Operasional', items: [{ to: '/', label: 'Antrean kasus', icon: 'queue' }] },
   ],
-  SITE_MEDIC: [{ title: 'Kapal', items: [{ to: '/', label: 'Kasus aktif', icon: 'queue' }] }],
+  SITE_MEDIC: [
+    {
+      title: 'Kapal',
+      items: [
+        { to: '/quick-reports', label: 'Lapor Cepat', icon: 'alert' },
+        { to: '/cases', label: 'Kasus aktif', icon: 'queue', soon: true },
+      ],
+    },
+  ],
   // DetailKasus.html: group "Klinis" with the consultation list and the RME completeness list.
   DOCTOR: [
     {

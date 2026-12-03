@@ -192,6 +192,8 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `CASE_ALREADY_CLAIMED` | 409 | Kasus sudah punya PIC |
 | `CONFLICT` | 409 | Kode/registrasi master data sudah dipakai |
 | `INTAKE_ALREADY_LINKED` | 409 | Laporan sudah ditautkan ke kasus |
+| `INTAKE_CANCELLED` | 409 | Laporan sudah dibatalkan pelapor |
+| `NOT_REPORTER` | 403 | Ubah/batal laporan hanya oleh pelapornya |
 | `ACTIVE_DOCTOR_EXISTS` | 409 | Sudah ada dokter aktif |
 | `DUPLICATE_REQUEST` | 409 | Idempotency key sudah dipakai dengan payload berbeda |
 | `INVALID_TRANSITION` | 422 | Transisi state machine tidak sah |
@@ -361,7 +363,9 @@ List memakai cursor pagination (keyset) `?cursor=&limit=50` (maks 100). Reposito
 | --- | --- |
 | `GET /vessels`, `GET /ref-codes`, `GET /doctors/on-duty` | Semua (sesuai scope) |
 | `POST /intake-reports` (header `Idempotency-Key`) | Site Medic, Alarm Center |
-| `GET /intake-reports?unlinked=true` | Alarm Center |
+| `GET /intake-reports?unlinked=true` (tanpa yang dibatalkan; `report_no`, `patient_hint`, `reporter`) | Alarm Center |
+| `GET /intake-reports/mine`, `GET /intake-reports/{id}` | Pelapor (miliknya); Alarm Center (detail, sesuai scope) |
+| `PUT /intake-reports/{id}`, `POST /intake-reports/{id}/cancel` (alasan wajib, soft) | Pelapor, selama belum bertaut kasus |
 | `POST /cases`, `GET /cases`, `GET /cases/{id}`, `GET /cases/{id}/events` | Alarm Center / sesuai scope |
 | `POST /cases/{id}/actions` | Alarm Center |
 | `POST /cases/{id}/patient`, `GET /patients?q=` | Site Medic, PJ Klinik |
@@ -393,6 +397,10 @@ Belum dibuat (layar khusus, bukan form sederhana): pengguna dan cakupan role, ja
 ### Master data frontend (`src/features/master/`)
 
 `MasterPage` (sub-menu + tabel + form), `ResourceForm`, `FieldControl`, `ContactList`, hook `api.ts`, dan satu `ResourceDef` per resource di `resources.tsx`. Menambah master baru = menambah satu `ResourceDef` (kolom, field, skema zod, adapter ke client ter-generate) dan satu entri di `RESOURCES`. Rute `/master/:slug` (`vessels`, `referral-facilities`, `asset-operators`, `transport-assets`, `ref-codes`); baris terpilih di `?item=<id>` (`new` = form tambah). Daftar master dimuat utuh dan dicari di browser. Endpoint BE: lihat bagian master data di `be/d7-master-data`.
+
+### Pola layar CRUD (list + panel), wajib diikuti layar baru
+
+Satu menu per fitur, bukan beberapa rute terpisah. Di browser: **tabel di kiri** (satu baris = satu record, kolom paling relevan dulu) + tombol "+ Tambah" di header tabel, **panel di kanan** untuk tambah maupun ubah (form yang sama, `row`/`report`/dll. `null` = tambah). Baris terpilih disimpan di query string (`?item=<id>`, `?case=<id>`, dst.) agar reload dan back/forward tetap membuka panel yang sama; `item=new` = form tambah. List pakai paging (cursor `limit=20` untuk data yang bisa banyak seperti Lapor Cepat; master data kecil dimuat utuh). Contoh yang sudah memakai pola ini: `features/master/` (`MasterPage` + `ResourceForm`), `features/cases/` (`QueuePage` + `CaseDetail`), `features/quick-report/` (`QuickReportPage` + `QuickReportForm`). Di ponsel (`useIsPhone`, layar sempit) tabel dan panel tidak cukup berdampingan: baris yang diklik mengganti seluruh layar daftar dengan form, bukan membuka panel di sebelahnya.
 
 Konvensi: path plural kebab-case, field JSON snake_case, waktu ISO 8601 UTC, ID UUID.
 
