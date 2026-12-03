@@ -91,7 +91,7 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
       noValidate
       aria-labelledby="call-title"
       onSubmit={submit(false)}
-      className="flex w-full max-w-2xl min-w-0 flex-col gap-4 rounded-lg border border-line-soft bg-white p-5 min-[1360px]:w-88 min-[1360px]:shrink-0 2xl:w-96"
+      className="flex w-full max-w-2xl min-w-0 flex-col gap-4 rounded-lg border border-line-soft bg-white p-5 min-[1360px]:sticky min-[1360px]:top-6 min-[1360px]:w-88 min-[1360px]:shrink-0 2xl:w-104 min-[1920px]:w-120"
     >
       <div>
         <h2 id="call-title" className="text-lg font-semibold">

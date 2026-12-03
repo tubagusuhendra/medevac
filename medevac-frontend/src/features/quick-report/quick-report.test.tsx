@@ -24,6 +24,7 @@ const report = (over: Record<string, unknown> = {}) => ({
   id: 'r1',
   report_no: 'LPR-2026-000042',
   case_id: null,
+  case: null,
   vessel: null,
   channel: 'QUICK_REPORT',
   condition: 'CRITICAL',
@@ -188,13 +189,17 @@ describe('Lapor Cepat: kirim laporan baru', () => {
 
 describe('Lapor Cepat: daftar, ubah dan batalkan (SPEC §15)', () => {
   it('lists own reports, newest 20, with number, patient and state', async () => {
-    routes['GET /v1/intake-reports/mine'] = () => ok([report(), report({ id: 'r2', report_no: 'LPR-2026-000041', case_id: 'c1' })])
+    routes['GET /v1/intake-reports/mine'] = () =>
+      ok([
+        report(),
+        report({ id: 'r2', report_no: 'LPR-2026-000041', case_id: 'c1', case: { id: 'c1', case_no: 'MDS-2026-000009' } }),
+      ])
     render(<App />)
     const open = (await screen.findByRole('button', { name: 'LPR-2026-000042' })).closest('tr')!
     expect(open).toHaveTextContent('Menunggu Alarm Center')
     expect(open).toHaveTextContent('Agus')
     const other = screen.getByRole('button', { name: 'LPR-2026-000041' }).closest('tr')!
-    expect(other).toHaveTextContent('Kasus sudah dibuka')
+    expect(other).toHaveTextContent('Kasus MDS-2026-000009')
     expect(screen.getByText('2 laporan ditampilkan (semua)')).toBeInTheDocument()
   })
 
@@ -230,11 +235,26 @@ describe('Lapor Cepat: daftar, ubah dan batalkan (SPEC §15)', () => {
   })
 
   it('a report with a case is read-only in the panel', async () => {
-    routes['GET /v1/intake-reports/mine'] = () => ok([report({ case_id: 'c1' })])
-    routes['GET /v1/intake-reports/r1'] = () => ok(report({ case_id: 'c1' }))
+    const linked = report({ case_id: 'c1', case: { id: 'c1', case_no: 'MDS-2026-000009' } })
+    routes['GET /v1/intake-reports/mine'] = () => ok([linked])
+    routes['GET /v1/intake-reports/r1'] = () => ok(linked)
     render(<App />)
     await userEvent.click(await screen.findByRole('button', { name: 'LPR-2026-000042' }))
-    expect(await screen.findByText(/Kasus sudah dibuka\. Laporan tidak bisa diubah lagi/)).toBeInTheDocument()
+    expect(await screen.findByText(/Kasus MDS-2026-000009\. Laporan tidak bisa diubah lagi/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Simpan perubahan' })).not.toBeInTheDocument()
+  })
+
+  it('toasts when a report in the list becomes a case (does not just vanish from view)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let linked = false
+    routes['GET /v1/intake-reports/mine'] = () =>
+      ok([linked ? report({ case_id: 'c1', case: { id: 'c1', case_no: 'MDS-2026-000009' } }) : report()])
+    render(<App />)
+    await screen.findByRole('button', { name: 'LPR-2026-000042' })
+    expect(screen.queryByText(/sudah menjadi kasus/)).not.toBeInTheDocument()
+    linked = true
+    await vi.advanceTimersByTimeAsync(10_500)
+    expect(await screen.findByText('Lapor Cepat LPR-2026-000042 sudah menjadi kasus MDS-2026-000009.')).toBeInTheDocument()
+    vi.useRealTimers()
   })
 })

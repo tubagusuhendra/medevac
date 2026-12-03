@@ -35,6 +35,13 @@ body {
   @apply bg-canvas text-ink font-sans antialiased;
 }
 
+/* Tailwind v4 dropped the pointer cursor on buttons; bring it back for anything clickable. */
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']),
+[role='menuitem']:not(:disabled) {
+  cursor: pointer;
+}
+
 :focus-visible {
   outline: 3px solid var(--color-action);
   outline-offset: 2px;

@@ -128,12 +128,24 @@ class ReporterRef(BaseModel):
     full_name: str = Field(examples=["Hendra"])
 
 
+class CaseRef(BaseModel):
+    """Just enough to say "this report became case X" (CLAUDE.md rule 5: no clinical content)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    case_no: str = Field(examples=["MDS-2026-000014"])
+
+
 class IntakeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: Uuid
     report_no: str = Field(examples=["LPR-2026-000042"])
     case_id: Uuid | None
+    case: CaseRef | None = Field(
+        None, description="Kasus yang dibuka dari laporan ini; null = belum"
+    )
     vessel: VesselOut | None
     channel: str
     condition: str | None

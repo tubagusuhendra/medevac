@@ -93,7 +93,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 /** Cheap lookup: find the row by its text, then query roles inside it only. */
-const rowOf = async (text: string) => (await screen.findByText(text, { selector: 'th, th button' })).closest('tr') as HTMLElement
+const rowOf = async (text: string) => (await screen.findByText(text, { selector: 'th, th button, th a' })).closest('tr') as HTMLElement
 const sent = (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path)
 
 describe('antrean kasus', () => {
@@ -121,7 +121,8 @@ describe('antrean kasus', () => {
     routes['POST /v1/cases/:id/actions'] = () => ok({ ...c, operational_status: 'IN_PROGRESS' })
     render(<App />)
     const row = await rowOf('MDS-2026-000001')
-    await userEvent.click(within(row).getByRole('button', { name: 'Ambil kasus MDS-2026-000001' }))
+    await userEvent.click(within(row).getByRole('button', { name: 'Aksi MDS-2026-000001' }))
+    await userEvent.click(within(row).getByRole('menuitem', { name: 'Ambil kasus (saya)' }))
     await waitFor(() => expect(sent('POST', `/v1/cases/${c.id}/actions`)).toHaveLength(1))
     expect(sent('POST', `/v1/cases/${c.id}/actions`)[0].body).toEqual({ action: 'CLAIM' })
     await waitFor(() => expect(sent('GET', '/v1/cases').length).toBeGreaterThan(1))
@@ -132,7 +133,9 @@ describe('antrean kasus', () => {
     routes['GET /v1/cases'] = () => ok([c])
     routes['POST /v1/cases/:id/actions'] = () => fail(409, 'CASE_ALREADY_CLAIMED', 'Kasus sudah diambil operator lain')
     render(<App />)
-    await userEvent.click(within(await rowOf('MDS-2026-000001')).getByRole('button', { name: /Ambil kasus/ }))
+    const row = await rowOf('MDS-2026-000001')
+    await userEvent.click(within(row).getByRole('button', { name: 'Aksi MDS-2026-000001' }))
+    await userEvent.click(within(row).getByRole('menuitem', { name: 'Ambil kasus (saya)' }))
     const alert = (await screen.findByText('Kasus sudah diambil operator lain')).closest('[role=alert]')
     expect(alert).toHaveTextContent(RID)
   })
@@ -143,10 +146,22 @@ describe('antrean kasus', () => {
     routes['POST /v1/cases'] = () => ok(kase({ operational_status: 'IN_PROGRESS' }), 201)
     render(<App />)
     const row = await screen.findByRole('row', { name: /LPR-2026-000007/ })
-    await userEvent.selectOptions(within(row).getByRole('combobox'), 'v1')
-    await userEvent.click(within(row).getByRole('button', { name: /Buka dan ambil/ }))
+    await userEvent.click(within(row).getByText('Laporan masuk'))
+    const panel = (await screen.findByRole('heading', { level: 2, name: 'LPR-2026-000007' })).closest('section') as HTMLElement
+    expect(within(panel).getByText('[Site Medic 3]')).toBeInTheDocument()
+    await userEvent.selectOptions(within(panel).getByLabelText('Kapal'), 'v1')
+    await userEvent.click(within(panel).getByRole('button', { name: 'Buka dan ambil' }))
     await waitFor(() => expect(sent('POST', '/v1/cases')).toHaveLength(1))
     expect(sent('POST', '/v1/cases')[0].body).toEqual({ intake_report_id: r.id, vessel_id: 'v1', claim: true })
+    expect(await screen.findByText(/Laporan LPR-2026-000007 sudah menjadi kasus MDS-2026-000001/)).toBeInTheDocument()
+    expect(window.location.search).toMatch(/^\?case=/)
+  })
+
+  it('the case number goes to the full detail page', async () => {
+    const c = kase({})
+    routes['GET /v1/cases'] = () => ok([c])
+    render(<App />)
+    expect(await screen.findByRole('link', { name: 'MDS-2026-000001' })).toHaveAttribute('href', `/cases/${c.id}`)
   })
 
   it('sends the status filter and search to the API', async () => {
@@ -168,7 +183,7 @@ describe('antrean: halaman berikutnya (cursor)', () => {
     json(200, { success: true, request_id: RID, data, meta: { next_cursor: next, limit: 50 }, error: null })
   const nos = (n: number, from = 1) =>
     Array.from({ length: n }, (_, i) => kase({ id: `c${from + i}`, case_no: `MDS-2026-${String(from + i).padStart(6, '0')}` }))
-  const ROW = { selector: 'th, th button' }
+  const ROW = { selector: 'th, th button, th a' }
   const casesCalls = () => calls.filter((c) => c.method === 'GET' && c.path === '/v1/cases')
 
   it('asks for 50 rows, shows the count, and loads the next page with the cursor', async () => {
@@ -220,7 +235,8 @@ describe('antrean: halaman berikutnya (cursor)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
     await screen.findByText('MDS-2026-000003', ROW)
     const before = casesCalls().length
-    await userEvent.click(screen.getByRole('button', { name: 'Ambil kasus MDS-2026-000001' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Aksi MDS-2026-000001' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Ambil kasus (saya)' }))
     await waitFor(() => expect(casesCalls().length).toBeGreaterThan(before))
     // Page 2 was refetched with its cursor and its row is still on screen.
     expect(screen.getByText('MDS-2026-000003', ROW)).toBeInTheDocument()
@@ -278,7 +294,7 @@ describe('detail kasus di panel kanan', () => {
     routes[`GET /v1/cases/${c.id}/events`] = () =>
       ok([event('CREATE'), event('CLAIM', { event_at: ago(30), time_source: 'ESTIMATED', actor: { id: 'u2', full_name: '[Operator 2]' } })])
     render(<App />)
-    await userEvent.click(await screen.findByRole('button', { name: 'MDS-2026-000001' }))
+    await userEvent.click(within(await rowOf('MDS-2026-000001')).getByText('Dalam penanganan'))
 
     const panel = (await screen.findByRole('heading', { level: 2, name: 'MDS-2026-000001' })).closest('section') as HTMLElement
     expect(window.location.search).toBe(`?case=${c.id}`)

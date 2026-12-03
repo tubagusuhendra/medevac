@@ -901,3 +901,19 @@ def test_reporter_name_is_editable_like_other_report_fields(
         headers=medic,
     )
     assert r.status_code == 200 and r.json()["data"]["reporter_name"] == "Hendra Site Medic"
+
+
+def test_report_carries_the_case_once_alarm_center_opens_one(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    """IntakeOut.case: so the UI can say "this report became case X" instead of the row just
+    moving in the list (frontend QuickReportPage toast)."""
+    medic, sent = _medic_report(client, db, vessel)
+    before = client.get(f"/v1/intake-reports/{sent['id']}", headers=medic).json()["data"]
+    assert before["case"] is None
+
+    opened = client.post("/v1/cases", json={"intake_report_id": sent["id"]}, headers=alarm).json()[
+        "data"
+    ]
+    after = client.get(f"/v1/intake-reports/{sent['id']}", headers=medic).json()["data"]
+    assert after["case"] == {"id": opened["id"], "case_no": opened["case_no"]}

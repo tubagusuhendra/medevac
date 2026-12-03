@@ -1320,6 +1320,22 @@ export interface components {
             /** @description Dokter aktif; null = belum ditugaskan */
             doctor?: components["schemas"]["DoctorRef"] | null;
         };
+        /**
+         * CaseRef
+         * @description Just enough to say "this report became case X" (CLAUDE.md rule 5: no clinical content).
+         */
+        CaseRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case No
+             * @example MDS-2026-000014
+             */
+            case_no: string;
+        };
         /** ContactIn */
         ContactIn: {
             /**
@@ -1685,6 +1701,8 @@ export interface components {
             report_no: string;
             /** Case Id */
             case_id: string | null;
+            /** @description Kasus yang dibuka dari laporan ini; null = belum */
+            case?: components["schemas"]["CaseRef"] | null;
             vessel: components["schemas"]["VesselOut"] | null;
             /** Channel */
             channel: string;

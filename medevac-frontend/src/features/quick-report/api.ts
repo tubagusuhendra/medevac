@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { api, unwrap, unwrapPage } from '../../api/client'
 import type { components } from '../../api/schema'
+import { pushToast } from '../../lib/toast'
 
 export type IntakeIn = components['schemas']['IntakeIn']
 export type IntakeOut = components['schemas']['IntakeOut']
@@ -36,7 +37,28 @@ export function useMyReports() {
     refetchInterval: 10_000, // shows when Alarm Center opens a case from it
   })
   const rows = useMemo(() => query.data?.pages.flatMap((p) => p.rows) ?? [], [query.data])
+  useToastOnCaseOpened(rows)
   return { ...query, rows }
+}
+
+/**
+ * A report sat in this list as "Menunggu Alarm Center"; when the next poll shows it has become a
+ * case, say so with a toast instead of letting the row silently move to the bottom (sorted by
+ * `received_at`, not by state) where it reads as "disappeared".
+ */
+function useToastOnCaseOpened(rows: IntakeOut[]): void {
+  const seenUnlinked = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    for (const r of rows) {
+      const wasUnlinked = seenUnlinked.current.has(r.id)
+      if (r.case) {
+        if (wasUnlinked) pushToast(`Lapor Cepat ${r.report_no} sudah menjadi kasus ${r.case.case_no}.`)
+        seenUnlinked.current.delete(r.id)
+      } else {
+        seenUnlinked.current.add(r.id)
+      }
+    }
+  }, [rows])
 }
 
 export function useReport(id: string | undefined) {
@@ -67,4 +89,4 @@ export function useCancelReport() {
 
 /** Where the report is now; only "Menunggu Alarm Center" can still be changed or cancelled. */
 export const reportState = (r: IntakeOut) =>
-  r.cancelled_at ? 'Dibatalkan' : r.case_id ? 'Kasus sudah dibuka' : 'Menunggu Alarm Center'
+  r.cancelled_at ? 'Dibatalkan' : r.case ? `Kasus ${r.case.case_no}` : 'Menunggu Alarm Center'

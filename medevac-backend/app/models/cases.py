@@ -63,6 +63,9 @@ class IntakeReport(Base):
 
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
     reporter: Mapped[User] = relationship(lazy="joined", foreign_keys=[entered_by])
+    # Only `case_no`/`operational_status` are read from this (IntakeOut.case); never joined eagerly
+    # with the full Case graph, so no clinical content rides along with a report.
+    case: Mapped["Case | None"] = relationship(lazy="joined", viewonly=True)
 
 
 class CaseEvent(Base):

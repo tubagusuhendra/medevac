@@ -204,7 +204,9 @@ export function DesktopLayout({ children }: { children?: ReactNode } = {}) {
             </button>
           )}
         </header>
-        <main className="w-full max-w-400 flex-1 p-6">
+        {/* No max-width cap: a capped, non-centered main left a dead strip of empty canvas on the
+            right on wide monitors. The queue table and detail panel each control their own width. */}
+        <main className="w-full flex-1 p-6">
           {/* key: leaving a crashed screen clears the error */}
           <ErrorBoundary key={pathname}>
             {children ?? <Outlet />}

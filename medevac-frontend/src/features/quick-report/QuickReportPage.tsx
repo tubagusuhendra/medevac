@@ -154,7 +154,7 @@ function DesktopScreen() {
   const { item, open } = useSelection()
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
-    heading.current?.focus()
+    heading.current?.focus({ preventScroll: true })
   }, [item])
 
   return (
@@ -173,7 +173,7 @@ function DesktopScreen() {
         </section>
 
         {item && (
-          <section aria-labelledby="report-panel-title" className="flex w-full max-w-2xl min-w-0 flex-col rounded-lg border border-line-soft bg-white min-[1360px]:w-96 min-[1360px]:shrink-0">
+          <section aria-labelledby="report-panel-title" className="flex w-full max-w-2xl min-w-0 flex-col rounded-lg border border-line-soft bg-white min-[1360px]:w-96 min-[1360px]:shrink-0 2xl:w-104 min-[1920px]:w-120">
             <div className="flex items-center gap-3 border-b border-line-soft px-5 py-4">
               <h2 id="report-panel-title" ref={heading} tabIndex={-1} className="flex-1 text-lg font-semibold">
                 {item === 'new' ? 'Lapor Cepat baru' : 'Detail laporan'}

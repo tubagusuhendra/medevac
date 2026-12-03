@@ -137,7 +137,7 @@ describe('detail kasus (halaman penuh)', () => {
     window.history.pushState({}, '', '/?case=c1')
     routes['GET /v1/cases'] = () => ok([kase()])
     render(<App />)
-    const link = await screen.findByRole('link', { name: 'Buka halaman penuh' })
+    const link = await screen.findByRole('link', { name: 'Lihat detail kasus' })
     expect(link).toHaveAttribute('href', '/cases/c1')
   })
 })
