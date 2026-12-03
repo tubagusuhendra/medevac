@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { RowMenu } from '../../components/RowMenu'
+import { listPanelLayout, onRowClick, selectedRow, sidePanel } from '../../lib/listPanel'
 import { DesktopLayout } from '../../layouts/DesktopLayout'
 import { MobileLayout } from '../../layouts/MobileLayout'
 import { useIsPhone } from '../../lib/useIsPhone'
@@ -33,9 +35,9 @@ const first = 'py-3 pr-1.5 pl-4 text-left'
 
 function ReportRow({ r, selected, onOpen }: { r: IntakeOut; selected: boolean; onOpen: () => void }) {
   return (
-    <tr className={`cursor-pointer border-t border-line-soft hover:bg-canvas ${selected ? 'bg-info-bg shadow-[inset_3px_0_0_var(--color-action)]' : ''}`} onClick={onOpen}>
+    <tr className={`cursor-pointer border-t border-line-soft hover:bg-canvas ${selected ? selectedRow : ''}`} onClick={onRowClick(onOpen)}>
       <th scope="row" className={`${first} font-semibold`}>
-        <button type="button" aria-current={selected ? 'true' : undefined} className="text-action underline-offset-2 hover:underline">
+        <button type="button" aria-current={selected ? 'true' : undefined} onClick={onOpen} className="text-action underline-offset-2 hover:underline">
           {r.report_no}
         </button>
       </th>
@@ -47,6 +49,9 @@ function ReportRow({ r, selected, onOpen }: { r: IntakeOut; selected: boolean; o
       <td className={`${cell} truncate text-muted`}>
         {formatTime(r.received_at)}
         {r.edited_at && ', sudah diubah'}
+      </td>
+      <td className="py-2 pr-4 pl-1.5 text-right">
+        <RowMenu name={r.report_no} items={[{ label: r.case_id || r.cancelled_at ? 'Lihat laporan' : 'Ubah atau batalkan', onSelect: onOpen }]} />
       </td>
     </tr>
   )
@@ -118,6 +123,9 @@ function ReportList({ open, selected }: { open: (id: string) => void; selected: 
                 <th scope="col" className="px-1.5 py-2.5 font-semibold">Kondisi</th>
                 <th scope="col" className="px-1.5 py-2.5 font-semibold">Status</th>
                 <th scope="col" className="px-1.5 py-2.5 font-semibold">Dikirim</th>
+                <th scope="col" className="py-2.5 pr-4 pl-1.5">
+                  <span className="sr-only">Aksi</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -159,7 +167,7 @@ function DesktopScreen() {
 
   return (
     <DesktopLayout>
-      <div className="flex flex-col gap-6 min-[1360px]:flex-row min-[1360px]:items-start">
+      <div className={listPanelLayout}>
         <section aria-labelledby="quick-report-title" className="min-w-0 flex-1 rounded-lg border border-line-soft bg-white p-5">
           <div className="mb-4 flex items-center gap-3">
             <h1 id="quick-report-title" className="flex-1 text-lg font-semibold">
@@ -173,7 +181,7 @@ function DesktopScreen() {
         </section>
 
         {item && (
-          <section aria-labelledby="report-panel-title" className="flex w-full max-w-2xl min-w-0 flex-col rounded-lg border border-line-soft bg-white min-[1360px]:w-96 min-[1360px]:shrink-0 2xl:w-104 min-[1920px]:w-120">
+          <section aria-labelledby="report-panel-title" className={sidePanel}>
             <div className="flex items-center gap-3 border-b border-line-soft px-5 py-4">
               <h2 id="report-panel-title" ref={heading} tabIndex={-1} className="flex-1 text-lg font-semibold">
                 {item === 'new' ? 'Lapor Cepat baru' : 'Detail laporan'}

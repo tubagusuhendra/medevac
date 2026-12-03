@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { listPanelLayout } from '../../lib/listPanel'
 import { useCases, useUnlinkedIntakes, type CaseStatus } from './api'
 import { CallForm } from './CallForm'
 import { CaseDetail } from './CaseDetail'
@@ -43,7 +44,7 @@ export function QueuePage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 min-[1360px]:flex-row min-[1360px]:items-start">
+    <div className={listPanelLayout}>
       <section aria-labelledby="queue-title" className="min-w-0 flex-1 rounded-lg border border-line-soft bg-white">
         <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-4">
           <h1 id="queue-title" className="text-lg font-semibold">

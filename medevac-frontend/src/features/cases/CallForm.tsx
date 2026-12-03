@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { sidePanel } from '../../lib/listPanel'
 import { useCases, usePriorities, useRecordCall, useVessels } from './api'
 import { STATUS_LABEL, elapsed } from './labels'
 import { VesselSuggestion } from './VesselSuggestion'
@@ -91,7 +92,7 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
       noValidate
       aria-labelledby="call-title"
       onSubmit={submit(false)}
-      className="flex w-full max-w-2xl min-w-0 flex-col gap-4 rounded-lg border border-line-soft bg-white p-5 min-[1360px]:sticky min-[1360px]:top-6 min-[1360px]:w-88 min-[1360px]:shrink-0 2xl:w-104 min-[1920px]:w-120"
+      className={`${sidePanel} gap-4 p-5`}
     >
       <div>
         <h2 id="call-title" className="text-lg font-semibold">

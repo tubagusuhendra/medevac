@@ -400,67 +400,18 @@ Belum dibuat (layar khusus, bukan form sederhana): pengguna dan cakupan role, ja
 
 ### Pola layar CRUD (list + panel), wajib diikuti layar baru
 
-Satu menu per fitur, bukan beberapa rute terpisah. Di browser: **tabel di kiri** (satu baris = satu record, kolom paling relevan dulu) + tombol "+ Tambah" di header tabel, **panel di kanan** untuk tambah maupun ubah (form yang sama, `row`/`report`/dll. `null` = tambah). Baris terpilih disimpan di query string (`?item=<id>`, `?case=<id>`, dst.) agar reload dan back/forward tetap membuka panel yang sama; `item=new` = form tambah. List pakai paging (cursor `limit=20` untuk data yang bisa banyak seperti Lapor Cepat; master data kecil dimuat utuh). Contoh yang sudah memakai pola ini: `features/master/` (`MasterPage` + `ResourceForm`), `features/cases/` (`QueuePage` + `CaseDetail`), `features/quick-report/` (`QuickReportPage` + `QuickReportForm`). Di ponsel (`useIsPhone`, layar sempit) tabel dan panel tidak cukup berdampingan: baris yang diklik mengganti seluruh layar daftar dengan form, bukan membuka panel di sebelahnya.
+Satu menu per fitur. Di browser (≥1360 px) bentuknya sama di antrean kasus, master data, dan Lapor Cepat:
 
-Konvensi: path plural kebab-case, field JSON snake_case, waktu ISO 8601 UTC, ID UUID.
+- **Tabel di kiri** (bukan kartu), tombol "+ Tambah …" di header tabel. List kecil (master) dimuat utuh dan dicari di browser; list yang tumbuh (kasus, laporan) memakai cursor paging (20–50 baris, "Muat lebih banyak").
+- **Klik baris** membuka **panel kanan** (detail, atau form tambah/ubah yang sama; `row = null` = tambah). Panel `sticky` sehingga tetap terlihat saat tabel digulir, dan bergulir sendiri bila lebih tinggi dari layar. Baris terpilih disimpan di query string (`?case=`, `?report=`, `?item=`; `item=new` = tambah) agar reload dan back/forward membuka panel yang sama.
+- **Nomor di kolom pertama** (`MDS-…`) adalah link ke **halaman detail penuh** bila halaman itu ada; bila tidak ada (master, laporan), nomor membuka panel. Di panel kasus ada tombol "Lihat detail kasus".
+- **Kolom terakhir: menu `⋯`** (`components/RowMenu`) untuk aksi baris, mis. "Ambil kasus (saya)". Aksi lengkap (tugaskan dokter, konfirmasi kapal, ubah status) ada di panel dan halaman detail.
+- Pindah fokus ke judul panel memakai `focus({ preventScroll: true })`: tanpa itu halaman melompat saat baris diklik.
+- Bila baris berpindah bagian karena aksi (laporan menjadi kasus), tampilkan toast (`lib/toast`, `Toaster` di `App`) dan arahkan panel ke record baru, agar tidak terbaca "hilang".
+- Kelas bersama di `lib/listPanel.ts`: `listPanelLayout`, `sidePanel`, `selectedRow`, `onRowClick` (klik pada link/tombol/menu di dalam baris tidak membuka panel). Jangan menyalin kelas ini per layar.
+- Di ponsel (`useIsPhone`) tabel dan panel tidak berdampingan: membuka baris mengganti layar daftar dengan form/detail.
 
----
-
-## 8. Testing
-
-| Level | Wajib mencakup |
-| --- | --- |
-| Unit | State machine (22 test existing + baru), validasi JSON Schema, util JWT (expired, aud salah, kid tak dikenal) |
-| Integrasi (Postgres asli) | CLAIM paralel → satu sukses satu 409; trigger SIGNED; refresh reuse; idempotency intake |
-| Otorisasi | Matriks role × endpoint: role salah, kapal di luar scope, dokter setelah REASSIGN, Admin baca RME → 403 |
-| Kontrak | Semua response sesuai amplop `ApiResponse` dan `request_id` = header |
-| E2E (Playwright) | Telepon masuk → kasus → vital → dokter → sign → instruksi → ack |
-
-Test tidak boleh memakai SQLite; transaksi dan trigger hanya valid di PostgreSQL.
-
----
-
-## 9. Konfigurasi (env)
-
-Semua dibaca dari `medevac-backend/.env` (salin dari `.env.example`). Tidak ada default di kode; variabel kosong = gagal start.
-
-| Variabel | Contoh | Keterangan |
-| --- | --- | --- |
-| `DATABASE_URL` | `postgresql+psycopg://medevac:CHANGE_ME@localhost:5432/medevac` | PostgreSQL lokal; isi di `.env` |
-| `JWT_PRIVATE_KEY_PATH` | `/run/secrets/jwt_private.pem` | Jangan di repo. Lokal: `.secrets/jwt_private.pem` (di-ignore git) |
-| `JWT_KID` | `2026-11` | |
-| `JWT_ISSUER` / `JWT_AUDIENCE` | `medevac` / `medevac-api` | |
-| `ACCESS_TOKEN_TTL_MIN` | `15` | |
-| `REFRESH_TOKEN_TTL_DAYS` / `REFRESH_IDLE_HOURS` | `7` / `12` | |
-| `CORS_ORIGINS` | `http://localhost:5173` | |
-| `COOKIE_SECURE` | `true` (false hanya lokal) | |
-| `MARK_READY_REQUIRES_CONSULTATION_DONE` | `true` | `TODO(SOP)`: guard MARK_READY sementara |
-| `VITE_API_BASE_URL` | `http://localhost:8000/v1` | Frontend |
-
----
-
-## 10. Non-fungsional
-
-- Deploy lewat Docker Compose (`docker-compose.yml`, panduan `deploy/README.md`): `db` → `migrate` (sekali) → `api` → `web` (nginx). API berjalan non-root; `uvicorn --proxy-headers` agar IP klien asli (pembatas login) terbaca dari `X-Forwarded-For`.
-- Log JSON dengan `request_id`, tanpa data pasien.
-- Pembaruan layar: polling 5–10 detik (Tahap 1), SSE dari outbox sebelum pilot.
-- Produksi khusus Pertamina: DB, lampiran, backup, akses admin terpisah; backup diuji restore (UAT 10).
-- Lampiran (nanti) di object storage dengan checksum dan otorisasi sebelum unduh.
-
----
-
-## 11. Keputusan terbuka (jangan dikarang)
-
-| Pihak | Keputusan | Default sementara |
-| --- | --- | --- |
-| Tim operasi | Batas waktu respons dokter | Tanpa eskalasi otomatis; REASSIGN manual |
-| Tim operasi | Syarat MARK_READY, siapa boleh REOPEN | Guard sementara + flag config |
-| Tim operasi + Pertamina | Kode prioritas | `ref_codes` (Merah/Kuning/Hijau placeholder) |
-| Tim operasi + Pertamina | Target SLA, aturan jeda, status DIBATALKAN medevac | Belum diimplementasi |
-| PJ Klinik | Isian wajib form, mekanisme pengesahan/addendum | Satu template draft |
-| PJ Klinik | Akses ringkasan rujukan | Belum diimplementasi |
-| Vendor | Format HL7 Contec, protokol GPS | Belum diimplementasi |
-| Pertamina | Akses peta untuk Viewer, retensi data | Peta nonaktif untuk Viewer |
+Contoh: `features/cases/` (`QueuePage`, `QueueTable`, `CaseDetail`, `IntakeDetail`), `features/master/` (`MasterPage`, `ResourceForm`), `features/quick-report/` (`QuickReportPage`, `QuickReportForm`).
 
 ### Penugasan dokter (`app/api/v1/assignments.py`, `services/assignment_service.py`)
 

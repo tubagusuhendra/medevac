@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { RowMenu, type MenuItem } from '../../components/RowMenu'
+import { onRowClick, selectedRow } from '../../lib/listPanel'
 import { useCaseAction, usePriorities, type CaseOut, type IntakeOut } from './api'
 import { ASSIGNMENT_LABEL, CHANNEL_LABEL, PRIORITY_CLASS, STATUS_LABEL, elapsed } from './labels'
 
@@ -7,7 +9,6 @@ const cell = 'px-1.5 py-3 align-middle'
 const first = 'py-3 pr-1.5 pl-4 text-left whitespace-nowrap'
 const last = 'py-3 pr-4 pl-1.5 text-right'
 const none = <span className="text-muted">—</span>
-const selectedRow = 'bg-info-bg shadow-[inset_3px_0_0_var(--color-action)]'
 const numberLink = 'font-semibold text-action underline-offset-2 hover:underline'
 
 /** Ticks once a second; kept inside the table so the call form does not re-render with it. */
@@ -18,67 +19,6 @@ function useNow(): number {
     return () => clearInterval(t)
   }, [])
   return now
-}
-
-/** Clicking a row opens the side panel; links, buttons and menus inside the row keep their own job. */
-const onRowClick = (open: () => void) => (e: React.MouseEvent) => {
-  if (!(e.target as HTMLElement).closest('a, button, select, [role=menu]')) open()
-}
-
-type MenuItem = { label: string; onSelect: () => void; disabled?: boolean }
-
-/** Row actions ("⋯"): a disclosure button + list. Escape or a click elsewhere closes it. */
-function RowMenu({ name, items }: { name: string; items: MenuItem[] }) {
-  const [open, setOpen] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', close)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', close)
-    }
-  }, [open])
-  if (items.length === 0) return null
-  return (
-    <div ref={box} className="relative inline-block text-left">
-      <button
-        type="button"
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-label={`Aksi ${name}`}
-        onClick={() => setOpen((o) => !o)}
-        title="Aksi"
-        className="flex size-9 items-center justify-center rounded-md border border-line bg-white text-lg leading-none text-ink-soft shadow-sm hover:border-action hover:text-action aria-expanded:border-action aria-expanded:bg-info-bg aria-expanded:text-action"
-      >
-        <span aria-hidden="true">⋯</span>
-      </button>
-      {open && (
-        <ul role="menu" className="absolute right-0 z-20 mt-1 min-w-44 rounded-md border border-line-soft bg-white py-1 shadow-lg">
-          {items.map((i) => (
-            <li key={i.label} role="none">
-              <button
-                type="button"
-                role="menuitem"
-                disabled={i.disabled}
-                onClick={() => {
-                  setOpen(false)
-                  i.onSelect()
-                }}
-                className="block w-full px-3 py-2 text-left text-sm hover:bg-canvas disabled:text-muted"
-              >
-                {i.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
 }
 
 type RowProps<T> = { row: T; now: number; selected: boolean; onSelect: (id: string) => void }

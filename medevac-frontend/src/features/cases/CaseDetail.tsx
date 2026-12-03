@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { sidePanel } from '../../lib/listPanel'
 import { useAuth } from '../auth/AuthProvider'
 import { useCase, usePriorities } from './api'
 import { CaseActions } from './CaseActions'
@@ -47,7 +48,7 @@ export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () =>
   }, [caseId, c?.id])
 
   return (
-    <div className="flex w-full max-w-2xl min-w-0 flex-col gap-6 min-[1360px]:sticky min-[1360px]:top-6 min-[1360px]:max-h-[calc(100dvh-3rem)] min-[1360px]:overflow-y-auto min-[1360px]:w-88 min-[1360px]:shrink-0 2xl:w-104 min-[1920px]:w-120">
+    <div className={`${sidePanel} gap-6 border-0 bg-transparent`}>
       <section aria-labelledby="detail-title" className="flex min-w-0 flex-col gap-4 rounded-lg border border-line-soft bg-white p-5">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">

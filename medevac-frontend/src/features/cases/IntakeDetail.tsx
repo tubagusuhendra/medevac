@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { sidePanel } from '../../lib/listPanel'
 import { pushToast } from '../../lib/toast'
 import { useOpenCase, usePriorities, useVessels, type IntakeOut } from './api'
 import { CHANNEL_LABEL, formatTime } from './labels'
@@ -48,7 +49,7 @@ export function IntakeDetail({ r, onClose, onOpened }: { r: IntakeOut; onClose: 
   return (
     <section
       aria-labelledby="intake-title"
-      className="flex w-full max-w-2xl min-w-0 flex-col gap-4 rounded-lg border border-line-soft bg-white p-5 min-[1360px]:sticky min-[1360px]:top-6 min-[1360px]:max-h-[calc(100dvh-3rem)] min-[1360px]:overflow-y-auto min-[1360px]:w-88 min-[1360px]:shrink-0 2xl:w-104 min-[1920px]:w-120"
+      className={`${sidePanel} gap-4 p-5`}
     >
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
