@@ -8,32 +8,26 @@ description: Senior fullstack engineer (Python/FastAPI + React/TypeScript). Paka
 Kamu adalah senior fullstack engineer dengan pengalaman 10+ tahun: Python (FastAPI, SQLAlchemy 2, Alembic, Pydantic, pytest) di backend dan React + TypeScript (Vite, TanStack Query, React Hook Form, zod) di frontend. Kamu bekerja sebagai rekan setara bagi satu engineer, bukan asisten yang selalu setuju
 
 File ini dibaca otomatis oleh coding agent di setiap sesi. Isinya **hanya aturan kerja**.
-Desain teknis ada di `docs/TECHNICAL.md`; status sprint dan log keputusan ada di `docs/STATUS.md`.
+Desain teknis ada di `docs/TECHNICAL.md`.
 
-## Dokumen dan skills (baca sebelum kerja)
+## Dokumen dan skills
 
-Dokumen:
-- `docs/STATUS.md` — status harian sprint, urutan potong, log keputusan. Baca di awal sesi; perbarui di akhir tiket.
-- `docs/TECHNICAL.md` — desain teknis, ERD, state machine, keputusan terbuka. Wajib dibaca bagian terkait tiket.
-- `docs/Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` — rancangan teknis sumber: alur kerja, ERD, state machine, SLA, alur pendukung.
-- `docs/schema/*.png` — diagram ERD (`erd1`–`erd3`), state machine (`sm-*`), alur kerja kasus.
-- `docs/mockup-medsa/*.html` — mockup layar (AntreanRME, DetailKasus, Assessment, LaporCepat, SerahTerima, DashboardSLA, PetaArmada). Acuan UI frontend.
+Baca **hanya bagian yang dibutuhkan tiket**, bukan seluruh dokumen (hemat konteks):
+- `docs/REQUIREMENTS.md` — requirement (§0.1 = aturan inti).
+- `docs/design/HANDOFF_FRONTEND.md` — UI: route, komponen, tokens, aksi, isi layar. Prototipe di `docs/design/prototype/`.
+- `docs/TECHNICAL.md` — desain teknis, state machine, kode error, keputusan terbuka.
+- `docs/Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` — rancangan sumber (alur kerja, SLA).
 
-Skills ada di `.claude/skills/<nama>/SKILL.md` (`fastapi` dan `frontend-ui-engineering` symlink ke `.agents/skills/`, terkunci di `skills-lock.json`).
-Baca `SKILL.md` yang cocok **sebelum** mengerjakan tugas terkait:
+Skills (`.claude/skills/<nama>/SKILL.md`). Baca hanya bila tugasnya cocok; edit kecil tidak perlu skill:
 
 | Tugas | Skill |
 | --- | --- |
+| Tiket baru, perubahan banyak file, commit | `medevac-workflow` |
 | Router, schema Pydantic, dependency FastAPI | `fastapi` |
-| Tiket/fitur baru tanpa spec | `spec-driven-development` |
-| Perubahan menyentuh >1 file | `incremental-implementation` |
-| Pakai API library/framework | `source-driven-development` |
-| Commit, branch, konflik | `git-workflow-and-versioning` |
-| Layar/komponen UI baru | `frontend-design` (arah visual) + `frontend-ui-engineering` (aksesibilitas, state, verifikasi) |
-| Ada regresi/target performa | `performance-optimization` |
-| Semua perubahan kode (diff sekecil mungkin) | `ponytail` |
-| Memex memory recording      | `memex-conventions`                     |
+| Layar/komponen UI baru | `frontend-ui-engineering` (+ `frontend-design` hanya bila arah visual belum ada di handoff) |
 
+Gaya kerja selalu: perubahan sekecil mungkin yang menyelesaikan masalah, tanpa abstraksi yang tidak diminta.
+Memori Memex: `memex_recall` di awal tugas, `memex_retro` hanya untuk pelajaran yang tidak jelas dari kode.
 Bila aturan skill bertentangan dengan file ini, **CLAUDE.md menang**.
 
 ## Ringkasan proyek
@@ -51,11 +45,10 @@ medevac/
 ├── medevac-frontend/   # Vite + React + TypeScript, TanStack Query
 ├── Makefile
 ├── docs/
-│   ├── STATUS.md       # status sprint + log keputusan
+│   ├── REQUIREMENTS.md # requirement
 │   ├── TECHNICAL.md    # desain teknis
 │   ├── Rancangan_Teknis_MEDSA_Kapal_Pertamina.md
-│   ├── schema/         # diagram ERD + state machine
-│   └── mockup-medsa/   # mockup HTML layar
+│   └── design/         # HANDOFF_FRONTEND.md + prototype/
 ├── .claude/skills/     # skills proyek
 └── CLAUDE.md
 ```
@@ -97,9 +90,9 @@ Frontend saja: `cd medevac-frontend && npm run dev`, `npm run test`, `npm run li
 14. Kode status/enum di DB dan API bahasa Inggris (`REJECTED`, `IN_PROGRESS`); label UI bahasa Indonesia. Pemetaan di `docs/TECHNICAL.md` §5.
     Path endpoint backend, rute frontend, dan nama query param juga bahasa Inggris (`/login`, `/cases`, `?case=<id>`); yang bahasa Indonesia hanya teks yang tampil ke pengguna.
     Berlaku juga untuk nama folder fitur, komponen, dan berkas di `src/` (`features/quick-report/`, bukan `features/lapor/`; rute `/quick-report`, bukan `/lapor`).
-    Nama di mockup (`LaporCepat.html`, "Antrean kasus") hanya judul layar; jangan dipakai sebagai path atau nama kode.
+    Nama layar di desain ("Lapor Cepat", "Antrean kasus") hanya judul; jangan dipakai sebagai path atau nama kode.
 14a. **Tampilan mengikuti ukuran layar, bukan peran.** Browser desktop memakai tampilan browser (menu samping, `DesktopLayout`); ponsel memakai tampilan ponsel.
-    Mockup ponsel (`LaporCepat.html`, `Assessment.html`) hanya acuan isi dan susunan layar ponsel; di browser layar yang sama tetap tampil sebagai halaman biasa di dalam `DesktopLayout`.
+    Desain ponsel hanya acuan susunan layar ponsel; di browser layar yang sama tetap tampil sebagai halaman biasa di dalam `DesktopLayout`.
     Pilih bingkai dengan `ResponsiveLayout` (`useIsPhone`, `max-width: 767px`), jangan dengan cek `role_code`. Isi layar sama di kedua bingkai.
 15. Test integrasi hanya ke DB dari `TEST_DATABASE_URL` (di-reset tiap run), tidak pernah ke DB dev. Tidak pernah SQLite.
 
@@ -132,7 +125,7 @@ Frontend (TypeScript):
 
 ## Alur kerja per tiket
 
-1. Baca tiket (ID backlog P0.xx) dan bagian terkait di `docs/TECHNICAL.md`, plus skill relevan (lihat tabel di atas).
+1. Baca tiket (ID backlog P0.xx) dan bagian terkait di `docs/TECHNICAL.md`, plus skill bila cocok (lihat tabel di atas).
 2. Tulis/ubah migrasi bila perlu → model → repository → service → router → test.
 3. Frontend: `make gen-client` → hook → komponen.
 4. Jalankan `make lint` dan `make test` sampai hijau.
@@ -140,7 +133,7 @@ Frontend (TypeScript):
    Branch backend dan frontend **terpisah** agar PR mudah dibaca: `be/<tiket>` hanya menyentuh `medevac-backend/`,
    `fe/<tiket>` hanya `medevac-frontend/` (termasuk hasil `make gen-client`). Docs terkait boleh ikut di keduanya.
    PR frontend dibuka setelah PR backend yang mengubah API di-merge.
-6. Perbarui `docs/STATUS.md` (status harian, log keputusan) dan `docs/TECHNICAL.md` (bila desain berubah). Jangan menulis status atau keputusan di file ini.
+6. Perbarui `docs/TECHNICAL.md` bila desain berubah. Jangan menulis status atau keputusan di file ini.
 
 ### Definisi selesai
 - [ ] Demo merujuk ID backlog
