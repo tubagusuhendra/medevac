@@ -32,7 +32,7 @@ Baca `SKILL.md` yang cocok **sebelum** mengerjakan tugas terkait:
 | Layar/komponen UI baru | `frontend-design` (arah visual) + `frontend-ui-engineering` (aksesibilitas, state, verifikasi) |
 | Ada regresi/target performa | `performance-optimization` |
 | Semua perubahan kode (diff sekecil mungkin) | `ponytail` |
-| Awal sesi: cara menemukan skill | `using-superpowers` |
+| Memex memory recording      | `memex-conventions`                     |
 
 Bila aturan skill bertentangan dengan file ini, **CLAUDE.md menang**.
 
