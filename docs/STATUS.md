@@ -17,7 +17,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 2. `medevac-backend/.env` dari `.env.example` (isi DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`); buat key JWT sesuai komentar di `.env.example`. `.env` dan `.secrets/` tidak di-commit.
 3. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`).
 4. `cd medevac-frontend && npm ci`.
-5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 157).
+5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 161).
 
 ## Progres HANDOFF §8
 
@@ -26,20 +26,23 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 | 1 | Tokens + komponen dasar (AppShell, Badges, Stepper, CaseHeader, SlaChips, KvCard, FormGrid, DataTable, DeviceTodo) | Selesai | `e0a9705` |
 | 2 | `features/cases/domain.ts` + 46 unit test | Selesai | `4da30e3` |
 | 3 | Backend: migrasi `010`, aksi A1–A17, work log, audit, test | Selesai | `d2e460a` |
-| 4 | `make gen-client` + hooks TanStack Query + selaraskan FE ke kode API | **Sebagian**: gen-client + layar lama selesai; domain.ts + hooks belum | |
-| 5 | Site Medic page (§6.2) | Belum | |
+| 4 | `make gen-client` + hooks TanStack Query + selaraskan FE ke kode API | Selesai | `a61a33a`, langkah 4b |
+| 5 | Site Medic page (§6.2) | **Berikutnya** | |
 | 6 | Alarm Center page (§6.3, 10 tab) | Belum | |
 | 7 | Doctor page (§6.4) | Belum | |
 | 8 | Roles, Reports, Admin, Monitor (+ endpoint `/v1/reports/*`) | Belum | |
 | 9 | E2E Playwright alur penuh | Belum | |
 
-## Langkah berikutnya (4) — rinci
+## Langkah berikutnya (5) — Site Medic page
 
-1. `make gen-client` → `medevac-frontend/src/api/schema.d.ts` + `openapi.json` berubah.
-2. `features/cases/domain.ts` memakai label web (`'New'`, `'P1'`, `'Kritis'`, `'Belum Dimulai'`). Ganti tipe ke kode API (`NEW`, `P1`, `CRITICAL`, `NOT_STARTED`, workflow `ASSESSMENT` …) dan pindahkan label Indonesia/web ke `labels.ts`. Sesuaikan `SUBMIT_CLINICAL` hanya dari `ESCALATED` (keputusan backend).
-3. Hooks di `features/cases/api.ts`: `useCases`, `useCase`, `useCaseAction`, `useUpdateCase`, `useCreateDraft`, `useDeleteDraft`, `useWorkLogs`, `useAddWorkLog`, `useCaseAudit`, `useCaseEvents`. Mutasi → invalidate `['case', id]` + `['cases']`.
-   **Sudah (4 Des, commit "fix(fe): ... gen-client"):** gen-client dijalankan; layar lama (`labels.ts`, `api.ts`, `CallForm`, `IntakeDetail`, `CaseActions`, `QueuePage`, `QueueTable` + test queue/detail) dipindah ke kode status baru dengan perubahan minimum (`shortcut:` panel aksi lama sampai langkah 6). Label status = label web (New, Assigned …).
-4. **Sisa langkah 4:** poin 2 (domain.ts → kode API) dan poin 3 (hooks baru). Layar lama tidak perlu dirapikan lagi; diganti di langkah 5–6.
+Bahan yang sudah siap (jangan dibuat ulang):
+- Hooks `features/cases/api.ts`: `useCases`, `useCase`, `useCaseEvents`, `useCreateDraft`, `useUpdateCase`, `useDeleteDraft`, `useCaseAction`, `useWorkLogs`, `useAddWorkLog`, `useCaseAudit`. Semua mutasi invalidate `['cases']`.
+- `features/cases/adapter.ts` `fromApi(detail, doctorName)`: kode API → label web untuk `domain.ts` (status, workflow, severity, evakuasi). Badge/stepper memakai label web dari `components/tokens.ts`.
+- `domain.ts`: `editableBySiteMedic`, `displayStatus`, `apply` (enable tombol + pesan error sebelum request). Backend tetap validasi.
+- Komponen langkah 1: `AppShell`, `CaseHeader`, `Badges`, `WorkflowStepper`, `KvCard`, `FormGrid`, `DataTable`, `DeviceTodo`, `Toaster`.
+
+Kerjakan: route `/site-medic?case=`, panel My cases (filter All/Editable/Pending/Locked), form §6.2 → `PATCH /cases/{id}` (field snake_case, lihat `CaseUpdateIn` di `src/api/schema.d.ts`), Submit = aksi `SUBMIT_ASSESSMENT`, Delete hanya draft belum dikirim, Work Log. Opsi dropdown dari `GET /v1/ref-codes?group=COMPANY|SITE_FACILITY_TYPE|LOCATION_SOURCE|CASE_CLASSIFICATION`.
+Layar antrean lama (`QueuePage`, `CaseActions`, …) hanya dipindah ke kode baru dengan `shortcut:`; ganti di langkah 6, jangan dipoles.
 
 ## Kontrak backend yang sudah jadi (ringkas)
 
@@ -58,6 +61,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 | 4 Des | `SUBMIT_CLINICAL` hanya dari Escalated (prototipe: kapan saja). |
 | 4 Des | Close Case wajib Closure Notes; delete hanya draft belum dikirim (`TODO(SOP)`). |
 | 4 Des | CLAIM ulang oleh PIC sama boleh (ack info return); operator lain 409. |
+| 4 Des | FE: `domain.ts` tetap memakai label web; konversi kode API lewat `adapter.ts` (satu arah). `SUBMIT_CLINICAL` di FE juga hanya dari Escalated. |
 | 4 Des | Shortcut: keputusan klinis di `cases.clinical` (dikunci trigger setelah submit), belum `clinical_notes` SIGNED/addendum. |
 
 ## Hutang / belum
