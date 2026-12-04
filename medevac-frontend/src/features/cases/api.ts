@@ -11,6 +11,9 @@ export type CaseActionIn = components['schemas']['CaseActionIn']
 export type PositionOut = components['schemas']['PositionOut']
 export type OnDuty = components['schemas']['OnDutyOut']
 export type Assignment = components['schemas']['AssignmentOut']
+export type CaseDetail = components['schemas']['CaseDetailOut']
+export type CaseUpdateIn = components['schemas']['CaseUpdateIn']
+export type WorkLogIn = components['schemas']['WorkLogIn']
 
 // Tahap 1 refreshes screens by polling 5–10 s (TECHNICAL.md §10).
 const POLL_MS = 10_000
@@ -239,5 +242,64 @@ export function useRecordCall() {
       return null
     },
     onSettled: invalidate,
+  })
+}
+
+// ---------------------------------------------------------------- web flow (HANDOFF §5, §7)
+
+/** Detail, timeline, work log and audit of one case: every key starts ['cases', <kind>, id]. */
+function useInvalidateCase() {
+  const qc = useQueryClient()
+  return () => qc.invalidateQueries({ queryKey: ['cases'] })
+}
+
+export function useCreateDraft() {
+  const invalidate = useInvalidateCase()
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/v1/cases/drafts')),
+    onSettled: invalidate,
+  })
+}
+
+export function useUpdateCase() {
+  const invalidate = useInvalidateCase()
+  return useMutation({
+    mutationFn: ({ caseId, body }: { caseId: string; body: CaseUpdateIn }) =>
+      unwrap(api.PATCH('/v1/cases/{case_id}', { params: { path: { case_id: caseId } }, body })),
+    onSettled: invalidate,
+  })
+}
+
+export function useDeleteDraft() {
+  const invalidate = useInvalidateCase()
+  return useMutation({
+    mutationFn: (caseId: string) => unwrap(api.DELETE('/v1/cases/{case_id}', { params: { path: { case_id: caseId } } })),
+    onSettled: invalidate,
+  })
+}
+
+export function useWorkLogs(caseId: string | null) {
+  return useQuery({
+    queryKey: ['cases', 'work-logs', caseId],
+    queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/work-logs', { params: { path: { case_id: caseId! } } })),
+    enabled: !!caseId,
+    refetchInterval: POLL_MS,
+  })
+}
+
+export function useAddWorkLog() {
+  const invalidate = useInvalidateCase()
+  return useMutation({
+    mutationFn: ({ caseId, body }: { caseId: string; body: WorkLogIn }) =>
+      unwrap(api.POST('/v1/cases/{case_id}/work-logs', { params: { path: { case_id: caseId } }, body })),
+    onSettled: invalidate,
+  })
+}
+
+export function useCaseAudit(caseId: string | null) {
+  return useQuery({
+    queryKey: ['cases', 'audit', caseId],
+    queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/audit', { params: { path: { case_id: caseId! } } })),
+    enabled: !!caseId,
   })
 }

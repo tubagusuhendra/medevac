@@ -269,6 +269,8 @@ export function apply(c: CaseState, a: Action): Result {
     case 'SUBMIT_CLINICAL': {
       // A13
       if (c.clinical.submitted) return fail('INVALID_TRANSITION', 'Clinical Decision sudah dikirim ke Alarm Center.')
+      // Backend rule: doctors only get a case through escalation (prototype allowed any status).
+      if (c.status !== 'Escalated') return NOT_ALLOWED('Submit Clinical Decision', c.status)
       const evac = !!c.clinical.evacuationRecommendation
       const next = change(c, {
         status: 'In Progress',
