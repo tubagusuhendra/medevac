@@ -17,7 +17,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 2. `medevac-backend/.env` dari `.env.example` (isi DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`); buat key JWT sesuai komentar di `.env.example`. `.env` dan `.secrets/` tidak di-commit.
 3. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`).
 4. `cd medevac-frontend && npm ci`.
-5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 161).
+5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 166).
 
 ## Progres HANDOFF §8
 
@@ -27,22 +27,22 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 | 2 | `features/cases/domain.ts` + 46 unit test | Selesai | `4da30e3` |
 | 3 | Backend: migrasi `010`, aksi A1–A17, work log, audit, test | Selesai | `d2e460a` |
 | 4 | `make gen-client` + hooks TanStack Query + selaraskan FE ke kode API | Selesai | `a61a33a`, langkah 4b |
-| 5 | Site Medic page (§6.2) | **Berikutnya** | |
-| 6 | Alarm Center page (§6.3, 10 tab) | Belum | |
+| 5 | Site Medic page (§6.2) | Selesai | langkah 5 |
+| 6 | Alarm Center page (§6.3, 10 tab) | **Berikutnya** | |
 | 7 | Doctor page (§6.4) | Belum | |
 | 8 | Roles, Reports, Admin, Monitor (+ endpoint `/v1/reports/*`) | Belum | |
 | 9 | E2E Playwright alur penuh | Belum | |
 
-## Langkah berikutnya (5) — Site Medic page
+## Langkah berikutnya (6) — Alarm Center page
 
-Bahan yang sudah siap (jangan dibuat ulang):
-- Hooks `features/cases/api.ts`: `useCases`, `useCase`, `useCaseEvents`, `useCreateDraft`, `useUpdateCase`, `useDeleteDraft`, `useCaseAction`, `useWorkLogs`, `useAddWorkLog`, `useCaseAudit`. Semua mutasi invalidate `['cases']`.
-- `features/cases/adapter.ts` `fromApi(detail, doctorName)`: kode API → label web untuk `domain.ts` (status, workflow, severity, evakuasi). Badge/stepper memakai label web dari `components/tokens.ts`.
-- `domain.ts`: `editableBySiteMedic`, `displayStatus`, `apply` (enable tombol + pesan error sebelum request). Backend tetap validasi.
-- Komponen langkah 1: `AppShell`, `CaseHeader`, `Badges`, `WorkflowStepper`, `KvCard`, `FormGrid`, `DataTable`, `DeviceTodo`, `Toaster`.
+Sudah ada dari langkah 5 (pakai ulang):
+- `features/site-medic/SiteMedicPage.tsx`: pola halaman workspace (list kiri + `CaseHeader` + `FormGrid` + action bar sticky), `toForm`/`toBody` (string form ↔ tipe API), `useRefCodes(group)` untuk dropdown.
+- `features/cases/WorkLogPanel.tsx`: tabel Work Log + Add (param `types` = tipe yang boleh dipilih). AC pakai semua tipe.
+- Hooks + `adapter.ts` (`fromApi`, `STATUS_WEB`, `WORKFLOW_WEB`, `SEVERITY_WEB`, `EVAC_STATUS_WEB`), `domain.ts` (`alarmPrimaryAction`, `apply`, `isSlaBreach`, `byPriority`, `slaRemaining`).
 
-Kerjakan: route `/site-medic?case=`, panel My cases (filter All/Editable/Pending/Locked), form §6.2 → `PATCH /cases/{id}` (field snake_case, lihat `CaseUpdateIn` di `src/api/schema.d.ts`), Submit = aksi `SUBMIT_ASSESSMENT`, Delete hanya draft belum dikirim, Work Log. Opsi dropdown dari `GET /v1/ref-codes?group=COMPANY|SITE_FACILITY_TYPE|LOCATION_SOURCE|CASE_CLASSIFICATION`.
-Layar antrean lama (`QueuePage`, `CaseActions`, …) hanya dipindah ke kode baru dengan `shortcut:`; ganti di langkah 6, jangan dipoles.
+Kerjakan: route `/alarm-center?case=` (role ALARM_CENTER; ganti Home `QueuePage` + menu "Antrean kasus"). Buka case `NEW` = aksi `CLAIM` (409 → toast "Case sudah diambil operator lain" + refetch). Tab §6.3 berurutan: Summary, Assessment (read-only, pakai `KvCard`), Alarm Center Review (`PATCH review` + aksi RESOLVE/REQUEST_INFO/ESCALATE/PROCEED_EVACUATION/CLOSE; dokter dari `GET /v1/doctors/on-duty`), Clinical Decision (read-only), Evacuation (`PATCH evacuation`, `UPDATE_EVACUATION`, `CONFIRM_HANDOVER`); lalu Work Log, Timeline (`useCaseEvents`), Audit (`useCaseAudit`), Final Report, Executive View. Layar lama (`QueuePage`, `CaseActions`, `CaseDetail*`, `CallForm`) dihapus atau dipertahankan hanya untuk catat telepon (keputusan di langkah 6).
+
+Catatan langkah 5: Lapor Cepat (`/quick-reports`) tetap ada di menu Site Medic, berdampingan dengan menu baru "Site Medic" (`/site-medic`). Attachment = tombol disabled (S2+).
 
 ## Kontrak backend yang sudah jadi (ringkas)
 

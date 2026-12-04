@@ -1,0 +1,379 @@
+import { useEffect, useState } from 'react'
+import { useForm, type UseFormRegister } from 'react-hook-form'
+import { useSearchParams } from 'react-router-dom'
+import { PriorityBadge, StatusBadge } from '../../components/Badges'
+import { CaseHeader } from '../../components/CaseHeader'
+import { DeviceTodo } from '../../components/DeviceTodo'
+import { ErrorNotice } from '../../components/ErrorNotice'
+import { FormGrid, type FieldDef } from '../../components/FormGrid'
+import { PRIORITY } from '../../components/tokens'
+import { pushToast } from '../../lib/toast'
+import { fromApi } from '../cases/adapter'
+import { useCase, useCaseAction, useCases, useCreateDraft, useDeleteDraft, useRefCodes, useUpdateCase, type CaseDetail, type CaseOut, type CaseUpdateIn } from '../cases/api'
+import { displayStatus, editableBySiteMedic } from '../cases/domain'
+import { STATUS_WEB, WORKFLOW_WEB, SEVERITY_WEB } from '../cases/adapter'
+import { formatTime } from '../cases/labels'
+import { WorkLogPanel } from '../cases/WorkLogPanel'
+
+/** Form values: everything a string (HTML inputs); converted to API types in `toBody`. */
+type Form = {
+  patient: { name: string; employee_id: string; company: string; age: string; last_meal: string; has_allergies: string; allergies: string; has_medications: string; medications: string; past_history: string; events: string }
+  vital: { hr: string; bp: string; spo2: string; rr: string; temp: string; ekg: string[] }
+  geo: { site_name: string; facility_type: string; source: string; lat: string; lng: string; accuracy_m: string; measured_at: string }
+  field_situation: { incident_at: string; condition: string; chronology: string; env_risk: string; evac_access: string }
+}
+
+const s = (v: unknown) => (v == null ? '' : String(v))
+const yn = (v: boolean | null | undefined) => (v == null ? '' : v ? 'yes' : 'no')
+/** ISO -> value of <input type="datetime-local"> in the browser's zone. */
+const local = (iso?: string | null) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
+function toForm(d: CaseDetail): Form {
+  const p = d.patient ?? {}
+  const v = d.vital ?? {}
+  const g = d.geo ?? {}
+  const f = d.field_situation ?? {}
+  return {
+    patient: { name: s(p.name), employee_id: s(p.employee_id), company: s(p.company), age: s(p.age), last_meal: s(p.last_meal), has_allergies: yn(p.has_allergies), allergies: s(p.allergies), has_medications: yn(p.has_medications), medications: s(p.medications), past_history: s(p.past_history), events: s(p.events) },
+    vital: { hr: s(v.hr), bp: s(v.bp), spo2: s(v.spo2), rr: s(v.rr), temp: s(v.temp), ekg: Array.from({ length: 6 }, (_, i) => s(v.ekg?.[i])) },
+    geo: { site_name: s(g.site_name), facility_type: s(g.facility_type), source: s(g.source), lat: s(g.lat), lng: s(g.lng), accuracy_m: s(g.accuracy_m), measured_at: local(g.measured_at) },
+    field_situation: { incident_at: local(f.incident_at), condition: s(f.condition), chronology: s(f.chronology), env_risk: s(f.env_risk), evac_access: s(f.evac_access) },
+  }
+}
+
+const orNull = (v: string) => v.trim() || null
+const num = (v: string) => (v.trim() === '' ? null : Number(v))
+const iso = (v: string) => (v ? new Date(v).toISOString() : null)
+const bool = (v: string) => (v === '' ? null : v === 'yes')
+
+export function toBody(f: Form): CaseUpdateIn {
+  const p = f.patient
+  const g = f.geo
+  const x = f.field_situation
+  return {
+    patient: {
+      name: orNull(p.name), employee_id: orNull(p.employee_id), company: orNull(p.company), age: num(p.age), last_meal: orNull(p.last_meal),
+      has_allergies: bool(p.has_allergies), allergies: p.has_allergies === 'yes' ? orNull(p.allergies) : null,
+      has_medications: bool(p.has_medications), medications: p.has_medications === 'yes' ? orNull(p.medications) : null,
+      past_history: orNull(p.past_history), events: orNull(p.events),
+    },
+    vital: { hr: orNull(f.vital.hr), bp: orNull(f.vital.bp), spo2: orNull(f.vital.spo2), rr: orNull(f.vital.rr), temp: orNull(f.vital.temp), ekg: f.vital.ekg.map((e) => e.trim()) },
+    geo: { site_name: orNull(g.site_name), facility_type: orNull(g.facility_type), source: orNull(g.source), lat: num(g.lat), lng: num(g.lng), accuracy_m: num(g.accuracy_m), measured_at: iso(g.measured_at) },
+    field_situation: { incident_at: iso(x.incident_at), condition: orNull(x.condition), chronology: orNull(x.chronology), env_risk: orNull(x.env_risk), evac_access: orNull(x.evac_access) },
+  }
+}
+
+const YES_NO = [
+  { value: 'yes', label: 'Ya' },
+  { value: 'no', label: 'Tidak' },
+]
+const card = 'rounded-[14px] border border-card-line bg-white p-4'
+const btn = 'h-10 rounded-lg px-4 text-sm font-semibold disabled:opacity-50'
+const btnPrimary = `${btn} bg-primary text-white hover:bg-primary-hover`
+const btnGhost = `${btn} border border-input-line bg-white text-text hover:border-primary`
+
+type Chip = 'All' | 'Editable' | 'Pending' | 'Locked'
+const isLocked = (c: CaseOut) => c.operational_status === 'RESOLVED' || c.operational_status === 'CLOSED'
+const editable = (c: CaseOut) => editableBySiteMedic({ status: STATUS_WEB[c.operational_status], workflow: WORKFLOW_WEB[c.workflow] })
+const CHIPS: Record<Chip, (c: CaseOut) => boolean> = {
+  All: () => true,
+  Editable: editable,
+  Pending: (c) => !editable(c) && !isLocked(c),
+  Locked: isLocked,
+}
+const webStatus = (c: CaseOut) => displayStatus({ status: STATUS_WEB[c.operational_status], infoReturnedAt: c.info_returned_at })
+
+/** Left column "My cases" (§6.2): count, filter chips, cards with a priority-coloured edge. */
+function MyCases({ selected, onSelect }: { selected: string | null; onSelect: (id: string) => void }) {
+  const cases = useCases('', '')
+  const [chip, setChip] = useState<Chip>('All')
+  const rows = cases.rows.filter(CHIPS[chip])
+  return (
+    <aside aria-labelledby="my-cases" className={`${card} flex flex-col gap-3 lg:w-70 lg:shrink-0`}>
+      <h2 id="my-cases" className="flex items-center gap-2 font-semibold">
+        My cases <span className="rounded-full bg-chip px-2 text-xs">{cases.rows.length}</span>
+      </h2>
+      <div className="flex flex-wrap gap-1.5">
+        {(Object.keys(CHIPS) as Chip[]).map((k) => (
+          <button key={k} type="button" aria-pressed={chip === k} onClick={() => setChip(k)} className={`h-8 rounded-full border px-3 text-xs font-semibold ${chip === k ? 'border-primary bg-primary text-white' : 'border-input-line bg-white'}`}>
+            {k}
+          </button>
+        ))}
+      </div>
+      <ErrorNotice error={cases.error} />
+      <ul className="flex flex-col gap-2">
+        {rows.map((c) => (
+          <li key={c.id}>
+            <button
+              type="button"
+              aria-current={c.id === selected ? 'true' : undefined}
+              onClick={() => onSelect(c.id)}
+              className={`w-full rounded-lg border border-l-4 border-card-line px-3 py-2 text-left ${PRIORITY[c.priority_code].edge} ${c.id === selected ? 'bg-[#EAF6F2]' : 'bg-white hover:bg-page'}`}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="truncate font-semibold">{c.patient_name || 'Untitled patient'}</span>
+                <PriorityBadge priority={c.priority_code} />
+              </span>
+              <span className="block font-mono text-xs text-label">{c.case_no}</span>
+              <span className="mt-1 flex items-center justify-between gap-2 text-xs">
+                <StatusBadge status={webStatus(c)} short />
+                <span className="text-label">{editable(c) ? 'Editable' : 'Locked'}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+        {!cases.isPending && rows.length === 0 && <li className="text-sm text-label">Belum ada case.</li>}
+      </ul>
+    </aside>
+  )
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className={card}>
+      <h3 className="mb-3 font-semibold">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+/** Site Medic workspace for one case (§6.2): header, meta, SAMPLE, vitals, GPS, field, work log, action bar. */
+function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: () => void }) {
+  const companies = useRefCodes('COMPANY')
+  const facilities = useRefCodes('SITE_FACILITY_TYPE')
+  const sources = useRefCodes('LOCATION_SOURCE')
+  const classes = useRefCodes('CASE_CLASSIFICATION')
+  const update = useUpdateCase()
+  const act = useCaseAction()
+  const del = useDeleteDraft()
+  const { register, handleSubmit, reset, watch, setValue, getValues } = useForm<Form>({ defaultValues: toForm(detail) })
+  // Reload the form when another case opens or the server copy changes (after save/submit).
+  useEffect(() => reset(toForm(detail)), [detail, reset])
+
+  const c = fromApi(detail)
+  const ro = !editableBySiteMedic(c)
+  const opts = (q: typeof companies) => (q.data ?? []).map((r) => ({ value: r.code, label: r.label }))
+  const label = (q: typeof companies, code: string) => q.data?.find((r) => r.code === code)?.label ?? code
+
+  const sample: FieldDef<Form>[] = [
+    { name: 'patient.name', label: 'Nama Karyawan' },
+    { name: 'patient.employee_id', label: 'Nomor Induk Pekerja' },
+    { name: 'patient.company', label: 'Company', kind: 'select', options: opts(companies), placeholder: 'Pilih company…', wide: true },
+    { name: 'patient.age', label: 'Usia', kind: 'number' },
+    { name: 'patient.last_meal', label: 'Last Meal' },
+    { name: 'patient.has_allergies', label: 'Allergies', kind: 'select', options: YES_NO },
+    { name: 'patient.allergies', label: 'Detail alergi' },
+    { name: 'patient.has_medications', label: 'Medications', kind: 'select', options: YES_NO },
+    { name: 'patient.medications', label: 'Detail obat' },
+    { name: 'patient.past_history', label: 'Past Medical History', kind: 'textarea', wide: true },
+    { name: 'patient.events', label: 'Events / Kronologi / Mekanisme Trauma', kind: 'textarea', wide: true },
+  ]
+  const vital: FieldDef<Form>[] = [
+    { name: 'vital.hr', label: 'HR' },
+    { name: 'vital.bp', label: 'BP', placeholder: '120/80' },
+    { name: 'vital.spo2', label: 'SPO2' },
+    { name: 'vital.rr', label: 'RR' },
+    { name: 'vital.temp', label: 'TEMP' },
+    ...([0, 1, 2, 3, 4, 5] as const).map((i) => ({ name: `vital.ekg.${i}` as const, label: `EKG Ch${i + 1}` })),
+  ]
+  const geo: FieldDef<Form>[] = [
+    { name: 'geo.site_name', label: 'Nama Lokasi / Site Name' },
+    { name: 'geo.facility_type', label: 'Jenis Fasilitas', kind: 'select', options: opts(facilities) },
+    { name: 'geo.source', label: 'Location Source', kind: 'select', options: opts(sources) },
+    { name: 'geo.lat', label: 'GPS Latitude', kind: 'number' },
+    { name: 'geo.lng', label: 'GPS Longitude', kind: 'number' },
+    { name: 'geo.accuracy_m', label: 'Location Accuracy (m)', kind: 'number' },
+    { name: 'geo.measured_at', label: 'Location Timestamp', kind: 'datetime-local' },
+  ]
+  const field: FieldDef<Form>[] = [
+    { name: 'field_situation.incident_at', label: 'Waktu Kejadian', kind: 'datetime-local' },
+    { name: 'field_situation.condition', label: 'Kondisi Lapangan' },
+    { name: 'field_situation.chronology', label: 'Tambahan Kronologi', kind: 'textarea', wide: true },
+    { name: 'field_situation.env_risk', label: 'Risiko Lingkungan' },
+    { name: 'field_situation.evac_access', label: 'Akses Evakuasi' },
+  ]
+
+  const save = (after?: () => void) =>
+    handleSubmit((f) => update.mutate({ caseId: detail.id, body: toBody(f) }, { onSuccess: after ?? (() => pushToast('Draft tersimpan.')) }))()
+
+  function submit() {
+    const f = getValues()
+    if (!f.patient.name.trim() || !f.geo.site_name.trim()) {
+      pushToast('Lengkapi Nama Karyawan dan Nama Lokasi sebelum submit.')
+      return
+    }
+    save(() => act.mutate({ caseId: detail.id, body: { action: 'SUBMIT_ASSESSMENT' } }, { onSuccess: () => pushToast('Update dikirim ke Alarm Center.') }))
+  }
+
+  function locate() {
+    if (!navigator.geolocation) return pushToast('Browser tidak mendukung lokasi.')
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setValue('geo.lat', pos.coords.latitude.toFixed(6))
+        setValue('geo.lng', pos.coords.longitude.toFixed(6))
+        setValue('geo.accuracy_m', String(Math.round(pos.coords.accuracy)))
+        setValue('geo.source', 'BROWSER_GPS')
+        setValue('geo.measured_at', local(new Date(pos.timestamp).toISOString()))
+      },
+      () => pushToast('Lokasi tidak bisa diambil. Isi manual.'),
+    )
+  }
+
+  const status = displayStatus(c)
+  const name = watch('patient.name')
+  const site = watch('geo.site_name')
+  const vitals = watch('vital')
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-4 pb-24">
+      <CaseHeader
+        caseNumber={detail.case_no}
+        title={name || site ? `${name || 'Untitled patient'} · ${site || 'No site yet'}` : 'Untitled patient · No site yet'}
+        status={status}
+        priority={c.priority}
+        severity={SEVERITY_WEB[detail.severity_code]}
+        workflow={c.workflow}
+      />
+      {ro && (
+        <p role="status" className="rounded-lg border border-todo-line bg-todo-bg px-4 py-3 text-sm text-todo-text">
+          Case ini tidak dapat diedit (status: {status}).
+        </p>
+      )}
+      {detail.operational_status === 'PENDING_INFORMATION' && (
+        <p role="status" className="rounded-lg border border-todo-line bg-amber-bg px-4 py-3 text-sm text-amber-text">
+          <b>Alarm Center meminta informasi tambahan.</b> {detail.review?.notes_for_site_medic ?? ''}
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {[
+          ['Source', detail.source === 'SITE_MEDIC' ? 'Site Medic' : 'Alarm Center'],
+          ['Created by', detail.creator.full_name],
+          ['Classification', label(classes, detail.classification_code)],
+          ['Created at', formatTime(detail.created_at)],
+        ].map(([k, v]) => (
+          <div key={k} className={card}>
+            <p className="label-caps">{k}</p>
+            <p className="mt-1 text-sm font-semibold">{v}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <Section title="Patient / SAMPLE history">
+          <FormGrid fields={sample} register={register as UseFormRegister<Form>} disabled={ro} idPrefix="sm" />
+        </Section>
+        <div className="flex flex-col gap-4">
+          <DeviceTodo title="Live Patient Monitor" />
+          <Section title="Vital sign snapshot">
+            <FormGrid fields={vital} register={register} disabled={ro} columns={3} idPrefix="sm" />
+            <p className="mt-2 text-xs text-label">
+              HR {vitals.hr || '—'} · BP {vitals.bp || '—'} · SPO2 {vitals.spo2 || '—'} · RR {vitals.rr || '—'} · TEMP {vitals.temp || '—'}
+            </p>
+          </Section>
+        </div>
+      </div>
+
+      <Section title="GPS Location">
+        <FormGrid fields={geo} register={register} disabled={ro} columns={3} idPrefix="sm" />
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={locate} disabled={ro} className={btnGhost}>
+            Ambil Lokasi Saat Ini
+          </button>
+          <button type="button" onClick={() => setValue('geo.source', 'MANUAL')} disabled={ro} className={btnGhost}>
+            Input Manual
+          </button>
+          <button type="button" onClick={locate} disabled={ro} className={btnGhost}>
+            Refresh
+          </button>
+        </div>
+        <p className="mt-2 text-xs text-label">Lokasi dari browser/IP bisa kurang akurat; sumber lokasi ikut dicatat.</p>
+      </Section>
+
+      <Section title="Field Situation">
+        <FormGrid fields={field} register={register} disabled={ro} idPrefix="sm" />
+      </Section>
+
+      <Section title="Attachments">
+        <div className="flex flex-wrap gap-2">
+          {['Upload Foto', 'Upload Video', 'Upload Dokumen'].map((t) => (
+            <button key={t} type="button" disabled title="Penyimpanan file menyusul (S2+)" className={btnGhost}>
+              {t}
+            </button>
+          ))}
+        </div>
+      </Section>
+
+      <WorkLogPanel caseId={detail.id} types={['ASSESSMENT_UPDATE']} />
+
+      <ErrorNotice error={update.error ?? act.error ?? del.error} />
+
+      <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 rounded-[14px] border border-card-line bg-white p-3 shadow-lg">
+        <button type="button" disabled title="Segera hadir" className={btnGhost}>
+          Telemedicine (soon)
+        </button>
+        <button type="button" onClick={() => save()} disabled={ro || update.isPending} className={btnGhost}>
+          Save Draft
+        </button>
+        {!detail.submitted_at && (
+          <button
+            type="button"
+            onClick={() => window.confirm('Hapus draft ini?') && del.mutate(detail.id, { onSuccess: () => (pushToast('Case dihapus.'), onDeleted()) })}
+            disabled={del.isPending}
+            className={`${btn} border border-red-text/40 bg-white text-red-text`}
+          >
+            Delete
+          </button>
+        )}
+        <button type="button" onClick={submit} disabled={ro || update.isPending || act.isPending} className={btnPrimary}>
+          Submit to Alarm Center
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** `/site-medic?case=` (HANDOFF §6.2). */
+export function SiteMedicPage() {
+  const [params, setParams] = useSearchParams()
+  const selected = params.get('case')
+  const select = (id: string | null) => setParams(id ? { case: id } : {})
+  const detail = useCase(selected)
+  const create = useCreateDraft()
+  const d = detail.data
+  const ro = d ? !editableBySiteMedic(fromApi(d)) : false
+
+  return (
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+      <MyCases selected={selected} onSelect={select} />
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs text-label">
+              Field intake · {ro ? 'Read-only' : 'Editable'} · {d ? (d.submitted_at ? 'Existing case' : 'New draft') : 'Belum ada case dipilih'}
+            </p>
+            <h1 className="font-display text-2xl font-bold">Site Medic Workspace</h1>
+          </div>
+          <button
+            type="button"
+            onClick={() => create.mutate(undefined, { onSuccess: (c) => (pushToast(`Draft ${c.case_no} dibuat.`), select(c.id)) })}
+            disabled={create.isPending}
+            className={btnPrimary}
+          >
+            + New Emergency Case
+          </button>
+        </div>
+        <ErrorNotice error={create.error ?? detail.error} />
+        {d ? (
+          <CaseWorkspace key={d.id} detail={d} onDeleted={() => select(null)} />
+        ) : (
+          !selected && <p className={`${card} text-sm text-label`}>Pilih case dari My cases, atau buat New Emergency Case.</p>
+        )}
+      </div>
+    </div>
+  )
+}

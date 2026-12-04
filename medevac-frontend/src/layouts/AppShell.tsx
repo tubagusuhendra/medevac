@@ -31,7 +31,7 @@ const MENU: Record<string, Group[]> = {
       title: 'Kapal',
       items: [
         { to: '/quick-reports', label: 'Lapor Cepat', icon: 'alert' },
-        { to: '/cases', label: 'Kasus aktif', icon: 'queue', soon: true },
+        { to: '/site-medic', label: 'Site Medic', icon: 'queue' },
       ],
     },
   ],

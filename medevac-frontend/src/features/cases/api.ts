@@ -97,6 +97,15 @@ export function useVessels(phone?: string) {
   })
 }
 
+/** Option list of one `ref_codes` group (e.g. COMPANY), ordered by the backend. */
+export function useRefCodes(group: string) {
+  return useQuery({
+    queryKey: ['ref-codes', group],
+    queryFn: () => unwrap(api.GET('/v1/ref-codes', { params: { query: { group } } })),
+    staleTime: 30 * 60_000,
+  })
+}
+
 export function usePriorities() {
   return useQuery({
     queryKey: ['ref-codes', 'PRIORITY'],

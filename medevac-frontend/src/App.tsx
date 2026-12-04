@@ -11,6 +11,7 @@ import { QueuePage } from './features/cases/QueuePage'
 import { QuickReportPage } from './features/quick-report/QuickReportPage'
 import { MyCasesPage } from './features/doctor/MyCasesPage'
 import { MasterPage } from './features/master/MasterPage'
+import { SiteMedicPage } from './features/site-medic/SiteMedicPage'
 import { AppShell } from './layouts/AppShell'
 
 // Retry once for network/5xx blips; a 4xx (forbidden, not found, invalid) will not change on retry.
@@ -86,6 +87,14 @@ export default function App() {
             >
               <Route index element={<Home />} />
               <Route path="cases/:id" element={<CaseDetailPage />} />
+              <Route
+                path="site-medic"
+                element={
+                  <Guard stage="context" roles={['SITE_MEDIC']}>
+                    <SiteMedicPage />
+                  </Guard>
+                }
+              />
               <Route path="master" element={<Navigate to="/master/vessels" replace />} />
               <Route path="master/:slug" element={<MasterPage />} />
             </Route>
