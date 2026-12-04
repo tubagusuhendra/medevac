@@ -1,27 +1,24 @@
-Langkah 2 handoff selesai di feat/design-handoff, commit 4da30e3 (belum di-push). make lint dan make test hijau: backend 188 lulus, frontend 157 lulus.
+Langkah 3 handoff (backend) selesai di feat/design-handoff (belum di-push). make lint dan make test hijau: backend 204 lulus, frontend 157 lulus.
 
- Berkas yang berubah:
- - medevac-frontend/src/features/cases/domain.ts (baru): aturan kasus dari §4 dan semua aksi §5 sebagai fungsi murni. Efek tiap aksi saya ambil langsung dari handler tombol di prototype-logic.js,
-   bukan dari tabel ringkas.
-     - Penurunan status: workflowOf (sama dengan Ma()), editableBySiteMedic, dan displayStatus untuk "Info Returned".
-     - Penanda dan urutan: isCritical, sisa menit dan pelanggaran SLA, serta urutan P1→P4 lalu Kritis→Stabil.
-     - alarmPrimaryAction: label tombol utama header Alarm Center per status.
-     - apply(kasus, aksi) untuk A2, A3, A5–A11, dan A13–A16. Hasilnya kasus berikutnya beserta entri timeline, work log, dan audit, atau kode error tetap (CASE_LOCKED, VALIDATION_ERROR,
-       DOCTOR_REQUIRED, REASON_REQUIRED, INVALID_TRANSITION).
+Berkas yang berubah:
+- migrations/versions/010_case_web_flow.py (baru): status web (NEW … CLOSED), workflow, P1–P4, severity, classification, evacuation_status, submitted_at/info_returned_at/deleted_at, bagian form JSONB (patient, vital, geo, field_situation, review, clinical, evacuation), tabel case_work_logs (append-only), trigger kunci keputusan klinis setelah submit, ref_codes opsi web. Kasus lama dipetakan (NEW_REPORT/AWAITING_PIC → NEW, IN_PROGRESS → ASSIGNED, READY_TO_CLOSE → RESOLVED, RED/YELLOW/GREEN → P1/P2/P3). Nomor kasus baru MED-YYYY-NNNNNN.
+- app/domain/state_machines.py: tabel transisi §5 + workflow_of (= Ma()) + editable_by_site_medic + ACTION_ROLES.
+- app/services/case_service.py: aksi A3, A5, A7–A11, A13, A15, A16 (+ VERIFY_VESSEL, TAKEOVER, REOPEN untuk API); create_draft (A1), delete_draft (A4, hanya draft belum terkirim), update_case (A2, A6, A14, draft klinis), add_work_log (A17). Tiap aksi: timeline + work log + audit + outbox dalam satu transaksi. ESCALATE membuat doctor_assignments di transaksi yang sama.
+- app/api/v1/cases.py: POST /cases/drafts, PATCH /cases/{id}, DELETE /cases/{id}, GET/POST /cases/{id}/work-logs, GET /cases/{id}/audit; CaseOut/CaseDetailOut membawa field web. Viewer tanpa identitas/klinis.
+- Dihapus: MARK_READY, RESUME, CHANGE_PRIORITY, setting MARK_READY_REQUIRES_CONSULTATION_DONE (boleh dihapus dari .env).
 
- Test yang ditambah: domain.test.ts, 46 unit test.
- - Seluruh tabel workflowOf, semua penanda turunan, dan setiap aksi A2–A16 beserta penolakannya.
- - Alur penuh §8.9 dijalankan di atas aturan murni.
- - Uji mutasi: saat saya sengaja melonggarkan dua aturan (syarat dokter saat eskalasi, aturan serah terima), 3 test gagal. Artinya test benar-benar menjaga aturan itu.
+Test yang ditambah: tests/api/test_case_flow.py, 18 test. Alur penuh §8.9 lewat API, draft privat + hapus, CLAIM 409, matriks role per aksi, kepemilikan bagian form, Viewer, pencarian, work log, kunci klinis di DB, constraint DB, work log append-only. Test lama disesuaikan ke status baru.
 
- Hal yang belum:
- - A1, A4, A12, dan A17 belum masuk domain. Ini sengaja: keempatnya tidak mengubah status (buat draft, hapus draft, isi otomatis rekomendasi, tambah work log), jadi dikerjakan bersama layar dan
-   backend.
- - Satu perbedaan prototipe dengan backend nanti:
-     - Di prototipe, dokter bisa "Submit to Alarm Center" kapan saja selama belum pernah submit. Domain FE mengikuti prototipe.
-     - Backend di langkah 3 akan menambah syarat status Escalated, karena dokter hanya mendapat kasus lewat eskalasi.
- - Close Case wajib Closure Notes, mengikuti default §9 yang diberi tanda TODO(SOP).
+Keputusan (log):
+- SUBMIT_CLINICAL hanya dari Escalated (prototipe: kapan saja sebelum submit). Domain FE perlu diselaraskan di langkah 4.
+- Close Case: Closure Notes dikirim sebagai `reason` (wajib, TODO(SOP)).
+- CLAIM oleh PIC yang sama boleh (acknowledge info return); operator lain → 409.
+- Shortcut: keputusan klinis di kolom cases.clinical, belum di clinical_notes (SIGNED/addendum). Pindah saat RME signing dibangun.
 
- Langkah 3 adalah backend: model dan migrasi kolom kasus dari REQUIREMENTS §0.1 (pasien, vital, geo, field, review, clinical, evacuation, work log, timeline, audit), service aksi §7, serta test
- transisi dan otorisasi. Ini langkah terbesar dan mengubah skema. Model status lama (NEW_REPORT, AWAITING_PIC, …) akan diganti status baru (New, Assigned, …), sesuai aturan bahwa web adalah source of
- truth. Lanjut?
+Hal yang belum:
+- Frontend masih memakai kode status lama (antrean, CaseActions, labels). Langkah 4: make gen-client, hooks TanStack Query, selaraskan domain.ts ke kode API (NEW, ASSIGNED, P1, CRITICAL, …).
+- Kolom IP/Device di Audit Trail belum diisi (null).
+- Endpoint reports (§7 /v1/reports/*) belum; dikerjakan bersama layar Reports (langkah 8).
+- Branch masih campuran be/fe (feat/design-handoff); pecah ke be/… dan fe/… saat buka PR bila diminta.
+
+Langkah berikutnya: 4 — make gen-client + hooks.

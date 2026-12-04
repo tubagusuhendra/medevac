@@ -165,7 +165,7 @@ def test_needs_a_pic_and_an_open_case(
     unclaimed = str(make_case(client, alarm, vessel, vessel_id=str(vessel))["id"])  # no PIC yet
     assert err(_assign(client, alarm, unclaimed, doc)) == (422, "CASE_NOT_ASSIGNABLE")
     cid = _open_case(client, alarm, vessel)
-    client.post(f"/v1/cases/{cid}/actions", json={"action": "MARK_READY"}, headers=alarm)
+    client.post(f"/v1/cases/{cid}/actions", json={"action": "RESOLVE"}, headers=alarm)
     assert err(_assign(client, alarm, cid, doc)) == (422, "CASE_NOT_ASSIGNABLE")
 
 
@@ -436,8 +436,9 @@ def test_two_operators_assigning_at_once_leave_exactly_one_active_doctor(engine:
             docs.append(uid)
         cid = c.execute(
             text(
-                "INSERT INTO cases (vessel_id, operational_status, pic_user_id, created_by) "
-                "VALUES (:v, 'IN_PROGRESS', :u, :u) RETURNING id"
+                "INSERT INTO cases (vessel_id, operational_status, workflow, pic_user_id, "
+                "created_by, submitted_at) VALUES (:v, 'IN_PROGRESS', 'EVACUATION', :u, :u, now()) "
+                "RETURNING id"
             ),
             {"v": v, "u": ops[0][0]},
         ).scalar_one()

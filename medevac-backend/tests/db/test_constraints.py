@@ -40,7 +40,7 @@ def base(conn: Connection) -> dict[str, uuid.UUID]:
 
 def test_case_no_format(conn: Connection, base: dict[str, uuid.UUID]) -> None:
     case_no = conn.execute(text("SELECT case_no FROM cases WHERE id = :id"), {"id": base["case"]})
-    assert re.fullmatch(r"MDS-\d{4}-\d{6}", case_no.scalar_one())
+    assert re.fullmatch(r"MED-\d{4}-\d{6}", case_no.scalar_one())
 
 
 @pytest.mark.parametrize("op", ["UPDATE case_events SET reason = 'x'", "DELETE FROM case_events"])

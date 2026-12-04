@@ -33,9 +33,9 @@ COMPLAINTS = [
 ]
 CONDITIONS = ["CRITICAL", "NEEDS_DOCTOR", "STABLE"]
 INCIDENTS = ["INJURY", "ILLNESS", "POISONING", "OTHER"]
-PRIORITIES = ["RED", "YELLOW", "GREEN"]
+PRIORITIES = ["P1", "P2", "P3", "P4"]
 # Share of cases left in each stage, so every queue filter has something to show.
-STAGES = ["NEW", "NEW", "CLAIMED", "CLAIMED", "CLAIMED", "READY", "CLOSED", "CLOSED"]
+STAGES = ["NEW", "NEW", "CLAIMED", "CLAIMED", "CLAIMED", "RESOLVED", "CLOSED", "CLOSED"]
 
 
 def principal(db: Session, username: str) -> Principal:
@@ -94,17 +94,14 @@ def main() -> None:
             case = svc.create_case(
                 db, alarm, report.id, vessel.id, rng.choice(PRIORITIES), None, claim=stage != "NEW"
             )
-            if stage in ("READY", "CLOSED"):
+            if stage in ("RESOLVED", "CLOSED"):
                 svc.run_action(
-                    db, alarm, case.id, ActionData("MARK_READY", None, EventTime(at, "SYSTEM"))
+                    db, alarm, case.id, ActionData("RESOLVE", None, EventTime(at, "SYSTEM"))
                 )
             if stage == "CLOSED":
                 svc.run_action(
-                    db,
-                    alarm,
-                    case.id,
-                    ActionData("CLOSE", "[Sintetis] Selesai ditangani", EventTime(at, "SYSTEM"),
-                               follow_up="[Sintetis] Tidak ada tindak lanjut"),
+                    db, alarm, case.id,
+                    ActionData("CLOSE", "[Sintetis] Selesai ditangani", EventTime(at, "SYSTEM")),
                 )  # fmt: skip
             made += 1
         print(f"seed_cases: {made} reports/cases created for {len(vessels)} vessels")

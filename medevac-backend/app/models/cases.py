@@ -93,8 +93,25 @@ class Case(Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     case_no: Mapped[str] = mapped_column(server_default=FetchedValue())  # sequence default in DB
     vessel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vessels.id"))
-    priority_code: Mapped[str | None]
-    operational_status: Mapped[str] = mapped_column(server_default=text("'NEW_REPORT'"))
+    priority_code: Mapped[str] = mapped_column(server_default=text("'P3'"))
+    operational_status: Mapped[str] = mapped_column(server_default=text("'NEW'"))
+    source: Mapped[str] = mapped_column(server_default=text("'ALARM_CENTER'"))
+    workflow: Mapped[str] = mapped_column(server_default=text("'ASSESSMENT'"))
+    severity_code: Mapped[str] = mapped_column(server_default=text("'OBSERVATION'"))
+    classification_code: Mapped[str] = mapped_column(server_default=text("'TRAUMA'"))
+    submitted_at: Mapped[datetime | None]  # NULL = Site Medic draft
+    info_returned_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
+    # Form sections (REQUIREMENTS §0.1 "Data kasus"); shape validated by the API schema.
+    patient: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    vital: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    geo: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    field_situation: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    review: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    clinical: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    clinical_submitted_at: Mapped[datetime | None]
+    evacuation: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    evacuation_status: Mapped[str] = mapped_column(server_default=text("'NOT_STARTED'"))
     pic_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     related_case_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cases.id"))
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
@@ -122,6 +139,7 @@ class Case(Base):
 
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
     pic: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[pic_user_id])
+    creator: Mapped[User] = relationship(lazy="joined", foreign_keys=[created_by])
 
 
 class CasePositionSnapshot(Base):
@@ -170,14 +188,22 @@ class DoctorAssignment(Base):
     )
 
 
-class MedevacRequest(Base):
-    """Only the columns case guards need; full model comes with the medevac ticket."""
+class CaseWorkLog(Base):
+    """Medical Work Log entry. Append-only (DB trigger)."""
 
-    __tablename__ = "medevac_requests"
+    __tablename__ = "case_work_logs"
 
     id: Mapped[uuid.UUID] = uuid_pk()
     case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
-    status: Mapped[str]
+    entry_type: Mapped[str]
+    notes: Mapped[str]
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    role_code: Mapped[str]
+    event_at: Mapped[datetime]
+    entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    time_source: Mapped[str]
+
+    actor: Mapped[User] = relationship(lazy="joined")
 
 
 class OutboxEvent(Base):
