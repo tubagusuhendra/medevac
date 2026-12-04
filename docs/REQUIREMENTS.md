@@ -69,9 +69,11 @@ Cabang:
 
 Prinsip global `[RT]`: berbasis kasus (kru sehat tidak tercatat); sistem tidak pernah memberi keputusan medis atau menyetujui medevac otomatis; setiap kejadian dicatat pelaku dan waktunya; waktu kejadian terpisah dari waktu input.
 
-### 1.1 Pemetaan status tampilan → data `[USULAN]`
+### 1.1 Pemetaan status tampilan → data — **DIGANTI (4 Des 2026)**
 
-Status tampilan web diturunkan dari data, bukan kolom bebas. `cases.operational_status` tetap mengikuti state machine `[RT]`; status tampilan dihitung di backend (`display_status` di `CaseOut`).
+> Tabel di bawah tidak dipakai lagi. Sejak migrasi `010` status web disimpan langsung di `cases.operational_status` (`NEW` … `CLOSED`) + `cases.workflow`; "Info Returned" = `NEW` + `info_returned_at`; "Draft" = `submitted_at` NULL. Acuan: `TECHNICAL.md` §5 (kode) dan §6 (transisi). Disimpan untuk riwayat.
+
+~~Status tampilan web diturunkan dari data, bukan kolom bebas.~~
 
 | Status tampilan | Aturan turunan |
 | --- | --- |
@@ -216,7 +218,9 @@ Status tampilan web diturunkan dari data, bukan kolom bebas. `cases.operational_
 | AC-15 | Linimasa/work log: waktu kejadian, isi, pelaku, `time_source` (SISTEM/DILAPORKAN/PERKIRAAN); append-only. | RT | S1 |
 | AC-16 | Konflik CLAIM: 409 `CASE_ALREADY_CLAIMED` → banner merah, muat ulang antrean, tampilkan `request_id`. | TECH | S1 |
 
-### 5.3 Aksi per status
+### 5.3 Aksi per status — **DIGANTI (4 Des 2026)**
+
+> Diganti tabel aksi `HANDOFF_FRONTEND.md` §5 yang sudah dibangun di backend (`TECHNICAL.md` §6). `MARK_READY`, `RESUME`, `CHANGE_PRIORITY` dihapus; prioritas diubah lewat Save Review. `TAKEOVER`, `REOPEN`, `VERIFY_VESSEL` tetap ada di API, tidak di UI. Tabel lama di bawah hanya riwayat.
 
 | Status | Aksi utama | Aksi lain | Aksi backend |
 | --- | --- | --- | --- |
@@ -433,12 +437,13 @@ Guard dari `[RT]`: CLAIM hanya bila belum ada PIC; MARK_READY hanya PIC, tidak a
 | Pihak | Keputusan | Default sementara |
 | --- | --- | --- |
 | Tim operasi | Batas waktu respons dokter sebelum dialihkan | REASSIGN manual |
-| Tim operasi | Syarat MARK_READY / Resolved | Guard sementara + flag |
+| Tim operasi | ~~Syarat MARK_READY / Resolved~~ | **Diputuskan 4 Des**: ikut web (Resolve oleh AC / Confirm Handover). MARK_READY dihapus |
 | Tim operasi | Siapa boleh REOPEN | Alarm Center saja |
-| Tim operasi | **[baru]** Status Pending Information / Info Returned dan tabel `case_info_requests` | Di belakang flag `FEATURE_INFO_REQUEST` |
-| Tim operasi | **[baru]** Boleh Alarm Center menyelesaikan kasus ringan tanpa dokter | Nonaktif |
-| Tim operasi + Pertamina | Kode prioritas (P1–P4 web vs Merah/Kuning/Hijau mockup) dan severity (Stabil/Observasi/Kritis web) | `ref_codes`, keduanya bisa |
-| Tim operasi | **[baru]** Membuka kasus otomatis meng-claim (web) vs tombol Ambil kasus eksplisit | Tombol eksplisit |
+| Tim operasi | ~~Status Pending Information / Info Returned~~ | **Diputuskan 4 Des**: ikut web, tanpa flag dan tanpa tabel `case_info_requests` (status + `info_returned_at`) |
+| Tim operasi | Boleh Alarm Center menyelesaikan kasus ringan tanpa dokter | **Aktif** (web: Resolve by Alarm Center). Perlu konfirmasi SOP |
+| Tim operasi | **[baru]** Close Case wajib Closure Notes; hapus kasus hanya draft yang belum dikirim | Default HANDOFF §9, `TODO(SOP)` |
+| Tim operasi + Pertamina | ~~Kode prioritas~~ | **Diputuskan 4 Des**: P1–P4 + severity Kritis/Observasi/Stabil (web). Merah/Kuning/Hijau dihapus |
+| Tim operasi | Membuka kasus otomatis meng-claim (web) vs tombol eksplisit | **Ikut web** (HANDOFF §9): buka = `CLAIM`, 409 bila operator lain sudah ambil |
 | Tim operasi + Pertamina | Pejabat berwenang aktivasi medevac + kanal sah | — |
 | Tim operasi + Pertamina | Status DIBATALKAN medevac | Belum |
 | Tim operasi + Pertamina | Target SLA per tahap/prioritas, aturan jeda | "menunggu SOP" |
