@@ -6,10 +6,7 @@ import { Toaster } from './components/Toaster'
 import { AuthProvider, useAuth } from './features/auth/AuthProvider'
 import { ContextPage } from './features/auth/ContextPage'
 import { LoginPage } from './features/auth/LoginPage'
-import { CaseDetailPage } from './features/cases/CaseDetailPage'
-import { QueuePage } from './features/cases/QueuePage'
-import { QuickReportPage } from './features/quick-report/QuickReportPage'
-import { MyCasesPage } from './features/doctor/MyCasesPage'
+import { DoctorPage } from './features/doctor/DoctorPage'
 import { MasterPage } from './features/master/MasterPage'
 import { SiteMedicPage } from './features/site-medic/SiteMedicPage'
 import { AlarmCenterPage } from './features/alarm-center/AlarmCenterPage'
@@ -41,7 +38,7 @@ function Guard({ stage, roles, children }: { stage: 'session' | 'context'; roles
 function Home() {
   const { session } = useAuth()
   if (session?.context?.role_code === 'ALARM_CENTER') return <Navigate to="/alarm-center" replace />
-  if (session?.context?.role_code === 'DOCTOR') return <MyCasesPage />
+  if (session?.context?.role_code === 'DOCTOR') return <Navigate to="/doctor" replace />
   // Site Medic's home is the field intake workspace (HANDOFF §6.2); Lapor Cepat stays in the menu.
   if (session?.context?.role_code === 'SITE_MEDIC') return <Navigate to="/site-medic" replace />
   return (
@@ -70,15 +67,6 @@ export default function App() {
                 </Guard>
               }
             />
-            <Route path="/quick-report" element={<Navigate to="/quick-reports" replace />} />
-            <Route
-              path="/quick-reports"
-              element={
-                <Guard stage="context" roles={['SITE_MEDIC']}>
-                  <QuickReportPage />
-                </Guard>
-              }
-            />
             <Route
               element={
                 <Guard stage="context">
@@ -87,7 +75,6 @@ export default function App() {
               }
             >
               <Route index element={<Home />} />
-              <Route path="cases/:id" element={<CaseDetailPage />} />
               <Route
                 path="alarm-center"
                 element={
@@ -96,12 +83,11 @@ export default function App() {
                   </Guard>
                 }
               />
-              {/* Incoming phone/radio calls and unlinked reports (pre-web flow screen, kept for intake). */}
               <Route
-                path="intake"
+                path="doctor"
                 element={
-                  <Guard stage="context" roles={['ALARM_CENTER']}>
-                    <QueuePage />
+                  <Guard stage="context" roles={['DOCTOR']}>
+                    <DoctorPage />
                   </Guard>
                 }
               />

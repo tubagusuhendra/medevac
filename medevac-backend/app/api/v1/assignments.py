@@ -75,10 +75,17 @@ class AssignmentActionIn(BaseModel):
 
 
 class MyCaseOut(BaseModel):
+    """Doctor's queue row (§6.4 Escalated queue). The doctor reads only cases assigned to them."""
+
     assignment: AssignmentOut
     case_no: str
     vessel_name: str | None
     case_status: str
+    priority_code: str
+    severity_code: str
+    patient_name: str | None
+    site_name: str | None
+    clinical_submitted: bool
 
 
 @router.get("/doctors/on-duty", summary="Dokter jaga sekarang (utama dulu, lalu cadangan)")
@@ -141,6 +148,11 @@ def my_cases(p: DoctorRole, db: DbDep) -> ApiResponse[list[MyCaseOut]]:
                 case_no=c.case_no,
                 vessel_name=c.vessel.name if c.vessel else None,
                 case_status=c.operational_status,
+                priority_code=c.priority_code,
+                severity_code=c.severity_code,
+                patient_name=c.patient.get("name"),
+                site_name=c.geo.get("site_name"),
+                clinical_submitted=c.clinical_submitted_at is not None,
             )
         )
     return ok(out)

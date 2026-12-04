@@ -297,6 +297,7 @@ def test_doctor_sees_only_their_cases_and_loses_access_after_reassign(
 
     rows = client.get("/v1/doctors/me/cases", headers=mine_h).json()["data"]
     assert [r["assignment"]["case_id"] for r in rows] == [cid]
+    assert rows[0]["priority_code"] == "P3" and rows[0]["clinical_submitted"] is False
     assert client.get(f"/v1/cases/{cid}/doctor-assignments", headers=mine_h).status_code == 200
     assert err(client.get(f"/v1/cases/{unrelated}/doctor-assignments", headers=mine_h)) == (
         403,

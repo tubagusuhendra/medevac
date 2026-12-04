@@ -17,7 +17,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 2. `medevac-backend/.env` dari `.env.example` (isi DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`); buat key JWT sesuai komentar di `.env.example`. `.env` dan `.secrets/` tidak di-commit.
 3. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`).
 4. `cd medevac-frontend && npm ci`.
-5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 174).
+5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 107; test layar lama ikut dihapus).
 
 ## Progres HANDOFF §8
 
@@ -29,22 +29,23 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 | 4 | `make gen-client` + hooks TanStack Query + selaraskan FE ke kode API | Selesai | `a61a33a`, langkah 4b |
 | 5 | Site Medic page (§6.2) | Selesai | langkah 5 |
 | 6 | Alarm Center page (§6.3, 10 tab) | Selesai | langkah 6 |
-| 7 | Doctor page (§6.4) | **Berikutnya** | |
-| 8 | Roles, Reports, Admin, Monitor (+ endpoint `/v1/reports/*`) | Belum | |
+| 7 | Doctor page (§6.4) | Selesai | langkah 7 |
+| 8 | Roles, Reports, Admin, Monitor (+ endpoint `/v1/reports/*`) | **Berikutnya** | |
 | 9 | E2E Playwright alur penuh | Belum | |
 
-## Langkah berikutnya (7) — Doctor page
+## Langkah berikutnya (8) — Roles, Reports, Admin, Monitor
 
-Sudah ada (pakai ulang):
-- `features/alarm-center/AlarmCenterPage.tsx`: pola console (antrean kiri + `CaseHeader` dengan SLA + tablist). `slaChips(detail, now)` diekspor.
-- `features/alarm-center/tabs.tsx`: `AssessmentView` dan `ClinicalView` (read-only) diekspor untuk dipakai tab Dokter; `TabBody` per tab.
-- `WorkLogPanel`, hooks, `adapter.ts`, `domain.ts`.
+Kerjakan §6.1, §6.5–§6.7:
+- `/` Roles: kartu role sesuai §6.1. Produksi: hanya konteks milik akun (pakai `session.contexts` + `/select-context` yang sudah ada); role switcher bebas + Reset data hanya `VITE_DEMO_MODE`.
+- `/monitor`: 8 KPI kosong + `DeviceTodo` besar (semua role).
+- `/reports` (Alarm Center, Viewer): backend `GET /v1/reports/summary` + `/v1/reports/{cases|evacuations|sla|referrals}` (scope kapal; Viewer tanpa identitas), 14 KPI, 4 tabel, Export PDF (print) / Excel (CSV) tercatat audit. Isi juga rata-rata waktu di Executive View Alarm Center dari endpoint ini.
+- `/admin`: kartu §6.7; "Rumah Sakit Rujukan" dan "Dokter Spesialis" dari data nyata; tautkan ke Master data yang sudah ada.
+- Sidebar §6.8: grup WORKSPACE (Roles, Monitor) dan SYSTEM (Reports, Admin) + badge jumlah per menu.
 
-Kerjakan: route `/doctor?case=` (role DOCTOR; ganti Home `MyCasesPage` + menu). Antrean = `GET /v1/doctors/me/cases` (penugasan dokter; backend tidak memberi `/v1/cases` ke dokter) lalu `useCase(id)` untuk detail; filter Escalated/In Progress. 6 tab §6.4: Patient Summary (+ Escalation context dari `review`), Assessment (`AssessmentView`), Vital Sign & EKG (`DeviceTodo` + snapshot), Telemedicine (`DeviceTodo`), Clinical Decision (form 16 field → `PATCH {clinical}`; Recommend Evacuation/Hospital Referral isi field kosong; Submit = aksi `SUBMIT_CLINICAL`, hanya saat Escalated; read-only setelah submit), Medical Work Log. Layar lama `features/doctor/MyCasesPage` dan aksi ACCEPT/DECLINE penugasan: putuskan dipertahankan atau dihapus (web tidak punya terima/tolak).
-
-Data dev (4 Des): DB dev direset (`alembic downgrade base && upgrade head`, `make seed`, `make seed-cases`). Seed baru: nama site/user/RS gaya web (sintetis), 24 kasus via service mencakup semua status; login `alarm1` (Maya Sari), `medic1` (Budi Hartono, Offshore Platform Alpha), `dokter.utama` (Dr. Andi Pratama). Ikon menu: Site Medic stetoskop, Alarm Center sirene, Laporan masuk telepon, Dokter pulse; grup sidebar Clinical Ops / System (§6.8).
-
-Catatan UI shell (4 Des): footer sidebar = "v0.1 · MEDSA" (§6.8); nama, role, Ganti peran, Keluar pindah ke menu profil kanan atas (`ProfileMenu` di `layouts/AppShell.tsx`). Company = `ref_codes` grup `COMPANY`, dikelola di Master data → Kode operasional (tanpa tabel sendiri, keputusan user).
+Catatan langkah 7:
+- Dokter masuk ke `/doctor`. Antrean dari `GET /v1/doctors/me/cases` (ditambah `priority_code`, `severity_code`, `patient_name`, `site_name`, `clinical_submitted`); hanya penugasan aktif dengan status Escalated/In Progress.
+- **Keputusan: tidak ada tombol terima/tolak penugasan di UI** (ikut web, HANDOFF §9 pola sama dengan Reopen/Takeover). Endpoint `POST /v1/doctor-assignments/{id}/actions` (ACCEPT/DECLINE/REASSIGN) tetap ada di API.
+- **Menu lama dihapus**: Lapor Cepat (`/quick-reports`), Laporan masuk / catat telepon (`/intake`), detail kasus lama (`/cases/:id`), Konsultasi dokter lama, placeholder Kelengkapan RME. Endpoint `/v1/intake-reports` tetap ada di backend (dipakai `POST /v1/cases` dari laporan); belum ada layar catat telepon di alur web — bila dibutuhkan, tambahkan sebagai tombol di Alarm Center.
 
 Catatan langkah 6:
 - Alarm Center masuk ke `/alarm-center`. Layar lama (catat telepon + laporan masuk tanpa case) pindah ke `/intake` (menu "Laporan masuk"); `/cases/:id` lama tetap ada.
