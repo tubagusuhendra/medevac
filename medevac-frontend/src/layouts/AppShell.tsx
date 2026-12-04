@@ -7,7 +7,7 @@ import { useAuth } from '../features/auth/AuthProvider'
 import { roleLabel } from '../features/auth/labels'
 import { useMyCases } from '../features/doctor/api'
 import { useCollapsed } from '../lib/useCollapsed'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 type Item = {
   to: string
@@ -68,6 +68,59 @@ const initials = (name: string) =>
 
 /** Caption under the name; the mockup shows "Dokter MEDSA" for a doctor. */
 const roleCaption = (role: string) => (role === 'DOCTOR' ? 'Dokter MEDSA' : roleLabel(role))
+
+/** User chip top right (§6.8): opens a menu with the role and "Keluar". Escape or outside click closes it. */
+function ProfileMenu({ name, initial, caption, onSwitch, onLogout }: { name: string; initial: string; caption: string; onSwitch?: () => void; onLogout: () => void }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [open])
+  const item = 'block w-full px-3.5 py-2.5 text-left text-sm hover:bg-page'
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Menu profil ${name}`}
+        onClick={() => setOpen((o) => !o)}
+        className="flex min-h-10 items-center gap-2 rounded-xl border border-input-line py-1 pr-2.5 pl-1 hover:border-primary aria-expanded:border-primary"
+      >
+        <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-bold text-white">
+          {initial}
+        </span>
+        <span className="text-[13px] font-semibold">{name}</span>
+        <span aria-hidden="true" className="text-xs text-label">▾</span>
+      </button>
+      {open && (
+        <div role="menu" aria-label="Profil" className="absolute right-0 z-30 mt-1.5 w-60 rounded-xl border border-card-line bg-white py-1 shadow-lg">
+          <div className="border-b border-soft-line px-3.5 py-2.5">
+            <p className="text-sm font-semibold break-words">{name}</p>
+            <p className="text-xs text-label">{caption}</p>
+          </div>
+          {onSwitch && (
+            <button type="button" role="menuitem" onClick={() => (setOpen(false), onSwitch())} className={item}>
+              Ganti peran
+            </button>
+          )}
+          <button type="button" role="menuitem" onClick={() => (setOpen(false), onLogout())} className={`${item} text-red-text`}>
+            Keluar
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
 
 /** Number of consultations waiting for this doctor (assigned, accepted or in consultation). */
 function ActiveBadge({ active }: { active: boolean }) {
@@ -192,24 +245,7 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
           ))}
         </div>
 
-        <div className={`border-t border-line-soft px-3.5 py-3.5 ${collapsed ? 'md:px-2' : ''}`}>
-          <div className={`flex items-center gap-2.5 ${collapsed ? 'md:justify-center' : ''}`}>
-            <div aria-hidden="true" title={collapsed ? session.user.full_name : undefined} className="flex size-9 shrink-0 items-center justify-center rounded-full bg-line-soft text-xs font-bold text-action-hover">
-              {initial}
-            </div>
-            <div className={`min-w-0 leading-tight ${collapsed ? 'md:sr-only' : ''}`}>
-              <div className="text-sm font-semibold break-words">{session.user.full_name}</div>
-              <div className="truncate text-xs text-muted">{roleCaption(ctx.role_code)}</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => logout().then(() => navigate('/login', { replace: true }))}
-            className={`mt-2 text-sm text-muted underline underline-offset-2 hover:text-ink ${collapsed ? 'md:mx-auto md:block' : 'self-start'}`}
-          >
-            Keluar
-          </button>
-        </div>
+        <p className={`border-t border-line-soft px-3.5 py-3 text-[11px] text-label ${collapsed ? 'md:px-0 md:text-center' : ''}`}>v0.1 · MEDSA</p>
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -231,21 +267,13 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
             <span aria-hidden="true" className="size-1.75 rounded-full bg-ok-dot" />
             Systems nominal
           </p>
-          <div className="flex items-center gap-2 rounded-xl border border-input-line py-1 pr-2.5 pl-1">
-            <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-bold text-white">
-              {initial}
-            </span>
-            <span className="text-[13px] font-semibold">{session.user.full_name}</span>
-          </div>
-          {canSwitch && (
-            <button
-              type="button"
-              onClick={() => navigate('/select-context')}
-              className="h-9 rounded-lg border border-input-line px-3 text-sm font-semibold text-body hover:border-primary"
-            >
-              Ganti peran
-            </button>
-          )}
+          <ProfileMenu
+            name={session.user.full_name}
+            initial={initial}
+            caption={`${roleCaption(ctx.role_code)} · ${ctx.vessel_name ?? 'semua kapal'}`}
+            onSwitch={canSwitch ? () => navigate('/select-context') : undefined}
+            onLogout={() => logout().then(() => navigate('/login', { replace: true }))}
+          />
         </header>
         {/* No max-width cap: a capped, non-centered main left a dead strip of empty canvas on the
             right on wide monitors. The queue table and detail panel each control their own width. */}
