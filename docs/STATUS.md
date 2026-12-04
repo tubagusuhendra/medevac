@@ -17,7 +17,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 2. `medevac-backend/.env` dari `.env.example` (isi DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`); buat key JWT sesuai komentar di `.env.example`. `.env` dan `.secrets/` tidak di-commit.
 3. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`).
 4. `cd medevac-frontend && npm ci`.
-5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 173).
+5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 174).
 
 ## Progres HANDOFF §8
 
@@ -41,6 +41,8 @@ Sudah ada (pakai ulang):
 - `WorkLogPanel`, hooks, `adapter.ts`, `domain.ts`.
 
 Kerjakan: route `/doctor?case=` (role DOCTOR; ganti Home `MyCasesPage` + menu). Antrean = `GET /v1/doctors/me/cases` (penugasan dokter; backend tidak memberi `/v1/cases` ke dokter) lalu `useCase(id)` untuk detail; filter Escalated/In Progress. 6 tab §6.4: Patient Summary (+ Escalation context dari `review`), Assessment (`AssessmentView`), Vital Sign & EKG (`DeviceTodo` + snapshot), Telemedicine (`DeviceTodo`), Clinical Decision (form 16 field → `PATCH {clinical}`; Recommend Evacuation/Hospital Referral isi field kosong; Submit = aksi `SUBMIT_CLINICAL`, hanya saat Escalated; read-only setelah submit), Medical Work Log. Layar lama `features/doctor/MyCasesPage` dan aksi ACCEPT/DECLINE penugasan: putuskan dipertahankan atau dihapus (web tidak punya terima/tolak).
+
+Catatan UI shell (4 Des): footer sidebar = "v0.1 · MEDSA" (§6.8); nama, role, Ganti peran, Keluar pindah ke menu profil kanan atas (`ProfileMenu` di `layouts/AppShell.tsx`). Company = `ref_codes` grup `COMPANY`, dikelola di Master data → Kode operasional (tanpa tabel sendiri, keputusan user).
 
 Catatan langkah 6:
 - Alarm Center masuk ke `/alarm-center`. Layar lama (catat telepon + laporan masuk tanpa case) pindah ke `/intake` (menu "Laporan masuk"); `/cases/:id` lama tetap ada.

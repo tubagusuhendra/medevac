@@ -178,12 +178,14 @@ describe('menu dokter sesuai mockup', () => {
     expect(within(nav).queryByLabelText(/perlu ditangani/)).not.toBeInTheDocument()
   })
 
-  it('shows initials, name and "Dokter MEDSA" in the user card', async () => {
+  it('shows initials and name in the profile chip, "Dokter MEDSA" in its menu; sidebar footer is the version', async () => {
     render(<App />)
-    const nav = await screen.findByRole('navigation', { name: 'Menu utama' })
-    expect(within(nav).getByText('dr. Andi')).toBeInTheDocument()
-    expect(within(nav).getByText('Dokter MEDSA')).toBeInTheDocument()
-    expect(within(nav).getByText('DA')).toBeInTheDocument()
+    const chip = await screen.findByRole('button', { name: 'Menu profil dr. Andi' })
+    expect(within(chip).getByText('DA')).toBeInTheDocument()
+    await userEvent.click(chip)
+    expect(within(screen.getByRole('menu', { name: 'Profil' })).getByText(/Dokter MEDSA/)).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: 'Menu utama' })
+    expect(within(nav).getByText('v0.1 · MEDSA')).toBeInTheDocument()
   })
 })
 
@@ -203,9 +205,8 @@ describe('sidebar yang bisa diciutkan', () => {
     const open = within(nav).getByRole('button', { name: 'Buka menu samping' })
     expect(open).toHaveAttribute('aria-expanded', 'false')
     expect(localStorage.getItem('medsa.sidebar.collapsed')).toBe('1')
-    // Text is hidden visually only: links and the sign-out button keep their accessible names.
+    // Text is hidden visually only: links keep their accessible names.
     expect(within(nav).getByRole('link', { name: /Konsultasi dokter/ })).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: 'Keluar' })).toBeInTheDocument()
     await userEvent.click(open)
     expect(within(nav).getByRole('button', { name: 'Ciutkan menu samping' })).toBeInTheDocument()
     expect(localStorage.getItem('medsa.sidebar.collapsed')).toBe('0')
