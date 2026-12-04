@@ -1,0 +1,171 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { api, unwrap } from '../../api/client'
+import { DataTable } from '../../components/DataTable'
+import { ErrorNotice } from '../../components/ErrorNotice'
+import { PRIORITY, STATUS, type DisplayStatus, type Priority } from '../../components/tokens'
+import { useVessels } from '../cases/api'
+import { formatTime } from '../cases/labels'
+
+const STATUS_LABEL: Record<string, DisplayStatus> = {
+  NEW: 'New', ASSIGNED: 'Assigned', PENDING_INFORMATION: 'Pending Information', ESCALATED: 'Escalated',
+  IN_PROGRESS: 'In Progress', RESOLVED: 'Resolved', CLOSED: 'Closed',
+} // prettier-ignore
+
+function useReport<T>(path: string, params: Record<string, string | undefined>) {
+  return useQuery({
+    queryKey: ['reports', path, params],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- one tiny generic fetcher for 5 endpoints, not worth a schema import each
+    queryFn: () => unwrap((api.GET as any)(path, { params: { query: params } })) as Promise<T>,
+  })
+}
+
+type Summary = { total: number; new: number; pending_information: number; escalated: number; resolved: number; closed: number; critical_p1: number; evacuations_running: number }
+type CaseRow = { case_no: string; patient_name: string | null; nip: string | null; site_name: string | null; facility_type: string | null; classification_code: string; priority_code: Priority; severity_code: string; operational_status: string; assigned_doctor: string | null; alarm_decision: string | null; hospital: string | null; created_at: string; closed_at: string | null }
+type EvacRow = { case_no: string; evacuation_type: string | null; evacuation_status: string; from_location: string | null; hospital: string | null; eta: string | null; handover_at: string | null }
+type RefRow = { case_no: string; patient_name: string | null; hospital: string | null; hospital_contact: string | null; evacuation_status: string; handover_at: string | null }
+
+const card = 'rounded-[14px] border border-card-line bg-white p-4'
+const btn = 'h-10 rounded-lg border border-input-line bg-white px-4 text-sm font-semibold hover:border-primary'
+
+function exportReport(report: string, format: 'PDF' | 'EXCEL' | 'PRINT') {
+  void api.POST('/v1/reports/export', { body: { report: report as 'cases', format } })
+  if (format === 'PRINT' || format === 'PDF') window.print()
+}
+
+/** `/reports` (HANDOFF §6.6): KPI + tables, filters, exports recorded as audit (RPT-01/09).
+ * shortcut: 8 of 14 KPI (no SLA Breach/Evacuations/averages) and no SLA Report table (RPT-05-07) —
+ * those need per-stage timestamps `CaseReportRow` does not carry yet. Add when RPT-05..07 is built. */
+export function ReportsPage() {
+  const vessels = useVessels()
+  const [vesselId, setVesselId] = useState('')
+  const [priority, setPriority] = useState('')
+  const params = { vessel_id: vesselId || undefined }
+
+  const summary = useReport<Summary>('/v1/reports/summary', params)
+  const cases = useReport<CaseRow[]>('/v1/reports/cases', { ...params, priority_code: priority || undefined })
+  const evac = useReport<EvacRow[]>('/v1/reports/evacuations', params)
+  const refer = useReport<RefRow[]>('/v1/reports/referrals', params)
+
+  const kpi: [string, number | undefined][] = [
+    ['Total', summary.data?.total],
+    ['New', summary.data?.new],
+    ['Pending Info', summary.data?.pending_information],
+    ['Escalated', summary.data?.escalated],
+    ['Resolved', summary.data?.resolved],
+    ['Closed', summary.data?.closed],
+    ['Critical P1', summary.data?.critical_p1],
+    ['Evakuasi berjalan', summary.data?.evacuations_running],
+  ]
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold">Laporan Medical Incident</h1>
+          <p className="text-xs text-label">Reporting</p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => exportReport('cases', 'PDF')} className={btn}>
+            Export PDF
+          </button>
+          <button type="button" onClick={() => exportReport('cases', 'EXCEL')} className={btn}>
+            Export Excel
+          </button>
+          <button type="button" onClick={() => exportReport('cases', 'PRINT')} className={btn}>
+            Print
+          </button>
+        </div>
+      </div>
+
+      <div className={`${card} flex flex-wrap gap-2`}>
+        <select aria-label="Kapal" value={vesselId} onChange={(e) => setVesselId(e.target.value)} className="h-10 rounded-lg border border-input-line bg-white px-3 text-sm">
+          <option value="">Semua kapal</option>
+          {(vessels.data ?? []).map((v: { id: string; name: string }) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Prioritas" value={priority} onChange={(e) => setPriority(e.target.value)} className="h-10 rounded-lg border border-input-line bg-white px-3 text-sm">
+          <option value="">Semua prioritas</option>
+          {(['P1', 'P2', 'P3', 'P4'] as const).map((p) => (
+            <option key={p} value={p}>
+              {PRIORITY[p].label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <ErrorNotice error={summary.error ?? cases.error ?? evac.error ?? refer.error} />
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {kpi.map(([k, v]) => (
+          <div key={k} className={card}>
+            <p className="label-caps">{k}</p>
+            <p className="mt-1 text-2xl font-bold">{v ?? '—'}</p>
+          </div>
+        ))}
+      </div>
+
+      <section className={card}>
+        <h2 className="mb-3 font-semibold">Case Report</h2>
+        <DataTable
+          caption="Case Report"
+          rows={cases.data ?? []}
+          rowKey={(r) => r.case_no}
+          columns={[
+            { key: 'n', header: 'Case #', cell: (r) => r.case_no },
+            { key: 'p', header: 'Patient', cell: (r) => r.patient_name ?? '—' },
+            { key: 'nip', header: 'NIP', cell: (r) => r.nip ?? '—' },
+            { key: 'l', header: 'Location', cell: (r) => r.site_name ?? '—' },
+            { key: 'f', header: 'Facility', cell: (r) => r.facility_type ?? '—' },
+            { key: 'c', header: 'Classification', cell: (r) => r.classification_code },
+            { key: 'pr', header: 'Priority', cell: (r) => PRIORITY[r.priority_code].label },
+            { key: 'sv', header: 'Severity', cell: (r) => r.severity_code },
+            { key: 's', header: 'Status', cell: (r) => <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${STATUS[STATUS_LABEL[r.operational_status]]}`}>{STATUS_LABEL[r.operational_status]}</span> },
+            { key: 'd', header: 'Assigned Doctor', cell: (r) => r.assigned_doctor ?? '—' },
+            { key: 'ad', header: 'Alarm Decision', cell: (r) => r.alarm_decision ?? '—' },
+            { key: 'h', header: 'Hospital', cell: (r) => r.hospital ?? '—' },
+            { key: 'cr', header: 'Created', cell: (r) => formatTime(r.created_at) },
+            { key: 'cl', header: 'Closed', cell: (r) => (r.closed_at ? formatTime(r.closed_at) : '—') },
+          ]}
+        />
+      </section>
+
+      <section className={card}>
+        <h2 className="mb-3 font-semibold">Evacuation Report</h2>
+        <DataTable
+          caption="Evacuation Report"
+          rows={evac.data ?? []}
+          rowKey={(r) => r.case_no}
+          columns={[
+            { key: 'n', header: 'Case #', cell: (r) => r.case_no },
+            { key: 't', header: 'Type', cell: (r) => r.evacuation_type ?? '—' },
+            { key: 'f', header: 'From', cell: (r) => r.from_location ?? '—' },
+            { key: 'h', header: 'Hospital', cell: (r) => r.hospital ?? '—' },
+            { key: 'e', header: 'ETA', cell: (r) => r.eta ?? '—' },
+            { key: 's', header: 'Status', cell: (r) => r.evacuation_status },
+            { key: 'ho', header: 'Handover', cell: (r) => (r.handover_at ? formatTime(r.handover_at) : '—') },
+          ]}
+        />
+      </section>
+
+      <section className={card}>
+        <h2 className="mb-3 font-semibold">Hospital Referral</h2>
+        <DataTable
+          caption="Hospital Referral"
+          rows={refer.data ?? []}
+          rowKey={(r) => r.case_no}
+          columns={[
+            { key: 'n', header: 'Case #', cell: (r) => r.case_no },
+            { key: 'p', header: 'Patient', cell: (r) => r.patient_name ?? '—' },
+            { key: 'h', header: 'Hospital', cell: (r) => r.hospital ?? '—' },
+            { key: 'c', header: 'Contact', cell: (r) => r.hospital_contact ?? '—' },
+            { key: 's', header: 'Referral Status', cell: (r) => r.evacuation_status },
+            { key: 'ho', header: 'Handover Time', cell: (r) => (r.handover_at ? formatTime(r.handover_at) : '—') },
+          ]}
+        />
+      </section>
+    </div>
+  )
+}

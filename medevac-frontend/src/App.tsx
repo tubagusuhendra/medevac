@@ -8,6 +8,7 @@ import { ContextPage } from './features/auth/ContextPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { DoctorPage } from './features/doctor/DoctorPage'
 import { MasterPage } from './features/master/MasterPage'
+import { ReportsPage } from './features/reports/ReportsPage'
 import { SiteMedicPage } from './features/site-medic/SiteMedicPage'
 import { AlarmCenterPage } from './features/alarm-center/AlarmCenterPage'
 import { AppShell } from './layouts/AppShell'
@@ -41,6 +42,7 @@ function Home() {
   if (session?.context?.role_code === 'DOCTOR') return <Navigate to="/doctor" replace />
   // Site Medic's home is the field intake workspace (HANDOFF §6.2); Lapor Cepat stays in the menu.
   if (session?.context?.role_code === 'SITE_MEDIC') return <Navigate to="/site-medic" replace />
+  if (session?.context?.role_code === 'VIEWER') return <Navigate to="/reports" replace />
   return (
     <section className="rounded-lg border border-line-soft bg-white p-6">
       <h1 className="text-lg font-semibold">Halo, {session?.user.full_name}</h1>
@@ -96,6 +98,14 @@ export default function App() {
                 element={
                   <Guard stage="context" roles={['SITE_MEDIC']}>
                     <SiteMedicPage />
+                  </Guard>
+                }
+              />
+              <Route
+                path="reports"
+                element={
+                  <Guard stage="context" roles={['ALARM_CENTER', 'VIEWER']}>
+                    <ReportsPage />
                   </Guard>
                 }
               />

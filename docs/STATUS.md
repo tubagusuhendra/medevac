@@ -17,7 +17,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 2. `medevac-backend/.env` dari `.env.example` (isi DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`); buat key JWT sesuai komentar di `.env.example`. `.env` dan `.secrets/` tidak di-commit.
 3. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`).
 4. `cd medevac-frontend && npm ci`.
-5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 107; test layar lama ikut dihapus).
+5. Cek: `make lint && make test` harus hijau (terakhir: backend 213, frontend 110).
 
 ## Progres HANDOFF §8
 
@@ -33,14 +33,20 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 | 8 | Roles, Reports, Admin, Monitor (+ endpoint `/v1/reports/*`) | **Berikutnya** | |
 | 9 | E2E Playwright alur penuh | Belum | |
 
-## Langkah berikutnya (8) — Roles, Reports, Admin, Monitor
+## Langkah berikutnya (8 lanjutan) — Roles, Admin, Monitor
 
-Kerjakan §6.1, §6.5–§6.7:
-- `/` Roles: kartu role sesuai §6.1. Produksi: hanya konteks milik akun (pakai `session.contexts` + `/select-context` yang sudah ada); role switcher bebas + Reset data hanya `VITE_DEMO_MODE`.
-- `/monitor`: 8 KPI kosong + `DeviceTodo` besar (semua role).
-- `/reports` (Alarm Center, Viewer): backend `GET /v1/reports/summary` + `/v1/reports/{cases|evacuations|sla|referrals}` (scope kapal; Viewer tanpa identitas), 14 KPI, 4 tabel, Export PDF (print) / Excel (CSV) tercatat audit. Isi juga rata-rata waktu di Executive View Alarm Center dari endpoint ini.
-- `/admin`: kartu §6.7; "Rumah Sakit Rujukan" dan "Dokter Spesialis" dari data nyata; tautkan ke Master data yang sudah ada.
-- Sidebar §6.8: grup WORKSPACE (Roles, Monitor) dan SYSTEM (Reports, Admin) + badge jumlah per menu.
+Backend reports dan FE Reports sudah selesai (`/v1/reports/{summary,cases,evacuations,referrals,export}`, `/reports` halaman: 8 dari 14 KPI, 3 dari 4 tabel; shortcut tercatat di `ReportsPage.tsx` — SLA Report dan rata-rata waktu butuh timestamp per tahap, belum ada di `CaseReportRow`).
+
+Sisa §6.1, §6.5, §6.7:
+- `/` Roles: kartu role sesuai §6.1 (ganti fallback `Home()` untuk role tanpa halaman). Produksi: hanya `session.contexts` milik akun; role switcher bebas + Reset data hanya `VITE_DEMO_MODE`.
+- `/monitor`: 8 KPI kosong + `DeviceTodo` besar (semua role, menu WORKSPACE).
+- `/admin`: kartu §6.7 (Reset data demo, Sync DB, Monitor DB TODO, Users, Dokter Spesialis, Rumah Sakit Rujukan, Clinics, Beds, Vital thresholds, API keys, Alarm codes, User sessions); "Dokter Spesialis" dan "Rumah Sakit Rujukan" tautkan ke `features/master` yang sudah ada (jangan dibuat ulang).
+- Grup sidebar WORKSPACE (Roles, Monitor) belum ada; tambahkan di `layouts/AppShell.tsx` MENU untuk tiap role.
+
+Catatan langkah 8 (reports):
+- `/v1/reports/*`: scope kapal sama seperti `/v1/cases`; Viewer tidak pernah menerima `patient_name`/`nip`/`hospital`/`assigned_doctor`.
+- Role baca: ALARM_CENTER, VIEWER. Viewer home = `/reports`.
+- Export (`POST /v1/reports/export`) tercatat sebagai audit `EXPORT_REPORT`; FE Export PDF/Print memakai dialog print browser, Excel juga memanggil endpoint ini (CSV belum dibuat, `TODO`).
 
 Catatan langkah 7:
 - Dokter masuk ke `/doctor`. Antrean dari `GET /v1/doctors/me/cases` (ditambah `priority_code`, `severity_code`, `patient_name`, `site_name`, `clinical_submitted`); hanya penugasan aktif dengan status Escalated/In Progress.

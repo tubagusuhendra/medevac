@@ -70,6 +70,14 @@ export function useCaseEvents(caseId: string | null) {
   })
 }
 
+export function useVessels() {
+  return useQuery({
+    queryKey: ['vessels'],
+    queryFn: () => unwrap(api.GET('/v1/vessels')),
+    staleTime: 5 * 60_000,
+  })
+}
+
 /** Option list of one `ref_codes` group (e.g. COMPANY), ordered by the backend. */
 export function useRefCodes(group: string) {
   return useQuery({
