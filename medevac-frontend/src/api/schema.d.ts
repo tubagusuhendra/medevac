@@ -658,6 +658,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 14 KPI Reports (RPT-02) */
+        get: operations["get_summary_v1_reports_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tabel Case Report (RPT-03) */
+        get: operations["get_cases_report_v1_reports_cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/evacuations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tabel Evacuation Report (RPT-04) */
+        get: operations["get_evacuations_report_v1_reports_evacuations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/referrals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tabel Hospital Referral (RPT-08) */
+        get: operations["get_referrals_report_v1_reports_referrals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Catat ekspor laporan ke audit (RPT-01) */
+        post: operations["record_export_v1_reports_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -806,6 +891,19 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[SummaryOut] */
+        ApiResponse_SummaryOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["SummaryOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[VesselDetailOut] */
         ApiResponse_VesselDetailOut_: {
             /**
@@ -902,6 +1000,34 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[list[CaseReportRow]] */
+        ApiResponse_list_CaseReportRow__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["CaseReportRow"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[EvacuationReportRow]] */
+        ApiResponse_list_EvacuationReportRow__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["EvacuationReportRow"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[list[FacilityOut]] */
         ApiResponse_list_FacilityOut__: {
             /**
@@ -913,6 +1039,20 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["FacilityOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[HospitalReferralRow]] */
+        ApiResponse_list_HospitalReferralRow__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["HospitalReferralRow"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1584,6 +1724,52 @@ export interface components {
             case_no: string;
         };
         /**
+         * CaseReportRow
+         * @description RPT-03. `patient_name`/`nip` null for Viewer (CLAUDE.md rule 3).
+         */
+        CaseReportRow: {
+            /** Case No */
+            case_no: string;
+            /**
+             * Patient Name
+             * @example Ahmad Suryanto
+             */
+            patient_name?: string | null;
+            /** Nip */
+            nip?: string | null;
+            /** Site Name */
+            site_name?: string | null;
+            /** Facility Type */
+            facility_type?: string | null;
+            /** Lat */
+            lat?: number | null;
+            /** Lng */
+            lng?: number | null;
+            /** Location Source */
+            location_source?: string | null;
+            /** Classification Code */
+            classification_code: string;
+            /** Priority Code */
+            priority_code: string;
+            /** Severity Code */
+            severity_code: string;
+            /** Operational Status */
+            operational_status: string;
+            /** Assigned Doctor */
+            assigned_doctor?: string | null;
+            /** Alarm Decision */
+            alarm_decision?: string | null;
+            /** Hospital */
+            hospital?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Closed At */
+            closed_at: string | null;
+        };
+        /**
          * CaseUpdateIn
          * @description Site Medic: patient, vital, geo, field_situation, classification_code (while editable).
          *     Alarm Center: review, evacuation. Doctor: clinical (until submitted). Keys merge.
@@ -1760,6 +1946,26 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * EvacuationReportRow
+         * @description RPT-04.
+         */
+        EvacuationReportRow: {
+            /** Case No */
+            case_no: string;
+            /** Evacuation Type */
+            evacuation_type: string | null;
+            /** Evacuation Status */
+            evacuation_status: string;
+            /** From Location */
+            from_location: string | null;
+            /** Hospital */
+            hospital: string | null;
+            /** Eta */
+            eta: string | null;
+            /** Handover At */
+            handover_at: string | null;
+        };
         /** EvacuationSection */
         EvacuationSection: {
             /** Type */
@@ -1778,6 +1984,19 @@ export interface components {
             pic?: string | null;
             /** Notes */
             notes?: string | null;
+        };
+        /** ExportIn */
+        ExportIn: {
+            /**
+             * Report
+             * @enum {string}
+             */
+            report: "cases" | "evacuations" | "sla" | "referrals" | "summary";
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "PDF" | "EXCEL" | "PRINT";
         };
         /** FacilityCreateIn */
         FacilityCreateIn: {
@@ -1986,6 +2205,24 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HospitalReferralRow
+         * @description RPT-08.
+         */
+        HospitalReferralRow: {
+            /** Case No */
+            case_no: string;
+            /** Patient Name */
+            patient_name: string | null;
+            /** Hospital */
+            hospital: string | null;
+            /** Hospital Contact */
+            hospital_contact: string | null;
+            /** Evacuation Status */
+            evacuation_status: string;
+            /** Handover At */
+            handover_at: string | null;
         };
         /** IntakeCancelIn */
         IntakeCancelIn: {
@@ -2480,6 +2717,25 @@ export interface components {
             context: components["schemas"]["ContextOut"] | null;
             /** Contexts */
             contexts: components["schemas"]["ContextOut"][];
+        };
+        /** SummaryOut */
+        SummaryOut: {
+            /** Total */
+            total: number;
+            /** New */
+            new: number;
+            /** Pending Information */
+            pending_information: number;
+            /** Escalated */
+            escalated: number;
+            /** Resolved */
+            resolved: number;
+            /** Closed */
+            closed: number;
+            /** Critical P1 */
+            critical_p1: number;
+            /** Evacuations Running */
+            evacuations_running: number;
         };
         /** UserOut */
         UserOut: {
@@ -4467,6 +4723,172 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_RefCodeMasterOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_summary_v1_reports_summary_get: {
+        parameters: {
+            query?: {
+                vessel_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SummaryOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cases_report_v1_reports_cases_get: {
+        parameters: {
+            query?: {
+                vessel_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+                priority_code?: ("P1" | "P2" | "P3" | "P4") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_CaseReportRow__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_evacuations_report_v1_reports_evacuations_get: {
+        parameters: {
+            query?: {
+                vessel_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_EvacuationReportRow__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_referrals_report_v1_reports_referrals_get: {
+        parameters: {
+            query?: {
+                vessel_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_HospitalReferralRow__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_export_v1_reports_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NoneType_"];
                 };
             };
             /** @description Validation Error */
