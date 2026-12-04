@@ -26,10 +26,9 @@ const MENU: Record<string, Group[]> = {
   ALARM_CENTER: [
     {
       title: 'Clinical Ops',
-      items: [
-        { to: '/alarm-center', label: 'Alarm Center', icon: 'siren' },
-      ],
+      items: [{ to: '/alarm-center', label: 'Alarm Center', icon: 'siren' }],
     },
+    { title: 'System', items: [{ to: '/reports', label: 'Reports', icon: 'report' }] },
   ],
   SITE_MEDIC: [
     {
@@ -42,7 +41,7 @@ const MENU: Record<string, Group[]> = {
   DOCTOR: [{ title: 'Clinical Ops', items: [{ to: '/doctor', label: 'Doctor', icon: 'pulse' }] }],
   PJ_KLINIK: [{ title: 'RME', items: [{ to: '/', label: 'Kelengkapan RME', icon: 'file' }] }],
   ADMIN: [{ title: 'System', items: [{ to: '/master', label: 'Master data', icon: 'database', prefix: true }] }],
-  VIEWER: [{ title: 'System', items: [{ to: '/', label: 'Status kasus', icon: 'report' }] }],
+  VIEWER: [{ title: 'System', items: [{ to: '/reports', label: 'Status kasus', icon: 'report' }] }],
 }
 
 /** "[Operator 1]" -> "O1", "dr. Andi" -> "DA": first letters of the first two words, ignoring brackets. */
