@@ -154,10 +154,10 @@ describe('menu dokter sesuai mockup', () => {
     case_status: 'IN_PROGRESS',
   })
 
-  it('has the group "Klinis" with "Konsultasi dokter" and a disabled "Kelengkapan RME"', async () => {
+  it('has the group "Clinical Ops" with "Konsultasi dokter" and a disabled "Kelengkapan RME"', async () => {
     render(<App />)
     const nav = await screen.findByRole('navigation', { name: 'Menu utama' })
-    expect(within(nav).getByRole('heading', { name: 'Klinis' })).toBeInTheDocument()
+    expect(within(nav).getByRole('heading', { name: 'Clinical Ops' })).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: /Konsultasi dokter/ })).toBeInTheDocument()
     // The label sits next to the icon inside the disabled item (aria-disabled is on that wrapper).
     expect(within(nav).getByText('Kelengkapan RME').closest('[aria-disabled]')).toHaveAttribute('aria-disabled', 'true')
