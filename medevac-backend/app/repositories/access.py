@@ -44,6 +44,13 @@ def revoke_family(db: Session, family_id: uuid.UUID, now: datetime) -> None:
     )
 
 
+def full_names(db: Session, user_ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
+    if not user_ids:
+        return {}
+    rows = db.execute(select(User.id, User.full_name).where(User.id.in_(user_ids))).all()
+    return dict(rows)
+
+
 def add_audit(
     db: Session,
     action: str,
