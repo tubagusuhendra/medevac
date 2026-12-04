@@ -18,11 +18,8 @@ from app.core.db import engine
 NOW = datetime.now(UTC)
 VESSELS = [(f"VSL-00{i}", f"[Kapal {i}]") for i in range(1, 6)]
 
-# TODO(SOP): priority codes not decided (Rancangan Teknis "Keputusan terbuka"); placeholders.
+# PRIORITY, CASE_CLASSIFICATION, COMPANY, SITE_FACILITY_TYPE, LOCATION_SOURCE come from migration 010.
 REF_CODES = [
-    ("PRIORITY", "RED", "Merah", 1),
-    ("PRIORITY", "YELLOW", "Kuning", 2),
-    ("PRIORITY", "GREEN", "Hijau", 3),
     ("MEASURE", "BP_SYS", "Tekanan darah sistolik (mmHg)", 1),
     ("MEASURE", "BP_DIA", "Tekanan darah diastolik (mmHg)", 2),
     ("MEASURE", "HR", "Nadi (x/mnt)", 3),

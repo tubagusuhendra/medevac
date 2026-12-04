@@ -84,10 +84,10 @@ def _err(resp: Any) -> tuple[int, str]:
 
 
 def test_state_machine_rejects_unknown_pairs() -> None:
-    assert case_transition("CLAIM", "AWAITING_PIC") == "IN_PROGRESS"
-    assert ("CLAIM", "NEW_REPORT") not in CASE_TRANSITIONS
+    assert case_transition("CLAIM", "NEW", "ALARM_REVIEW") == ("ASSIGNED", "ALARM_REVIEW")
+    assert ("CLAIM", "ASSIGNED") not in CASE_TRANSITIONS
     with pytest.raises(AppError) as e:
-        case_transition("CLOSE", "IN_PROGRESS")
+        case_transition("CLOSE", "IN_PROGRESS", "EVACUATION")
     assert e.value.status == 422 and e.value.code == "INVALID_TRANSITION"
 
 
@@ -104,7 +104,7 @@ def test_full_lifecycle_writes_events_audit_outbox(
 
     resp = client.post("/v1/cases", json={"intake_report_id": intake["id"]}, headers=alarm)
     case = resp.json()["data"]
-    assert case["operational_status"] == "NEW_REPORT" and case["case_no"].startswith("MDS-")
+    assert case["operational_status"] == "NEW" and case["case_no"].startswith("MED-")
     assert datetime.fromisoformat(case["reported_at"]) == reported
     assert case["created_at"].endswith("Z") or case["created_at"].endswith("+00:00")
 
@@ -112,32 +112,29 @@ def test_full_lifecycle_writes_events_audit_outbox(
     steps: list[dict[str, Any]] = [
         {"action": "VERIFY_VESSEL", "vessel_id": str(vessel)},
         {"action": "CLAIM"},
-        {"action": "CHANGE_PRIORITY", "priority_code": "RED", "reason": "Memburuk"},
-        {"action": "MARK_READY"},
-        {"action": "RESUME", "reason": "Pasien kembali mengeluh"},
-        {"action": "MARK_READY"},
-        {"action": "CLOSE", "reason": "Selesai", "follow_up": "Kontrol di pelabuhan berikut"},
+        {"action": "RESOLVE"},
+        {"action": "CLOSE", "reason": "Selesai, kontrol di pelabuhan berikut"},
         {"action": "REOPEN", "reason": "Gejala muncul lagi"},
     ]
     for step in steps:
         r = _act(client, alarm, cid, **step)
         assert r.status_code == 200, (step, r.json())
     final = r.json()["data"]
-    assert final["operational_status"] == "IN_PROGRESS" and final["priority_code"] == "RED"
+    assert final["operational_status"] == "ASSIGNED" and final["workflow"] == "ALARM_REVIEW"
     assert final["pic"] is not None and final["vessel"]["id"] == str(vessel)
 
     events = client.get(f"/v1/cases/{cid}/events", headers=alarm).json()["data"]
     assert [e["event_type"] for e in events] == ["CREATE"] + [s["action"] for s in steps]
     case_uuid = uuid.UUID(cid)
     audits = db.scalars(select(AuditEvent.action).where(AuditEvent.entity_id == case_uuid)).all()
-    assert "CASE_CLAIM" in audits and "CASE_CLOSE" in audits
+    assert "CLAIM_CASE" in audits and "CLOSE_CASE" in audits
     outbox = db.scalars(select(OutboxEvent.event_type).where(OutboxEvent.aggregate_id == case_uuid))
     assert "case.claim" in outbox.all()
 
 
 def test_create_case_with_vessel_and_claim(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
     case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
-    assert case["operational_status"] == "IN_PROGRESS" and case["pic"] is not None
+    assert case["operational_status"] == "ASSIGNED" and case["pic"] is not None
 
 
 def test_event_at_separate_from_entered_at(
@@ -168,7 +165,7 @@ def test_invalid_transition_and_reason_required(
     client: TestClient, alarm: H, vessel: uuid.UUID
 ) -> None:
     case = _case(client, alarm, None)
-    assert _err(_act(client, alarm, case["id"], action="CLAIM")) == (422, "INVALID_TRANSITION")
+    assert _err(_act(client, alarm, case["id"], action="RESOLVE")) == (422, "INVALID_TRANSITION")
     _act(client, alarm, case["id"], action="VERIFY_VESSEL", vessel_id=str(vessel))
     _act(client, alarm, case["id"], action="CLAIM")
     assert _err(_act(client, alarm, case["id"], action="TAKEOVER")) == (422, "REASON_REQUIRED")
@@ -184,50 +181,18 @@ def test_claim_twice_is_409(client: TestClient, db: Session, vessel: uuid.UUID) 
     assert _err(_act(client, b, case["id"], action="CLAIM")) == (409, "CASE_ALREADY_CLAIMED")
 
 
-def test_takeover_moves_pic_and_mark_ready_only_by_pic(
-    client: TestClient, db: Session, vessel: uuid.UUID
-) -> None:
+def test_takeover_moves_pic(client: TestClient, db: Session, vessel: uuid.UUID) -> None:
     a, b = _auth(db, "ALARM_CENTER"), _auth(db, "ALARM_CENTER")
     case = _case(client, a, None, vessel_id=str(vessel), claim=True)
-    assert _err(_act(client, b, case["id"], action="MARK_READY")) == (403, "NOT_PIC")
     r = _act(client, b, case["id"], action="TAKEOVER", reason="Serah terima shift")
     assert r.status_code == 200 and r.json()["data"]["pic"]["id"] != case["pic"]["id"]
-    assert _act(client, b, case["id"], action="MARK_READY").status_code == 200
+    assert _act(client, b, case["id"], action="RESOLVE").status_code == 200
 
 
-def test_mark_ready_blocked_by_active_doctor_and_medevac(
-    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
-) -> None:
+def test_close_requires_closure_notes(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
     case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
-    uid, _ = _scope(db, "DOCTOR", None)
-    db.execute(text("INSERT INTO doctor_profiles (user_id) VALUES (:u)"), {"u": uid})
-    db.execute(
-        text("INSERT INTO doctor_assignments (case_id, doctor_id, assigned_by, assigned_at) "
-             "VALUES (:c, :d, :d, now())"), {"c": case["id"], "d": uid},
-    )  # fmt: skip
-    assert _err(_act(client, alarm, case["id"], action="MARK_READY")) == (
-        422, "CONSULTATION_ACTIVE",
-    )  # fmt: skip
-    db.execute(text("UPDATE doctor_assignments SET status = 'COMPLETED' WHERE case_id = :c"),
-               {"c": case["id"]})  # fmt: skip
-    db.execute(text("INSERT INTO medevac_requests (case_id, recommended_by) VALUES (:c, :d)"),
-               {"c": case["id"], "d": uid})  # fmt: skip
-    assert _err(_act(client, alarm, case["id"], action="MARK_READY")) == (422, "MEDEVAC_RUNNING")
-
-
-def test_unknown_priority_rejected(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
-    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
-    r = _act(client, alarm, case["id"], action="CHANGE_PRIORITY", priority_code="PURPLE",
-             reason="x")  # fmt: skip
-    assert _err(r) == (422, "VALIDATION_ERROR")
-
-
-def test_close_requires_follow_up(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
-    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
-    _act(client, alarm, case["id"], action="MARK_READY")
-    assert _err(_act(client, alarm, case["id"], action="CLOSE", reason="ok")) == (
-        422, "VALIDATION_ERROR",
-    )  # fmt: skip
+    _act(client, alarm, case["id"], action="RESOLVE")
+    assert _err(_act(client, alarm, case["id"], action="CLOSE")) == (422, "REASON_REQUIRED")
 
 
 def test_intake_cannot_be_linked_twice(client: TestClient, alarm: H) -> None:
@@ -368,7 +333,7 @@ def test_list_filters_and_cursor(client: TestClient, db: Session, alarm: H) -> N
     assert sorted(got) == sorted(c["id"] for c in made) and len(set(got)) == 3
     assert page2["meta"]["next_cursor"] is None
 
-    waiting = client.get("/v1/cases?status=AWAITING_PIC", headers=scoped).json()["data"]
+    waiting = client.get("/v1/cases?status=NEW", headers=scoped).json()["data"]
     assert {c["id"] for c in waiting} == {made[1]["id"], made[2]["id"]}
     assert _err(client.get("/v1/cases?cursor=bad", headers=scoped)) == (422, "VALIDATION_ERROR")
 
@@ -424,8 +389,8 @@ def test_parallel_claim_one_wins(engine: Engine) -> None:
         v = _vessel(c)
         actors = [_scope(c, "ALARM_CENTER", None) for _ in range(2)]
         creator = actors[0][0]
-        cid = c.execute(text("INSERT INTO cases (vessel_id, operational_status, created_by) "
-                             "VALUES (:v, 'AWAITING_PIC', :u) RETURNING id"),
+        cid = c.execute(text("INSERT INTO cases (vessel_id, created_by, workflow, submitted_at) "
+                             "VALUES (:v, :u, 'ALARM_REVIEW', now()) RETURNING id"),
                         {"v": v, "u": creator}).scalar_one()  # fmt: skip
 
     barrier = threading.Barrier(2)
@@ -466,9 +431,9 @@ def test_closed_at_stops_the_duration_and_reopen_restarts_it(
     assert case["closed_at"] is None
     assert client.get(f"/v1/cases/{cid}", headers=alarm).json()["data"]["closed_at"] is None
 
-    _act(client, alarm, cid, action="MARK_READY")
+    _act(client, alarm, cid, action="RESOLVE")
     closed_at = datetime.now(UTC) - timedelta(minutes=3)  # operator reports it closed 3 min ago
-    r = _act(client, alarm, cid, action="CLOSE", reason="Selesai", follow_up="Kontrol",
+    r = _act(client, alarm, cid, action="CLOSE", reason="Selesai",
              event_at=closed_at.isoformat(), time_source="REPORTED")  # fmt: skip
     assert r.status_code == 200
     # The CLOSE response itself already carries the stop time, not the pre-close value.
@@ -483,8 +448,8 @@ def test_closed_at_stops_the_duration_and_reopen_restarts_it(
     assert client.get(f"/v1/cases/{cid}", headers=alarm).json()["data"]["closed_at"] is None
 
     # Closing a second time uses the latest CLOSE, not the first one.
-    _act(client, alarm, cid, action="MARK_READY")
-    _act(client, alarm, cid, action="CLOSE", reason="Selesai lagi", follow_up="Kontrol")
+    _act(client, alarm, cid, action="RESOLVE")
+    _act(client, alarm, cid, action="CLOSE", reason="Selesai lagi")
     second = client.get(f"/v1/cases/{cid}", headers=alarm).json()["data"]["closed_at"]
     assert datetime.fromisoformat(second) > closed_at
 

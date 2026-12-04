@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from app.auth.deps import DbDep, Principal, require_role
 from app.core.errors import AppError
 from app.core.response import ApiResponse, PageMeta, ok
-from app.domain.state_machines import CaseAction, CaseStatus
+from app.domain.state_machines import CaseAction, CaseStatus, EvacuationStatus, Workflow
 from app.models.cases import Case, CaseEvent
 from app.repositories import assignments as assign_repo
 from app.repositories import cases as repo
@@ -28,6 +28,7 @@ Uuid = uuid.UUID
 # Doctors get case access through assignments (D7); Admin never reads case content.
 CASE_READERS = ("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK", "VIEWER")
 AlarmCenter = Annotated[Principal, Depends(require_role("ALARM_CENTER"))]
+SiteMedic = Annotated[Principal, Depends(require_role("SITE_MEDIC"))]
 Reporter = Annotated[Principal, Depends(require_role("SITE_MEDIC", "ALARM_CENTER"))]
 CaseReader = Annotated[Principal, Depends(require_role(*CASE_READERS))]
 # Doctors read only the cases assigned to them (visible_case checks the assignment).
@@ -308,6 +309,115 @@ def cancel_intake(
 
 # ---------------------------------------------------------------- cases
 
+Priority = Literal["P1", "P2", "P3", "P4"]
+Severity = Literal["CRITICAL", "OBSERVATION", "STABLE"]
+Txt = Annotated[str, Field(max_length=200)]
+Long = Annotated[str, Field(max_length=4000)]
+# Roles that may run at least one case action; the service checks the action per role.
+CaseActor = Annotated[Principal, Depends(require_role("SITE_MEDIC", "ALARM_CENTER", "DOCTOR"))]
+AuditReader = Annotated[Principal, Depends(require_role("ALARM_CENTER", "PJ_KLINIK"))]
+
+
+class _Section(BaseModel):
+    """Form section stored as JSONB. Every field optional; PATCH merges the keys sent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class PatientSection(_Section):
+    name: Txt | None = Field(None, description="Nama Karyawan")
+    employee_id: Txt | None = Field(None, description="Nomor Induk Pekerja")
+    company: Txt | None = Field(None, description="ref_codes COMPANY")
+    age: int | None = Field(None, ge=0, le=120)
+    has_allergies: bool | None = None
+    allergies: Long | None = None
+    has_medications: bool | None = None
+    medications: Long | None = None
+    past_history: Long | None = None
+    last_meal: Txt | None = None
+    events: Long | None = Field(None, description="Events / kronologi / mekanisme trauma")
+
+
+class VitalSection(_Section):
+    """Manual snapshot (live device data = TODO). Free text as typed, e.g. bp "90/60"."""
+
+    hr: Txt | None = None
+    bp: Txt | None = None
+    spo2: Txt | None = None
+    rr: Txt | None = None
+    temp: Txt | None = None
+    ekg: list[Txt] | None = Field(None, max_length=6, description="EKG channel 1-6")
+
+
+class GeoSection(_Section):
+    site_name: Txt | None = Field(None, description="Nama Lokasi / Site Name")
+    facility_type: Txt | None = Field(None, description="ref_codes SITE_FACILITY_TYPE")
+    source: Txt | None = Field(None, description="ref_codes LOCATION_SOURCE")
+    lat: float | None = Field(None, ge=-90, le=90)
+    lng: float | None = Field(None, ge=-180, le=180)
+    accuracy_m: float | None = Field(None, ge=0)
+    measured_at: AwareDatetime | None = Field(None, description="Waktu fix lokasi")
+
+
+class FieldSituationSection(_Section):
+    incident_at: AwareDatetime | None = Field(None, description="Waktu kejadian")
+    condition: Long | None = None
+    chronology: Long | None = None
+    env_risk: Long | None = None
+    evac_access: Long | None = None
+
+
+class ReviewSection(_Section):
+    classification: Txt | None = Field(None, description="ref_codes CASE_CLASSIFICATION")
+    priority: Priority | None = None
+    severity: Severity | None = None
+    case_type: Txt | None = None
+    decision: (
+        Literal[
+            "RESOLVE_BY_ALARM_CENTER",
+            "REQUEST_MORE_INFORMATION",
+            "ESCALATE_TO_DOCTOR",
+            "PROCEED_TO_EVACUATION",
+        ]
+        | None
+    ) = None
+    review_notes: Long | None = None
+    escalation_reason: Long | None = None
+    assigned_doctor_id: Uuid | None = None
+    notes_for_doctor: Long | None = None
+    notes_for_site_medic: Long | None = None
+    closure_notes: Long | None = None
+
+
+class ClinicalSection(_Section):
+    clinical_notes: Long | None = None
+    remote_exam: Long | None = None
+    diagnosis_primary: Long | None = None
+    diagnosis_differential: Long | None = None
+    risk_level: Literal["LOW", "MODERATE", "HIGH"] | None = None
+    emergency_classification: Literal["IMMEDIATE", "URGENT", "DELAYED"] | None = None
+    medication_instruction: Long | None = None
+    dose: Txt | None = None
+    administration_method: Txt | None = None
+    drug_safety_notes: Long | None = None
+    execution_instruction: Long | None = None
+    monitoring_instruction: Long | None = None
+    stabilization_instruction: Long | None = None
+    evacuation_recommendation: Long | None = None
+    hospital_referral_recommendation: Long | None = None
+    priority_notes: Long | None = None
+
+
+class EvacuationSection(_Section):
+    type: Literal["AMBULANCE", "HELICOPTER", "MARINE_VESSEL"] | None = None
+    from_location: Txt | None = None
+    to_location: Txt | None = None
+    hospital: Txt | None = None
+    hospital_contact: Txt | None = None
+    eta: Txt | None = None
+    pic: Txt | None = None
+    notes: Long | None = None
+
 
 class UserRef(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -332,12 +442,23 @@ class CaseOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: Uuid
-    case_no: str = Field(examples=["MDS-2026-000014"])
+    case_no: str = Field(examples=["MED-2026-000014"])
+    source: Literal["SITE_MEDIC", "ALARM_CENTER"]
     vessel: VesselOut | None = Field(description="null = kapal belum terverifikasi")
-    priority_code: str | None = Field(examples=["RED"])
     operational_status: CaseStatus
+    workflow: Workflow
+    priority_code: Priority
+    severity_code: Severity
+    classification_code: str = Field(examples=["TRAUMA"])
+    evacuation_status: EvacuationStatus
+    patient_name: str | None = Field(None, description="null untuk Viewer (tanpa identitas)")
+    site_name: str | None = None
     pic: UserRef | None
+    creator: UserRef = Field(description="Pembuat kasus (Created by)")
     related_case_id: Uuid | None
+    submitted_at: datetime | None = Field(description="null = draft Site Medic")
+    info_returned_at: datetime | None = Field(description="Terisi = tampil 'Info Returned'")
+    clinical_submitted_at: datetime | None
     reported_at: datetime | None = Field(description="Laporan pertama; awal durasi antrean")
     closed_at: datetime | None = Field(
         description="Waktu kasus ditutup; akhir durasi antrean. null selama kasus belum ditutup"
@@ -360,9 +481,45 @@ class PositionOut(BaseModel):
 
 
 class CaseDetailOut(CaseOut):
+    """Sections are null for Viewer (no patient identity or clinical content, CLAUDE.md rule 3)."""
+
     position: PositionOut | None = Field(
         description="Snapshot posisi terakhir; null = posisi belum tersedia"
     )
+    patient: PatientSection | None = None
+    vital: VitalSection | None = None
+    geo: GeoSection | None = None
+    field_situation: FieldSituationSection | None = None
+    review: ReviewSection | None = None
+    clinical: ClinicalSection | None = None
+    evacuation: EvacuationSection | None = None
+
+
+class CaseUpdateIn(BaseModel):
+    """Site Medic: patient, vital, geo, field_situation, classification_code (while editable).
+    Alarm Center: review, evacuation. Doctor: clinical (until submitted). Keys merge."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "examples": [
+                {
+                    "patient": {"name": "[Pasien sintetis]", "age": 34},
+                    "geo": {"site_name": "Alpha"},
+                },
+                {"review": {"priority": "P1", "severity": "CRITICAL", "review_notes": "x"}},
+            ]
+        },
+    )
+
+    patient: PatientSection | None = None
+    vital: VitalSection | None = None
+    geo: GeoSection | None = None
+    field_situation: FieldSituationSection | None = None
+    classification_code: Txt | None = None
+    review: ReviewSection | None = None
+    clinical: ClinicalSection | None = None
+    evacuation: EvacuationSection | None = None
 
 
 class PositionIn(BaseModel):
@@ -375,33 +532,37 @@ class PositionIn(BaseModel):
 class CaseCreateIn(BaseModel):
     intake_report_id: Uuid
     vessel_id: Uuid | None = Field(None, description="Diisi = VERIFY_VESSEL sekaligus")
-    priority_code: str | None = Field(None, examples=["YELLOW"])
+    priority_code: Priority | None = Field(None, examples=["P2"], description="null = P3")
     related_case_id: Uuid | None = Field(None, description="Kasus lain dari kejadian yang sama")
     claim: bool = Field(False, description="Simpan dan ambil kasus (butuh vessel_id)")
 
 
 class CaseActionIn(BaseModel):
     action: CaseAction
-    reason: str | None = Field(None, max_length=1000)
+    reason: str | None = Field(
+        None, max_length=4000, description="Wajib: CLOSE (= Closure Notes), TAKEOVER, REOPEN"
+    )
     event_at: AwareDatetime | None = Field(None, description="null = sekarang (SYSTEM)")
     time_source: Literal["REPORTED", "ESTIMATED"] | None = None
     vessel_id: Uuid | None = Field(None, description="VERIFY_VESSEL")
-    priority_code: str | None = Field(None, description="CHANGE_PRIORITY")
-    follow_up: str | None = Field(
-        None, max_length=1000, description="CLOSE: keputusan tindak lanjut"
-    )
+    doctor_id: Uuid | None = Field(None, description="ESCALATE; null = review.assigned_doctor_id")
+    evacuation_status: EvacuationStatus | None = Field(None, description="UPDATE_EVACUATION")
 
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
                 {"action": "CLAIM"},
-                {"action": "CHANGE_PRIORITY", "priority_code": "RED", "reason": "Kondisi memburuk"},
+                {"action": "ESCALATE", "doctor_id": "0193a1f2-0000-7000-8000-0000000000d1"},
+                {"action": "UPDATE_EVACUATION", "evacuation_status": "PATIENT_PICKED_UP"},
+                {"action": "CLOSE", "reason": "[Sintetis] Pasien stabil, kembali bekerja"},
             ]
         }
     )
 
 
 class CaseEventOut(BaseModel):
+    """Timeline entry."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: Uuid
@@ -412,6 +573,51 @@ class CaseEventOut(BaseModel):
     actor: UserRef
     reason: str | None
     data: dict[str, Any]
+
+
+WorkLogType = Literal[
+    "ASSESSMENT_UPDATE",
+    "ALARM_CENTER_REVIEW",
+    "ESCALATION",
+    "CLINICAL_DECISION",
+    "EVACUATION_COORDINATION",
+    "HOSPITAL_HANDOVER",
+    "CLOSURE",
+]
+
+
+class WorkLogIn(BaseModel):
+    entry_type: WorkLogType
+    notes: str = Field(min_length=1, max_length=4000, examples=["[Sintetis] Pasien dipantau"])
+    event_at: AwareDatetime | None = Field(None, description="null = sekarang (SYSTEM)")
+    time_source: Literal["REPORTED", "ESTIMATED"] | None = None
+
+
+class WorkLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    entry_type: WorkLogType
+    notes: str
+    actor: UserRef
+    role_code: str
+    event_at: datetime
+    entered_at: datetime
+    time_source: str
+
+
+class AuditOut(BaseModel):
+    """Audit Trail row. IP/device columns of the web are not recorded yet (null)."""
+
+    id: Uuid
+    occurred_at: datetime
+    actor_name: str | None
+    role_code: str | None
+    action: str = Field(examples=["CLAIM_CASE"])
+    field: str | None
+    previous: str | None
+    next: str | None
+    ip: str | None
 
 
 def _doctor(a: Any) -> DoctorRef | None:
@@ -426,13 +632,20 @@ def _doctor(a: Any) -> DoctorRef | None:
     )
 
 
-def _case(c: Case, active: Any = None) -> CaseOut:
+def _viewer(p: Principal) -> bool:
+    return p.scope is not None and p.scope.role_code == "VIEWER"
+
+
+def _case(c: Case, p: Principal, active: Any = None) -> CaseOut:
     out = CaseOut.model_validate(c)
+    if not _viewer(p):
+        out.patient_name = c.patient.get("name")
+        out.site_name = c.geo.get("site_name")
     out.doctor = _doctor(active)
     return out
 
 
-@router.post("/cases", status_code=201, summary="Buka kasus dari laporan masuk")
+@router.post("/cases", status_code=201, summary="Buka kasus dari laporan masuk (Alarm Center)")
 def create_case(body: CaseCreateIn, p: AlarmCenter, db: DbDep) -> ApiResponse[CaseOut]:
     if body.claim and body.vessel_id is None:
         raise AppError(422, "VALIDATION_ERROR", "Ambil kasus butuh kapal terverifikasi")
@@ -441,15 +654,22 @@ def create_case(body: CaseCreateIn, p: AlarmCenter, db: DbDep) -> ApiResponse[Ca
         body.claim,
     )  # fmt: skip
     db.refresh(case)  # reload reported_at after linking the intake
-    return ok(_case(case))
+    return ok(_case(case, p))
 
 
-@router.get("/cases", summary="Antrean kasus dalam cakupan")
+@router.post("/cases/drafts", status_code=201, summary="New Emergency Case: draft Site Medic (A1)")
+def create_draft(p: SiteMedic, db: DbDep) -> ApiResponse[CaseDetailOut]:
+    return ok(_detail(db, p, svc.create_draft(db, p)))
+
+
+@router.get("/cases", summary="Antrean kasus dalam cakupan (+ draft milik sendiri)")
 def list_cases(
     p: CaseReader,
     db: DbDep,
     status: Annotated[list[CaseStatus] | None, Query()] = None,
-    q: Annotated[str | None, Query(max_length=40, description="Cari no. kasus")] = None,
+    q: Annotated[
+        str | None, Query(max_length=40, description="No. kasus, nama pasien, atau lokasi")
+    ] = None,
     cursor: Cursor = None,
     limit: Limit = 50,
 ) -> ApiResponse[list[CaseOut]]:
@@ -460,20 +680,58 @@ def list_cases(
         limit,
     )
     active = assign_repo.active_for_cases(db, [c.id for c in rows])  # one query for the page
-    return ok([_case(c, active.get(c.id)) for c in rows], meta)
+    return ok([_case(c, p, active.get(c.id)) for c in rows], meta)
 
 
-def _detail(db: DbDep, c: Case) -> CaseDetailOut:
+def _detail(db: DbDep, p: Principal, c: Case) -> CaseDetailOut:
     snap = pos_repo.latest_snapshot(db, c.id)
-    return CaseDetailOut(
-        **_case(c, assign_repo.active_for_case(db, c.id)).model_dump(),
+    out = CaseDetailOut(
+        **_case(c, p, assign_repo.active_for_case(db, c.id)).model_dump(),
         position=PositionOut.model_validate(snap) if snap else None,
     )
+    if not _viewer(p):
+        out.patient = PatientSection.model_validate(c.patient)
+        out.vital = VitalSection.model_validate(c.vital)
+        out.geo = GeoSection.model_validate(c.geo)
+        out.field_situation = FieldSituationSection.model_validate(c.field_situation)
+        out.review = ReviewSection.model_validate(c.review)
+        out.clinical = ClinicalSection.model_validate(c.clinical)
+        out.evacuation = EvacuationSection.model_validate(c.evacuation)
+    return out
 
 
-@router.get("/cases/{case_id}", summary="Detail kasus (+ snapshot posisi)")
+@router.get("/cases/{case_id}", summary="Detail kasus (+ bagian form, snapshot posisi)")
 def get_case(case_id: Uuid, p: DetailReader, db: DbDep) -> ApiResponse[CaseDetailOut]:
-    return ok(_detail(db, svc.visible_case(db, p, case_id)))
+    return ok(_detail(db, p, svc.visible_case(db, p, case_id)))
+
+
+@router.patch(
+    "/cases/{case_id}",
+    summary="Simpan bagian form (Save Draft, Save Review, evakuasi, draft klinis)",
+    responses={
+        403: {"description": "FORBIDDEN_ROLE / NOT_ASSIGNED"},
+        422: {"description": "CASE_LOCKED"},
+    },
+)
+def update_case(
+    case_id: Uuid, body: CaseUpdateIn, p: CaseActor, db: DbDep
+) -> ApiResponse[CaseDetailOut]:
+    changes = {
+        k: v for k, v in body.model_dump(mode="json", exclude_unset=True).items() if v is not None
+    }
+    if not changes:
+        raise AppError(422, "VALIDATION_ERROR", "Tidak ada perubahan")
+    return ok(_detail(db, p, svc.update_case(db, p, case_id, changes)))
+
+
+@router.delete(
+    "/cases/{case_id}",
+    summary="Hapus draft yang belum pernah dikirim (A4, soft delete)",
+    responses={422: {"description": "CASE_LOCKED"}},
+)
+def delete_draft(case_id: Uuid, p: SiteMedic, db: DbDep) -> ApiResponse[None]:
+    svc.delete_draft(db, p, case_id)
+    return ok(None)
 
 
 @router.post(
@@ -490,28 +748,70 @@ def record_position(
     )
 
 
-@router.get("/cases/{case_id}/events", summary="Riwayat kasus (urut waktu kejadian)")
+@router.get("/cases/{case_id}/events", summary="Timeline kasus (urut waktu kejadian)")
 def list_case_events(case_id: Uuid, p: EventsReader, db: DbDep) -> ApiResponse[list[CaseEventOut]]:
     svc.visible_case(db, p, case_id)
     events: list[CaseEvent] = repo.list_case_events(db, case_id)
     return ok([CaseEventOut.model_validate(e) for e in events])
 
 
+@router.get("/cases/{case_id}/work-logs", summary="Medical Work Log")
+def list_work_logs(case_id: Uuid, p: EventsReader, db: DbDep) -> ApiResponse[list[WorkLogOut]]:
+    svc.visible_case(db, p, case_id)
+    return ok([WorkLogOut.model_validate(w) for w in repo.list_work_logs(db, case_id)])
+
+
+@router.post("/cases/{case_id}/work-logs", status_code=201, summary="Add Work Log (A17)")
+def add_work_log(
+    case_id: Uuid, body: WorkLogIn, p: CaseActor, db: DbDep
+) -> ApiResponse[WorkLogOut]:
+    when = EventTime.resolve(body.event_at, body.time_source)
+    row = svc.add_work_log(db, p, case_id, body.entry_type, body.notes, when)
+    return ok(WorkLogOut.model_validate(row))
+
+
+@router.get("/cases/{case_id}/audit", summary="Audit Trail kasus")
+def list_audit(case_id: Uuid, p: AuditReader, db: DbDep) -> ApiResponse[list[AuditOut]]:
+    svc.visible_case(db, p, case_id)
+    return ok(
+        [
+            AuditOut(
+                id=a.id,
+                occurred_at=a.occurred_at,
+                actor_name=name,
+                role_code=role,
+                action=a.action,
+                field=a.details.get("field") or ",".join(a.details.get("fields", [])) or None,
+                previous=a.details.get("previous"),
+                next=a.details.get("next"),
+                ip=str(a.ip) if a.ip else None,
+            )
+            for a, name, role in repo.list_audit(db, case_id)
+        ]
+    )
+
+
 @router.post(
     "/cases/{case_id}/actions",
-    summary="Aksi status kasus (state machine)",
-    responses={409: {"description": "CASE_ALREADY_CLAIMED"}, 422: {"description": "Transisi"}},
+    summary="Aksi status kasus (state machine, HANDOFF §5)",
+    description="SUBMIT_ASSESSMENT: Site Medic. SUBMIT_CLINICAL: dokter aktif. Lain: Alarm Center.",
+    responses={
+        403: {"description": "FORBIDDEN_ROLE / NOT_ASSIGNED"},
+        409: {"description": "CASE_ALREADY_CLAIMED / ACTIVE_DOCTOR_EXISTS"},
+        422: {
+            "description": "INVALID_TRANSITION / CASE_LOCKED / DOCTOR_REQUIRED / REASON_REQUIRED"
+        },
+    },
 )
-def case_action(
-    case_id: Uuid, body: CaseActionIn, p: AlarmCenter, db: DbDep
-) -> ApiResponse[CaseOut]:
+def case_action(case_id: Uuid, body: CaseActionIn, p: CaseActor, db: DbDep) -> ApiResponse[CaseOut]:
     a = ActionData(
         action=body.action,
         reason=body.reason,
         when=EventTime.resolve(body.event_at, body.time_source),
         vessel_id=body.vessel_id,
-        priority_code=body.priority_code,
-        follow_up=body.follow_up,
+        doctor_id=body.doctor_id,
+        evacuation_status=body.evacuation_status,
     )
     case = svc.run_action(db, p, case_id, a)
-    return ok(_case(case))
+    db.refresh(case)  # closed_at / reported_at are computed columns
+    return ok(_case(case, p, assign_repo.active_for_case(db, case.id)))
