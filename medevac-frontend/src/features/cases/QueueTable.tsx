@@ -59,13 +59,13 @@ type CaseRowProps = RowProps<CaseOut> & { priority?: string; onError: (e: unknow
 function CaseRow({ row: c, now, onError, priority, selected, onSelect }: CaseRowProps) {
   const act = useCaseAction()
   const s = c.operational_status
-  const waiting = s === 'NEW_REPORT' || s === 'AWAITING_PIC'
+  const waiting = s === 'NEW' && !c.pic
   const items: MenuItem[] = [{ label: 'Lihat di panel', onSelect: () => onSelect(c.id) }]
-  if (s === 'AWAITING_PIC') items.unshift({ label: 'Ambil kasus (saya)', disabled: act.isPending, onSelect: () => act.mutate({ caseId: c.id, body: { action: 'CLAIM' } }, { onError }) })
-  if (s === 'NEW_REPORT') items.unshift({ label: 'Konfirmasi kapal…', onSelect: () => onSelect(c.id) })
+  if (waiting && c.vessel) items.unshift({ label: 'Ambil kasus (saya)', disabled: act.isPending, onSelect: () => act.mutate({ caseId: c.id, body: { action: 'CLAIM' } }, { onError }) })
+  if (waiting && !c.vessel) items.unshift({ label: 'Konfirmasi kapal…', onSelect: () => onSelect(c.id) })
 
   return (
-    <tr onClick={onRowClick(() => onSelect(c.id))} className={`cursor-pointer border-t border-line-soft hover:bg-canvas ${selected ? selectedRow : s === 'AWAITING_PIC' ? 'bg-warn-bg' : ''}`}>
+    <tr onClick={onRowClick(() => onSelect(c.id))} className={`cursor-pointer border-t border-line-soft hover:bg-canvas ${selected ? selectedRow : waiting ? 'bg-warn-bg' : ''}`}>
       <th scope="row" className={`${first} font-semibold`}>
         {/* The number goes to the full page; the rest of the row opens the side panel. */}
         <Link to={`/cases/${c.id}`} className={numberLink}>

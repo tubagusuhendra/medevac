@@ -76,7 +76,7 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
           // Unknown vessel + plain save = report only; it waits in the queue until the vessel is known.
           newCase: linked || (!claim && !v.vessel_id) ? null : { vesselId: v.vessel_id || null, priority: v.priority_code || null },
           // Linking never takes over: only claim a linked case that still has no PIC.
-          claim: claim && (!linked || linked.operational_status === 'AWAITING_PIC'),
+          claim: claim && (!linked || !linked.pic),
         })
         setKey(uuid())
         reset(EMPTY)

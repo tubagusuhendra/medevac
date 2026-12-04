@@ -26,7 +26,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 | 1 | Tokens + komponen dasar (AppShell, Badges, Stepper, CaseHeader, SlaChips, KvCard, FormGrid, DataTable, DeviceTodo) | Selesai | `e0a9705` |
 | 2 | `features/cases/domain.ts` + 46 unit test | Selesai | `4da30e3` |
 | 3 | Backend: migrasi `010`, aksi A1–A17, work log, audit, test | Selesai | `d2e460a` |
-| 4 | `make gen-client` + hooks TanStack Query + selaraskan FE ke kode API | **Berikutnya** | |
+| 4 | `make gen-client` + hooks TanStack Query + selaraskan FE ke kode API | **Sebagian**: gen-client + layar lama selesai; domain.ts + hooks belum | |
 | 5 | Site Medic page (§6.2) | Belum | |
 | 6 | Alarm Center page (§6.3, 10 tab) | Belum | |
 | 7 | Doctor page (§6.4) | Belum | |
@@ -38,8 +38,8 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 1. `make gen-client` → `medevac-frontend/src/api/schema.d.ts` + `openapi.json` berubah.
 2. `features/cases/domain.ts` memakai label web (`'New'`, `'P1'`, `'Kritis'`, `'Belum Dimulai'`). Ganti tipe ke kode API (`NEW`, `P1`, `CRITICAL`, `NOT_STARTED`, workflow `ASSESSMENT` …) dan pindahkan label Indonesia/web ke `labels.ts`. Sesuaikan `SUBMIT_CLINICAL` hanya dari `ESCALATED` (keputusan backend).
 3. Hooks di `features/cases/api.ts`: `useCases`, `useCase`, `useCaseAction`, `useUpdateCase`, `useCreateDraft`, `useDeleteDraft`, `useWorkLogs`, `useAddWorkLog`, `useCaseAudit`, `useCaseEvents`. Mutasi → invalidate `['case', id]` + `['cases']`.
-   Hasil uji coba 4 Des (dibatalkan agar branch tetap hijau): setelah gen-client, `tsc` gagal dengan 19 error di 6 file: `cases/labels.ts` (1, map status lama), `api.ts` (2, `priority_code` string → `P1..P4`), `CallForm.tsx` (1), `CaseActions.tsx` (5, `MARK_READY`/`CHANGE_PRIORITY`/`priority_code`), `QueuePage.tsx` (5, filter status lama), `QueueTable.tsx` (5, perbandingan status lama). Perbaiki semuanya dalam commit yang sama dengan gen-client.
-4. File FE yang masih memakai kode lama (`NEW_REPORT`, `AWAITING_PIC`, `READY_TO_CLOSE`, `MARK_READY`, `follow_up`, RED/YELLOW/GREEN) — perbaiki atau hapus bila layarnya diganti di langkah 5–6: `cases/{labels.ts, api.ts, QueuePage, QueueTable, CaseActions, CaseDetail, CaseDetailPage, CallForm, DoctorCard}` + test `queue/detail/paging` dan `doctor/doctor.test.tsx`. Test FE masih hijau hanya karena API di-mock; di browser layar lama salah sampai ini selesai.
+   **Sudah (4 Des, commit "fix(fe): ... gen-client"):** gen-client dijalankan; layar lama (`labels.ts`, `api.ts`, `CallForm`, `IntakeDetail`, `CaseActions`, `QueuePage`, `QueueTable` + test queue/detail) dipindah ke kode status baru dengan perubahan minimum (`shortcut:` panel aksi lama sampai langkah 6). Label status = label web (New, Assigned …).
+4. **Sisa langkah 4:** poin 2 (domain.ts → kode API) dan poin 3 (hooks baru). Layar lama tidak perlu dirapikan lagi; diganti di langkah 5–6.
 
 ## Kontrak backend yang sudah jadi (ringkas)
 
