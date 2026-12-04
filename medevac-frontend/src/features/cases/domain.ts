@@ -75,7 +75,7 @@ export const editableBySiteMedic = (c: Pick<CaseState, 'status' | 'workflow'>): 
 export const displayStatus = (c: Pick<CaseState, 'status' | 'infoReturnedAt'>) =>
   c.status === 'New' && c.infoReturnedAt ? ('Info Returned' as const) : c.status
 
-export const isCritical = (c: Pick<CaseState, 'priority' | 'severity' | 'clinical'>): boolean =>
+export const isCritical = (c: Pick<CaseState, 'priority' | 'severity'> & { clinical: Pick<CaseState['clinical'], 'submitted'> }): boolean =>
   (c.priority === 'P1' || c.severity === 'Kritis') && !c.clinical.submitted
 
 export const SLA_MIN = { response: 30, review: 15, decision: 30, evac: 60, handover: 120 } as const

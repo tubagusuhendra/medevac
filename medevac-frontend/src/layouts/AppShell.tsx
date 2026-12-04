@@ -24,7 +24,13 @@ type Group = { title: string; items: Item[] }
 // shortcut: screens not built yet point to placeholder routes; replace as each ticket lands.
 const MENU: Record<string, Group[]> = {
   ALARM_CENTER: [
-    { title: 'Operasional', items: [{ to: '/', label: 'Antrean kasus', icon: 'queue' }] },
+    {
+      title: 'Clinical Ops',
+      items: [
+        { to: '/alarm-center', label: 'Alarm Center', icon: 'queue' },
+        { to: '/intake', label: 'Laporan masuk', icon: 'alert' },
+      ],
+    },
   ],
   SITE_MEDIC: [
     {

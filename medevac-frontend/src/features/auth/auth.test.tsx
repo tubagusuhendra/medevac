@@ -56,7 +56,7 @@ describe('login flow', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'x')
     await userEvent.click(screen.getByRole('button', { name: 'Masuk' }))
     expect(await screen.findByText('Alarm Center, semua kapal')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Antrean kasus' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Alarm Center' })).toBeInTheDocument()
   })
 
   it('multiple contexts ask to choose, then open the chosen role', async () => {

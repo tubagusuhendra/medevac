@@ -106,6 +106,15 @@ export function useRefCodes(group: string) {
   })
 }
 
+/** Referral hospitals (master data) for "Hospital Destination". */
+export function useFacilities() {
+  return useQuery({
+    queryKey: ['referral-facilities'],
+    queryFn: () => unwrap(api.GET('/v1/referral-facilities')),
+    staleTime: 30 * 60_000,
+  })
+}
+
 export function usePriorities() {
   return useQuery({
     queryKey: ['ref-codes', 'PRIORITY'],

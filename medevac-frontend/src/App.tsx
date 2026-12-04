@@ -12,6 +12,7 @@ import { QuickReportPage } from './features/quick-report/QuickReportPage'
 import { MyCasesPage } from './features/doctor/MyCasesPage'
 import { MasterPage } from './features/master/MasterPage'
 import { SiteMedicPage } from './features/site-medic/SiteMedicPage'
+import { AlarmCenterPage } from './features/alarm-center/AlarmCenterPage'
 import { AppShell } from './layouts/AppShell'
 
 // Retry once for network/5xx blips; a 4xx (forbidden, not found, invalid) will not change on retry.
@@ -39,7 +40,7 @@ function Guard({ stage, roles, children }: { stage: 'session' | 'context'; roles
 
 function Home() {
   const { session } = useAuth()
-  if (session?.context?.role_code === 'ALARM_CENTER') return <QueuePage />
+  if (session?.context?.role_code === 'ALARM_CENTER') return <Navigate to="/alarm-center" replace />
   if (session?.context?.role_code === 'DOCTOR') return <MyCasesPage />
   // Site Medic's home is the field intake workspace (HANDOFF §6.2); Lapor Cepat stays in the menu.
   if (session?.context?.role_code === 'SITE_MEDIC') return <Navigate to="/site-medic" replace />
@@ -87,6 +88,23 @@ export default function App() {
             >
               <Route index element={<Home />} />
               <Route path="cases/:id" element={<CaseDetailPage />} />
+              <Route
+                path="alarm-center"
+                element={
+                  <Guard stage="context" roles={['ALARM_CENTER']}>
+                    <AlarmCenterPage />
+                  </Guard>
+                }
+              />
+              {/* Incoming phone/radio calls and unlinked reports (pre-web flow screen, kept for intake). */}
+              <Route
+                path="intake"
+                element={
+                  <Guard stage="context" roles={['ALARM_CENTER']}>
+                    <QueuePage />
+                  </Guard>
+                }
+              />
               <Route
                 path="site-medic"
                 element={
