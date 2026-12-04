@@ -179,10 +179,12 @@ export function useAssignDoctor(caseId: string) {
   return { assign, reassign }
 }
 
+type Priority = 'P1' | 'P2' | 'P3' | 'P4'
+
 export function useOpenCase() {
   const invalidate = useInvalidateQueue()
   return useMutation({
-    mutationFn: ({ intakeId, vesselId, claim, priority }: { intakeId: string; vesselId: string | null; claim: boolean; priority?: string | null }) =>
+    mutationFn: ({ intakeId, vesselId, claim, priority }: { intakeId: string; vesselId: string | null; claim: boolean; priority?: Priority | null }) =>
       unwrap(
         api.POST('/v1/cases', {
           body: { intake_report_id: intakeId, vessel_id: vesselId, claim, ...(priority ? { priority_code: priority } : {}) },
@@ -220,7 +222,7 @@ export function useRecordCall() {
             body: {
               intake_report_id: report.id,
               vessel_id: newCase.vesselId,
-              priority_code: newCase.priority,
+              priority_code: newCase.priority as 'P1' | 'P2' | 'P3' | 'P4' | null,
               claim,
             },
           }),

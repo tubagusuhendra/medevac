@@ -37,7 +37,7 @@ export function IntakeDetail({ r, onClose, onOpened }: { r: IntakeOut; onClose: 
 
   const submit = (claim: boolean) =>
     open.mutate(
-      { intakeId: r.id, vesselId: vessel || null, claim, priority: priority || null },
+      { intakeId: r.id, vesselId: vessel || null, claim, priority: (priority || null) as 'P1' | 'P2' | 'P3' | 'P4' | null },
       {
         onSuccess: (c) => {
           pushToast(`Laporan ${r.report_no} sudah menjadi kasus ${c.case_no}.`)

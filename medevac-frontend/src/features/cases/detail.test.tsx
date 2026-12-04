@@ -17,7 +17,7 @@ const kase = (over: Record<string, unknown> = {}) => ({
   id: 'c1',
   case_no: 'MDS-2026-000014',
   vessel: { id: 'v3', code: 'VSL-003', name: '[Kapal 3]' },
-  priority_code: 'RED',
+  priority_code: 'P1',
   operational_status: 'IN_PROGRESS',
   pic: { id: 'u2', full_name: 'Rina' },
   related_case_id: null,
@@ -49,7 +49,7 @@ beforeEach(() => {
     'GET /v1/intake-reports': () => ok([]),
     'GET /v1/cases/c1': () => ok(kase()),
     'GET /v1/cases/c1/events': () => ok([]),
-    'GET /v1/ref-codes': () => ok([{ code_group: 'PRIORITY', code: 'RED', label: 'Merah', sort_order: 1, active: true }]),
+    'GET /v1/ref-codes': () => ok([{ code_group: 'PRIORITY', code: 'P1', label: 'P1 Critical', sort_order: 1, active: true }]),
     'GET /v1/vessels': () => ok([]),
     'GET /v1/doctors/me/cases': () => ok([]),
   }
@@ -68,9 +68,9 @@ describe('detail kasus (halaman penuh)', () => {
   it('shows the case number, priority label, vessel and the four summary tiles', async () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'MDS-2026-000014', level: 1 })).toBeInTheDocument()
-    expect(screen.getByText('Merah')).toBeInTheDocument()
+    expect(screen.getByText('P1 Critical')).toBeInTheDocument()
     expect(screen.getByText('VSL-003 · [Kapal 3]')).toBeInTheDocument()
-    expect(screen.getByText('Dalam penanganan')).toBeInTheDocument()
+    expect(screen.getByText('In Progress')).toBeInTheDocument()
     expect(screen.getByText('PIC Rina')).toBeInTheDocument()
     expect(screen.getByText('Belum ada dokter ditugaskan')).toBeInTheDocument()
     expect(screen.getByText('Menunggu keputusan dokter')).toBeInTheDocument()

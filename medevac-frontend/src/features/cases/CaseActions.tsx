@@ -8,20 +8,20 @@ type Spec = { label: string; reason?: true; priority?: true; followUp?: true; ve
 
 // Mirrors app/domain/state_machines.py. UI hint only; the backend validates every transition.
 const BY_STATUS: Partial<Record<CaseOut['operational_status'], Action[]>> = {
-  NEW_REPORT: ['VERIFY_VESSEL'],
-  AWAITING_PIC: ['CLAIM'],
-  IN_PROGRESS: ['MARK_READY', 'CHANGE_PRIORITY', 'TAKEOVER'],
-  READY_TO_CLOSE: ['CLOSE', 'RESUME'],
+  // shortcut: legacy panel until the Alarm Center workspace (HANDOFF step 6) replaces it.
+  NEW: ['VERIFY_VESSEL', 'CLAIM'],
+  ASSIGNED: ['RESOLVE', 'TAKEOVER'],
+  IN_PROGRESS: ['RESOLVE', 'TAKEOVER'],
+  ESCALATED: ['RESOLVE', 'TAKEOVER'],
+  RESOLVED: ['CLOSE'],
   CLOSED: ['REOPEN'],
 }
 const SPEC: Partial<Record<Action, Spec>> = {
   VERIFY_VESSEL: { label: 'Konfirmasi kapal', vessel: true, primary: true },
   CLAIM: { label: 'Ambil kasus (saya)', primary: true },
-  MARK_READY: { label: 'Tandai siap ditutup' },
-  CHANGE_PRIORITY: { label: 'Ubah prioritas', reason: true, priority: true },
+  RESOLVE: { label: 'Selesaikan (Resolved)' },
   TAKEOVER: { label: 'Ambil alih', reason: true },
-  CLOSE: { label: 'Tutup kasus', reason: true, followUp: true },
-  RESUME: { label: 'Lanjutkan penanganan', reason: true },
+  CLOSE: { label: 'Tutup kasus', reason: true },
   REOPEN: { label: 'Buka kembali', reason: true },
 }
 
@@ -37,7 +37,7 @@ export function CaseActions({ c }: { c: CaseOut }) {
   const [open, setOpen] = useState<Action | null>(null)
   const isPic = c.pic?.id === session?.user.id
   const actions = (BY_STATUS[c.operational_status] ?? []).filter((a) =>
-    a === 'MARK_READY' ? isPic : a === 'TAKEOVER' ? !isPic : true,
+    a === 'TAKEOVER' ? !isPic : true,
   )
   if (actions.length === 0) return null
 
@@ -47,7 +47,7 @@ export function CaseActions({ c }: { c: CaseOut }) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
     const get = (k: string) => (f.get(k) as string | null)?.trim() || null
-    run({ action: open!, reason: get('reason'), priority_code: get('priority_code'), follow_up: get('follow_up'), vessel_id: get('vessel_id') })
+    run({ action: open!, reason: get('reason'), vessel_id: get('vessel_id') })
   }
   // A form opens for anything that needs input; plain actions run straight away.
   const needsForm = (a: Action) => !!(SPEC[a]?.reason || SPEC[a]?.vessel)

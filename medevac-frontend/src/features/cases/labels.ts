@@ -2,11 +2,13 @@ import type { CaseStatus } from './api'
 
 /** API codes are English; UI labels Indonesian (CLAUDE.md rule 14, TECHNICAL.md §5). */
 export const STATUS_LABEL: Record<CaseStatus, string> = {
-  NEW_REPORT: 'Laporan masuk',
-  AWAITING_PIC: 'Menunggu PIC',
-  IN_PROGRESS: 'Dalam penanganan',
-  READY_TO_CLOSE: 'Siap ditutup',
-  CLOSED: 'Ditutup',
+  NEW: 'New',
+  ASSIGNED: 'Assigned',
+  PENDING_INFORMATION: 'Pending Information',
+  ESCALATED: 'Escalated',
+  IN_PROGRESS: 'In Progress',
+  RESOLVED: 'Resolved',
+  CLOSED: 'Closed',
 }
 
 export const ASSIGNMENT_LABEL: Record<string, string> = {

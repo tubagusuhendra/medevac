@@ -22,7 +22,7 @@ const kase = (over: Record<string, unknown>) => ({
   case_no: 'MDS-2026-000001',
   vessel: V1,
   priority_code: null,
-  operational_status: 'AWAITING_PIC',
+  operational_status: 'NEW',
   pic: null,
   related_case_id: null,
   reported_at: ago(6),
@@ -75,7 +75,7 @@ beforeEach(() => {
     'GET /v1/cases': () => ok([]),
     'GET /v1/intake-reports': () => ok([]),
     'GET /v1/vessels': (r) => ok(new URL(r.url).searchParams.get('phone') === '+62-000-002' ? [V2] : [V1, V2]),
-    'GET /v1/ref-codes': () => ok([{ code_group: 'PRIORITY', code: 'RED', label: 'Merah', sort_order: 1 }]),
+    'GET /v1/ref-codes': () => ok([{ code_group: 'PRIORITY', code: 'P1', label: 'P1 Critical', sort_order: 1 }]),
   }
   vi.stubGlobal(
     'fetch',
@@ -99,13 +99,13 @@ const sent = (method: string, path: string) => calls.filter((c) => c.method === 
 describe('antrean kasus', () => {
   it('shows cases and unlinked reports with Indonesian labels and duration', async () => {
     routes['GET /v1/cases'] = () =>
-      ok([kase({ priority_code: 'RED' }), kase({ case_no: 'MDS-2026-000002', operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' } })])
+      ok([kase({ priority_code: 'P1' }), kase({ case_no: 'MDS-2026-000002', operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' } })])
     routes['GET /v1/intake-reports'] = () => ok([intake()])
     render(<App />)
     const table = await screen.findByRole('table', { name: /Kasus dan laporan/ })
     const row = await within(table).findByRole('row', { name: /MDS-2026-000001/ })
-    expect(row).toHaveTextContent('Menunggu PIC')
-    expect(row).toHaveTextContent('Merah')
+    expect(row).toHaveTextContent('New')
+    expect(row).toHaveTextContent('P1 Critical')
     expect(row).toHaveTextContent(/00:0[56]:\d\d/)
     expect(within(table).getByRole('row', { name: /MDS-2026-000002/ })).toHaveTextContent('[Operator 2]')
     const report = within(table).getByRole('row', { name: /LPR-2026-000007/ })
@@ -250,9 +250,9 @@ describe('antrean: halaman berikutnya (cursor)', () => {
     await screen.findByText('MDS-2026-000001', ROW)
     await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak' }))
     await screen.findByText('MDS-2026-000003', ROW)
-    await userEvent.selectOptions(screen.getByLabelText('Filter status'), 'AWAITING_PIC')
-    await waitFor(() => expect(casesCalls().some((c) => c.search.includes('status=AWAITING_PIC'))).toBe(true))
-    const filtered = casesCalls().filter((c) => c.search.includes('status=AWAITING_PIC'))
+    await userEvent.selectOptions(screen.getByLabelText('Filter status'), 'NEW')
+    await waitFor(() => expect(casesCalls().some((c) => c.search.includes('status=NEW'))).toBe(true))
+    const filtered = casesCalls().filter((c) => c.search.includes('status=NEW'))
     expect(filtered.every((c) => !c.search.includes('cursor'))).toBe(true)
   })
 
@@ -290,18 +290,18 @@ describe('detail kasus di panel kanan', () => {
   })
 
   it('clicking a case opens its detail and history instead of the call form, and can be closed', async () => {
-    const c = kase({ operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' }, priority_code: 'RED' })
+    const c = kase({ operational_status: 'IN_PROGRESS', pic: { id: 'u2', full_name: '[Operator 2]' }, priority_code: 'P1' })
     routes['GET /v1/cases'] = () => ok([c])
     routes[`GET /v1/cases/${c.id}`] = () => ok(c)
     routes[`GET /v1/cases/${c.id}/events`] = () =>
       ok([event('CREATE'), event('CLAIM', { event_at: ago(30), time_source: 'ESTIMATED', actor: { id: 'u2', full_name: '[Operator 2]' } })])
     render(<App />)
-    await userEvent.click(within(await rowOf('MDS-2026-000001')).getByText('Dalam penanganan'))
+    await userEvent.click(within(await rowOf('MDS-2026-000001')).getByText('In Progress'))
 
     const panel = (await screen.findByRole('heading', { level: 2, name: 'MDS-2026-000001' })).closest('section') as HTMLElement
     expect(window.location.search).toBe(`?case=${c.id}`)
     expect(screen.queryByRole('heading', { name: 'Catat telepon masuk' })).not.toBeInTheDocument()
-    expect(within(panel).getByText('Dalam penanganan')).toBeInTheDocument()
+    expect(within(panel).getByText('In Progress')).toBeInTheDocument()
     // History is its own card, a sibling placed below the detail card (not inside it).
     const history = (await screen.findByRole('heading', { level: 2, name: 'Riwayat' })).closest('section') as HTMLElement
     expect(panel.contains(history)).toBe(false)
@@ -359,15 +359,15 @@ describe('catat telepon masuk', () => {
     await userEvent.type(await screen.findByLabelText('Nomor penelepon'), '+62-000-1')
     await screen.findByRole('option', { name: 'VSL-001, [Kapal 1]' })
     await userEvent.selectOptions(screen.getByLabelText('Kapal'), 'v1')
-    await userEvent.selectOptions(await screen.findByLabelText('Prioritas awal'), 'RED')
+    await userEvent.selectOptions(await screen.findByLabelText('Prioritas awal'), 'P1')
     await userEvent.type(screen.getByLabelText(/Ringkasan laporan/), 'Sintetis: jatuh dari tangga')
     await userEvent.click(screen.getByRole('button', { name: 'Simpan dan ambil kasus' }))
 
-    expect(await screen.findByText('Tersimpan di MDS-2026-000009, Dalam penanganan')).toBeInTheDocument()
+    expect(await screen.findByText('Tersimpan di MDS-2026-000009, In Progress')).toBeInTheDocument()
     const [post] = sent('POST', '/v1/intake-reports')
     expect(post.body).toMatchObject({ channel: 'PHONE', vessel_id: 'v1', case_id: null, callback_phone: '+62-000-1', reported_at: null })
     expect(post.headers.get('Idempotency-Key')).toBeTruthy()
-    expect(sent('POST', '/v1/cases')[0].body).toEqual({ intake_report_id: r.id, vessel_id: 'v1', priority_code: 'RED', claim: true })
+    expect(sent('POST', '/v1/cases')[0].body).toEqual({ intake_report_id: r.id, vessel_id: 'v1', priority_code: 'P1', claim: true })
     expect(screen.getByLabelText(/Ringkasan laporan/)).toHaveValue('')
   })
 
@@ -455,7 +455,7 @@ describe('dokter di antrean dan panel', () => {
   })
 
   it('cannot assign before the case has a PIC, and explains why', async () => {
-    openPanel(kase({ operational_status: 'AWAITING_PIC' }))
+    openPanel(kase({ operational_status: 'NEW' }))
     render(<App />)
     expect(await screen.findByText('Dokter dapat ditugaskan setelah kasus diambil PIC.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tugaskan dokter' })).not.toBeInTheDocument()

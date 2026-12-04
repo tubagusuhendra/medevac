@@ -9,7 +9,7 @@ import { IntakeDetail } from './IntakeDetail'
 import { STATUS_LABEL } from './labels'
 import { QueueTable } from './QueueTable'
 
-const FILTERS: (CaseStatus | '')[] = ['', 'NEW_REPORT', 'AWAITING_PIC', 'IN_PROGRESS', 'READY_TO_CLOSE', 'CLOSED']
+const FILTERS: (CaseStatus | '')[] = ['', 'NEW', 'ASSIGNED', 'PENDING_INFORMATION', 'ESCALATED', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']
 const control = 'h-9 rounded-md border border-line bg-white px-3 text-sm'
 
 /** Layar 1 Alarm Center (docs/mockup-medsa/Main.html): case queue + record an incoming call. */
@@ -27,13 +27,13 @@ export function QueuePage() {
   const search = q.trim()
   const cases = useCases(status, search)
   // Unlinked reports have no case number yet, so they only show when no search/other filter is set.
-  const showIntakes = !search && (status === '' || status === 'NEW_REPORT')
+  const showIntakes = !search && (status === '' || status === 'NEW')
   const intakes = useUnlinkedIntakes(showIntakes)
 
   const rows = cases.rows
   const intakeRows = showIntakes ? intakes.rows : []
   const openReport = intakes.rows.find((r) => r.id === report)
-  const waiting = rows.filter((c) => c.operational_status === 'AWAITING_PIC').length
+  const waiting = rows.filter((c) => c.operational_status === 'NEW' && !c.pic).length
   const empty = !cases.isPending && !cases.error && rows.length === 0 && intakeRows.length === 0
   const error = actionError ?? cases.error ?? intakes.error
   const hasMore = cases.hasNextPage || (showIntakes && intakes.hasNextPage)
