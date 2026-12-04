@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
@@ -130,11 +130,11 @@ describe('detail kasus (halaman penuh)', () => {
   it('links back to the queue', async () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('link', { name: 'Kembali ke antrean' }))
-    expect(await screen.findByRole('heading', { name: 'Antrean kasus', level: 1 })).toBeInTheDocument()
+    await waitFor(() => expect(window.location.pathname).toBe('/alarm-center'))
   })
 
   it('the queue side panel links to the full page', async () => {
-    window.history.pushState({}, '', '/?case=c1')
+    window.history.pushState({}, '', '/intake?case=c1')
     routes['GET /v1/cases'] = () => ok([kase()])
     render(<App />)
     const link = await screen.findByRole('link', { name: 'Lihat detail kasus' })
@@ -145,7 +145,7 @@ describe('detail kasus (halaman penuh)', () => {
 describe('menu dokter sesuai mockup', () => {
   beforeEach(() => {
     who = session('DOCTOR', 'dr. Andi', 'dokter.utama')
-    window.history.pushState({}, '', '/')
+    window.history.pushState({}, '', '/intake')
   })
   const mine = (status: string, n: number) => ({
     assignment: { id: `a${n}`, case_id: `c${n}`, doctor_id: 'd1', status, previous_assignment_id: null, assigned_at: ago(5), responded_at: null, ended_at: null, reason: null, created_at: ago(5) },
@@ -191,7 +191,7 @@ describe('sidebar yang bisa diciutkan', () => {
   beforeEach(() => {
     localStorage.clear()
     who = session('DOCTOR', 'dr. Andi', 'dokter.utama') // a role whose menu has named links
-    window.history.pushState({}, '', '/')
+    window.history.pushState({}, '', '/intake')
   })
 
   it('collapses to an icon rail, keeps every item reachable by its name, and remembers the choice', async () => {

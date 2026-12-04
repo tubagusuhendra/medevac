@@ -69,7 +69,7 @@ const calls: { method: string; path: string; search: string; body: unknown; head
 
 beforeEach(() => {
   calls.length = 0
-  window.history.pushState({}, '', '/')
+  window.history.pushState({}, '', '/intake')
   routes = {
     'POST /v1/auth/refresh': () => ok(alarm),
     'GET /v1/cases': () => ok([]),
@@ -324,7 +324,7 @@ describe('detail kasus di panel kanan', () => {
     routes[`GET /v1/cases/${c.id}`] = () => ok(c)
     routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
     routes['POST /v1/cases/:id/actions'] = () => ok({ ...c, pic: { id: 'u1', full_name: '[Operator 1]' } })
-    window.history.pushState({}, '', `/?case=${c.id}`)
+    window.history.pushState({}, '', `/intake?case=${c.id}`)
     render(<App />)
     await userEvent.click(await screen.findByRole('button', { name: 'Ambil alih' }))
     await userEvent.type(screen.getByLabelText('Alasan (wajib)'), 'Serah terima shift')
@@ -426,7 +426,7 @@ describe('dokter di antrean dan panel', () => {
     routes[`GET /v1/cases/${c.id}`] = () => ok(c)
     routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
     routes['GET /v1/doctors/on-duty'] = () => ok(DOCS)
-    window.history.pushState({}, '', `/?case=${c.id}`)
+    window.history.pushState({}, '', `/intake?case=${c.id}`)
   }
 
   it('shows the doctor and the assignment status as a queue column', async () => {
@@ -504,7 +504,7 @@ describe('posisi kapal di panel', () => {
     routes['GET /v1/cases'] = () => ok([c])
     routes[`GET /v1/cases/${c.id}`] = () => ok(c)
     routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
-    window.history.pushState({}, '', `/?case=${c.id}`)
+    window.history.pushState({}, '', `/intake?case=${c.id}`)
   }
 
   it('says the position is not available instead of showing nothing', async () => {
@@ -597,7 +597,7 @@ describe('durasi berhenti saat kasus ditutup', () => {
     routes['GET /v1/cases'] = () => ok([c])
     routes[`GET /v1/cases/${c.id}`] = () => ok(c)
     routes[`GET /v1/cases/${c.id}/events`] = () => ok([])
-    window.history.pushState({}, '', `/?case=${c.id}`)
+    window.history.pushState({}, '', `/intake?case=${c.id}`)
     render(<App />)
     const panel = (await screen.findByText('Durasi (berhenti saat ditutup)')).closest('dl') as HTMLElement
     expect(within(panel).getByText('00:20:00')).toBeInTheDocument()

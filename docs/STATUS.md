@@ -17,7 +17,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 2. `medevac-backend/.env` dari `.env.example` (isi DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`); buat key JWT sesuai komentar di `.env.example`. `.env` dan `.secrets/` tidak di-commit.
 3. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`).
 4. `cd medevac-frontend && npm ci`.
-5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 166).
+5. Cek: `make lint && make test` harus hijau (terakhir: backend 204, frontend 173).
 
 ## Progres HANDOFF §8
 
@@ -28,21 +28,25 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 | 3 | Backend: migrasi `010`, aksi A1–A17, work log, audit, test | Selesai | `d2e460a` |
 | 4 | `make gen-client` + hooks TanStack Query + selaraskan FE ke kode API | Selesai | `a61a33a`, langkah 4b |
 | 5 | Site Medic page (§6.2) | Selesai | langkah 5 |
-| 6 | Alarm Center page (§6.3, 10 tab) | **Berikutnya** | |
-| 7 | Doctor page (§6.4) | Belum | |
+| 6 | Alarm Center page (§6.3, 10 tab) | Selesai | langkah 6 |
+| 7 | Doctor page (§6.4) | **Berikutnya** | |
 | 8 | Roles, Reports, Admin, Monitor (+ endpoint `/v1/reports/*`) | Belum | |
 | 9 | E2E Playwright alur penuh | Belum | |
 
-## Langkah berikutnya (6) — Alarm Center page
+## Langkah berikutnya (7) — Doctor page
 
-Sudah ada dari langkah 5 (pakai ulang):
-- `features/site-medic/SiteMedicPage.tsx`: pola halaman workspace (list kiri + `CaseHeader` + `FormGrid` + action bar sticky), `toForm`/`toBody` (string form ↔ tipe API), `useRefCodes(group)` untuk dropdown.
-- `features/cases/WorkLogPanel.tsx`: tabel Work Log + Add (param `types` = tipe yang boleh dipilih). AC pakai semua tipe.
-- Hooks + `adapter.ts` (`fromApi`, `STATUS_WEB`, `WORKFLOW_WEB`, `SEVERITY_WEB`, `EVAC_STATUS_WEB`), `domain.ts` (`alarmPrimaryAction`, `apply`, `isSlaBreach`, `byPriority`, `slaRemaining`).
+Sudah ada (pakai ulang):
+- `features/alarm-center/AlarmCenterPage.tsx`: pola console (antrean kiri + `CaseHeader` dengan SLA + tablist). `slaChips(detail, now)` diekspor.
+- `features/alarm-center/tabs.tsx`: `AssessmentView` dan `ClinicalView` (read-only) diekspor untuk dipakai tab Dokter; `TabBody` per tab.
+- `WorkLogPanel`, hooks, `adapter.ts`, `domain.ts`.
 
-Kerjakan: route `/alarm-center?case=` (role ALARM_CENTER; ganti Home `QueuePage` + menu "Antrean kasus"). Buka case `NEW` = aksi `CLAIM` (409 → toast "Case sudah diambil operator lain" + refetch). Tab §6.3 berurutan: Summary, Assessment (read-only, pakai `KvCard`), Alarm Center Review (`PATCH review` + aksi RESOLVE/REQUEST_INFO/ESCALATE/PROCEED_EVACUATION/CLOSE; dokter dari `GET /v1/doctors/on-duty`), Clinical Decision (read-only), Evacuation (`PATCH evacuation`, `UPDATE_EVACUATION`, `CONFIRM_HANDOVER`); lalu Work Log, Timeline (`useCaseEvents`), Audit (`useCaseAudit`), Final Report, Executive View. Layar lama (`QueuePage`, `CaseActions`, `CaseDetail*`, `CallForm`) dihapus atau dipertahankan hanya untuk catat telepon (keputusan di langkah 6).
+Kerjakan: route `/doctor?case=` (role DOCTOR; ganti Home `MyCasesPage` + menu). Antrean = `GET /v1/doctors/me/cases` (penugasan dokter; backend tidak memberi `/v1/cases` ke dokter) lalu `useCase(id)` untuk detail; filter Escalated/In Progress. 6 tab §6.4: Patient Summary (+ Escalation context dari `review`), Assessment (`AssessmentView`), Vital Sign & EKG (`DeviceTodo` + snapshot), Telemedicine (`DeviceTodo`), Clinical Decision (form 16 field → `PATCH {clinical}`; Recommend Evacuation/Hospital Referral isi field kosong; Submit = aksi `SUBMIT_CLINICAL`, hanya saat Escalated; read-only setelah submit), Medical Work Log. Layar lama `features/doctor/MyCasesPage` dan aksi ACCEPT/DECLINE penugasan: putuskan dipertahankan atau dihapus (web tidak punya terima/tolak).
 
-Catatan langkah 5: Lapor Cepat (`/quick-reports`) tetap ada di menu Site Medic, berdampingan dengan menu baru "Site Medic" (`/site-medic`). Attachment = tombol disabled (S2+).
+Catatan langkah 6:
+- Alarm Center masuk ke `/alarm-center`. Layar lama (catat telepon + laporan masuk tanpa case) pindah ke `/intake` (menu "Laporan masuk"); `/cases/:id` lama tetap ada.
+- Buka case NEW = `CLAIM` otomatis; 409 → toast "Case sudah diambil operator lain.".
+- Keputusan review: simpan `review` dulu (PATCH) lalu aksi. Escalate memakai dokter jaga dari `/v1/doctors/on-duty`.
+- Shortcut: rata-rata waktu di Executive View = "—" (butuh `/v1/reports`, langkah 8); Final Report PDF = dialog print browser.
 
 ## Kontrak backend yang sudah jadi (ringkas)
 

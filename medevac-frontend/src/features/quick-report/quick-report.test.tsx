@@ -182,8 +182,8 @@ describe('Lapor Cepat: kirim laporan baru', () => {
     routes['GET /v1/ref-codes'] = () => ok([])
     window.history.pushState({}, '', '/quick-reports')
     render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Antrean kasus' })).toBeInTheDocument()
-    expect(window.location.pathname).toBe('/')
+    expect(await screen.findByText('Pilih incident dari antrian untuk membuka Emergency Case workspace.')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/alarm-center')
   })
 })
 

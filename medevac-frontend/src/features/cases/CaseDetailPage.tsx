@@ -104,7 +104,7 @@ export function CaseDetailPage() {
             <span className={`text-xl font-bold tabular-nums ${c.closed_at ? 'text-ink' : 'text-warn'}`}>{elapsed(c.reported_at, now, c.closed_at)}</span>
           </p>
         )}
-        <Link to="/" className="text-sm font-medium text-action underline underline-offset-2 hover:text-action-hover">
+        <Link to={role === 'ALARM_CENTER' ? '/alarm-center' : '/'} className="text-sm font-medium text-action underline underline-offset-2 hover:text-action-hover">
           Kembali ke {role === 'DOCTOR' ? 'kasus saya' : 'antrean'}
         </Link>
       </div>
