@@ -100,6 +100,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Site Medic workspace (§6.2)', () => {
+  it('is the home screen after login', async () => {
+    window.history.pushState({}, '', '/')
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Site Medic Workspace', level: 1 })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/site-medic')
+  })
+
   it('new draft -> fill name and site -> submit sends PATCH then SUBMIT_ASSESSMENT', async () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('button', { name: '+ New Emergency Case' }))

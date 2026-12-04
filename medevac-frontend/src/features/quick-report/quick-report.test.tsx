@@ -52,7 +52,7 @@ const calls: { method: string; path: string; body: Record<string, unknown> | nul
 beforeEach(() => {
   calls.length = 0
   who = session('SITE_MEDIC', 'Hendra', '[Kapal 3]')
-  window.history.pushState({}, '', '/')
+  window.history.pushState({}, '', '/quick-reports')
   routes = {
     'POST /v1/auth/refresh': () => ok(who),
     'POST /v1/intake-reports': () => ok({ id: 'i1', report_no: 'LPR-2026-000042' }, 201),
