@@ -2164,7 +2164,10 @@ export interface components {
              */
             password: string;
         };
-        /** MyCaseOut */
+        /**
+         * MyCaseOut
+         * @description Doctor's queue row (§6.4 Escalated queue). The doctor reads only cases assigned to them.
+         */
         MyCaseOut: {
             assignment: components["schemas"]["AssignmentOut"];
             /** Case No */
@@ -2173,6 +2176,16 @@ export interface components {
             vessel_name: string | null;
             /** Case Status */
             case_status: string;
+            /** Priority Code */
+            priority_code: string;
+            /** Severity Code */
+            severity_code: string;
+            /** Patient Name */
+            patient_name: string | null;
+            /** Site Name */
+            site_name: string | null;
+            /** Clinical Submitted */
+            clinical_submitted: boolean;
         };
         /** OnDutyOut */
         OnDutyOut: {

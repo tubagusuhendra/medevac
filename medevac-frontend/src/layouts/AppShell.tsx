@@ -28,7 +28,6 @@ const MENU: Record<string, Group[]> = {
       title: 'Clinical Ops',
       items: [
         { to: '/alarm-center', label: 'Alarm Center', icon: 'siren' },
-        { to: '/intake', label: 'Laporan masuk', icon: 'phone' },
       ],
     },
   ],
@@ -37,20 +36,10 @@ const MENU: Record<string, Group[]> = {
       title: 'Clinical Ops',
       items: [
         { to: '/site-medic', label: 'Site Medic', icon: 'stethoscope' },
-        { to: '/quick-reports', label: 'Lapor Cepat', icon: 'alert' },
       ],
     },
   ],
-  // DetailKasus.html: group "Klinis" with the consultation list and the RME completeness list.
-  DOCTOR: [
-    {
-      title: 'Clinical Ops',
-      items: [
-        { to: '/', label: 'Konsultasi dokter', icon: 'pulse' },
-        { to: '/rme', label: 'Kelengkapan RME', icon: 'file', soon: true },
-      ],
-    },
-  ],
+  DOCTOR: [{ title: 'Clinical Ops', items: [{ to: '/doctor', label: 'Doctor', icon: 'pulse' }] }],
   PJ_KLINIK: [{ title: 'RME', items: [{ to: '/', label: 'Kelengkapan RME', icon: 'file' }] }],
   ADMIN: [{ title: 'System', items: [{ to: '/master', label: 'Master data', icon: 'database', prefix: true }] }],
   VIEWER: [{ title: 'System', items: [{ to: '/', label: 'Status kasus', icon: 'report' }] }],
@@ -235,7 +224,7 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
                       <>
                         <NavIcon name={i.icon} className={`size-5 ${collapsed ? 'md:mr-0' : 'mr-2.5'}`} />
                         <span className={`flex-1 ${collapsed ? 'md:sr-only' : ''}`}>{i.label}</span>
-                        {i.to === '/' && ctx.role_code === 'DOCTOR' && <ActiveBadge active={isActive} />}
+                        {i.to === '/doctor' && <ActiveBadge active={isActive} />}
                       </>
                     )}
                   </NavLink>

@@ -4,13 +4,9 @@ import { api, unwrap, unwrapPage } from '../../api/client'
 import type { components } from '../../api/schema'
 
 export type CaseOut = components['schemas']['CaseOut']
-export type IntakeOut = components['schemas']['IntakeOut']
-export type IntakeIn = components['schemas']['IntakeIn']
 export type CaseStatus = CaseOut['operational_status']
 export type CaseActionIn = components['schemas']['CaseActionIn']
-export type PositionOut = components['schemas']['PositionOut']
 export type OnDuty = components['schemas']['OnDutyOut']
-export type Assignment = components['schemas']['AssignmentOut']
 export type CaseDetail = components['schemas']['CaseDetailOut']
 export type CaseUpdateIn = components['schemas']['CaseUpdateIn']
 export type WorkLogIn = components['schemas']['WorkLogIn']
@@ -20,7 +16,6 @@ const POLL_MS = 10_000
 
 export const keys = {
   cases: (status: CaseStatus | '', q: string) => ['cases', status, q] as const,
-  intakes: ['intake-reports', 'unlinked'] as const,
 }
 
 const PAGE_SIZE = 50
@@ -75,28 +70,6 @@ export function useCaseEvents(caseId: string | null) {
   })
 }
 
-export function useUnlinkedIntakes(enabled: boolean) {
-  const query = useInfiniteQuery({
-    queryKey: keys.intakes,
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      unwrapPage(api.GET('/v1/intake-reports', { params: { query: { unlinked: true, limit: PAGE_SIZE, cursor: pageParam } } })),
-    getNextPageParam: (last) => last.next,
-    refetchInterval: POLL_MS,
-    enabled,
-  })
-  const rows = useMemo(() => dedupe(query.data?.pages.flatMap((p) => p.rows) ?? []), [query.data])
-  return { ...query, rows }
-}
-
-export function useVessels(phone?: string) {
-  return useQuery({
-    queryKey: ['vessels', phone ?? ''],
-    queryFn: () => unwrap(api.GET('/v1/vessels', { params: { query: { phone } } })),
-    staleTime: phone ? 0 : 5 * 60_000,
-  })
-}
-
 /** Option list of one `ref_codes` group (e.g. COMPANY), ordered by the backend. */
 export function useRefCodes(group: string) {
   return useQuery({
@@ -115,45 +88,13 @@ export function useFacilities() {
   })
 }
 
-export function usePriorities() {
-  return useQuery({
-    queryKey: ['ref-codes', 'PRIORITY'],
-    queryFn: () => unwrap(api.GET('/v1/ref-codes', { params: { query: { group: 'PRIORITY' } } })),
-    staleTime: 30 * 60_000,
-  })
-}
-
-function useInvalidateQueue() {
-  const qc = useQueryClient()
-  return () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: ['cases'] }),
-      qc.invalidateQueries({ queryKey: keys.intakes }),
-    ])
-}
 
 export function useCaseAction() {
-  const invalidate = useInvalidateQueue()
+  const invalidate = useInvalidateCase()
   return useMutation({
     mutationFn: ({ caseId, body }: { caseId: string; body: CaseActionIn }) =>
       unwrap(api.POST('/v1/cases/{case_id}/actions', { params: { path: { case_id: caseId } }, body })),
     onSettled: invalidate,
-  })
-}
-
-export function useRecordPosition() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ caseId, lat, lon, measuredAt }: { caseId: string; lat: string; lon: string; measuredAt: string | null }) =>
-      unwrap(
-        api.POST('/v1/cases/{case_id}/position', {
-          params: { path: { case_id: caseId } },
-          body: { lat, lon, measured_at: measuredAt, time_source: measuredAt ? 'REPORTED' : null },
-        }),
-      ),
-    // Detail (position) and history (POSITION_RECORDED) both change.
-    onSettled: (_d, _e, v) =>
-      qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'cases' && q.queryKey[2] === v.caseId }),
   })
 }
 
@@ -163,103 +104,6 @@ export function useOnDuty(vesselId: string | undefined, enabled: boolean) {
     queryFn: () => unwrap(api.GET('/v1/doctors/on-duty', { params: { query: { vessel_id: vesselId } } })),
     enabled,
     refetchInterval: POLL_MS, // who is busy changes while the form is open
-  })
-}
-
-export function useCaseAssignments(caseId: string) {
-  return useQuery({
-    queryKey: ['cases', 'assignments', caseId],
-    queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/doctor-assignments', { params: { path: { case_id: caseId } } })),
-    refetchInterval: POLL_MS,
-  })
-}
-
-/** Assign or reassign; the queue, the case and its history all change, so refresh all of them. */
-export function useAssignDoctor(caseId: string) {
-  const qc = useQueryClient()
-  const refresh = () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: ['cases'] }),
-      qc.invalidateQueries({ queryKey: ['doctors'] }),
-    ])
-  const assign = useMutation({
-    mutationFn: (doctorId: string) =>
-      unwrap(api.POST('/v1/cases/{case_id}/doctor-assignments', { params: { path: { case_id: caseId } }, body: { doctor_id: doctorId } })),
-    onSettled: refresh,
-  })
-  const reassign = useMutation({
-    mutationFn: (v: { assignmentId: string; doctorId: string; reason: string }) =>
-      unwrap(
-        api.POST('/v1/doctor-assignments/{assignment_id}/actions', {
-          params: { path: { assignment_id: v.assignmentId } },
-          body: { action: 'REASSIGN', reason: v.reason, replacement_doctor_id: v.doctorId },
-        }),
-      ),
-    onSettled: refresh,
-  })
-  return { assign, reassign }
-}
-
-type Priority = 'P1' | 'P2' | 'P3' | 'P4'
-
-export function useOpenCase() {
-  const invalidate = useInvalidateQueue()
-  return useMutation({
-    mutationFn: ({ intakeId, vesselId, claim, priority }: { intakeId: string; vesselId: string | null; claim: boolean; priority?: Priority | null }) =>
-      unwrap(
-        api.POST('/v1/cases', {
-          body: { intake_report_id: intakeId, vessel_id: vesselId, claim, ...(priority ? { priority_code: priority } : {}) },
-        }),
-      ),
-    onSettled: invalidate,
-  })
-}
-
-export type PhoneIntake = {
-  intake: IntakeIn
-  /** New case from this report, or null when linking to `intake.case_id`. */
-  newCase: { vesselId: string | null; priority: string | null } | null
-  claim: boolean
-  idempotencyKey: string
-}
-
-/**
- * Save the call, then open or claim the case. Steps are separate requests: if a later step fails,
- * the report is already stored and shows in the queue as unlinked, so nothing is lost.
- */
-export function useRecordCall() {
-  const invalidate = useInvalidateQueue()
-  return useMutation({
-    mutationFn: async ({ intake, newCase, claim, idempotencyKey }: PhoneIntake) => {
-      const report = await unwrap(
-        api.POST('/v1/intake-reports', {
-          body: intake,
-          params: { header: { 'Idempotency-Key': idempotencyKey } },
-        }),
-      )
-      if (newCase) {
-        return unwrap(
-          api.POST('/v1/cases', {
-            body: {
-              intake_report_id: report.id,
-              vessel_id: newCase.vesselId,
-              priority_code: newCase.priority as 'P1' | 'P2' | 'P3' | 'P4' | null,
-              claim,
-            },
-          }),
-        )
-      }
-      if (claim && intake.case_id) {
-        return unwrap(
-          api.POST('/v1/cases/{case_id}/actions', {
-            params: { path: { case_id: intake.case_id } },
-            body: { action: 'CLAIM' },
-          }),
-        )
-      }
-      return null
-    },
-    onSettled: invalidate,
   })
 }
 
