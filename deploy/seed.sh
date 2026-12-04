@@ -18,7 +18,7 @@ fi
 pw="$(grep '^SEED_USER_PASSWORD=' .env | cut -d= -f2-)"
 run() { docker compose run --rm -e SEED_USER_PASSWORD="$pw" api "$@"; }
 run python -m seed
-run python -m seed_cases "${1:-60}"
+run python -m seed_cases "${1:-24}"
 echo
 echo "Done. Log in with any user below; the password is SEED_USER_PASSWORD from .env:"
 echo "  admin, alarm1, alarm2, dokter.utama, dokter.cadangan, pjklinik, viewer, medic1..medic5"

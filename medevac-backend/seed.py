@@ -16,7 +16,14 @@ from sqlalchemy import Connection, text
 from app.core.db import engine
 
 NOW = datetime.now(UTC)
-VESSELS = [(f"VSL-00{i}", f"[Kapal {i}]") for i in range(1, 6)]
+# Synthetic site names in the style of the web reference (case-medic-flow); not real assets.
+VESSELS = [
+    ("VSL-001", "Offshore Platform Alpha"),
+    ("VSL-002", "Drilling Rig Bravo"),
+    ("VSL-003", "Production Facility Delta"),
+    ("VSL-004", "Support Vessel Merdeka"),
+    ("VSL-005", "Remote Camp Mahakam"),
+]
 
 # PRIORITY, CASE_CLASSIFICATION, COMPANY, SITE_FACILITY_TYPE, LOCATION_SOURCE come from migration 010.
 REF_CODES = [
@@ -42,14 +49,18 @@ REF_CODES = [
 
 # username, full name, role, vessel index (None = all vessels)
 USERS = [
-    ("alarm1", "[Operator Alarm Center 1]", "ALARM_CENTER", None),
-    ("alarm2", "[Operator Alarm Center 2]", "ALARM_CENTER", None),
-    ("dokter.utama", "[Dokter Utama]", "DOCTOR", None),
-    ("dokter.cadangan", "[Dokter Cadangan]", "DOCTOR", None),
-    ("pjklinik", "[PJ Klinik]", "PJ_KLINIK", None),
-    ("admin", "[Admin Sistem]", "ADMIN", None),
-    ("viewer", "[Viewer Pertamina]", "VIEWER", None),
-    *[(f"medic{i}", f"[Site Medic Kapal {i}]", "SITE_MEDIC", i - 1) for i in range(1, 6)],
+    ("alarm1", "Maya Sari", "ALARM_CENTER", None),
+    ("alarm2", "Rizky Hidayat", "ALARM_CENTER", None),
+    ("dokter.utama", "Dr. Andi Pratama, Sp.JP", "DOCTOR", None),
+    ("dokter.cadangan", "Dr. Rina Mahendra, Sp.B", "DOCTOR", None),
+    ("pjklinik", "Dr. Faisal Hakim, Sp.EM", "PJ_KLINIK", None),
+    ("admin", "Admin Sistem", "ADMIN", None),
+    ("viewer", "Viewer Pertamina", "VIEWER", None),
+    ("medic1", "Budi Hartono", "SITE_MEDIC", 0),
+    ("medic2", "Dewi Lestari", "SITE_MEDIC", 1),
+    ("medic3", "Agus Salim", "SITE_MEDIC", 2),
+    ("medic4", "Sari Wulandari", "SITE_MEDIC", 3),
+    ("medic5", "Teguh Santoso", "SITE_MEDIC", 4),
 ]
 
 
@@ -89,21 +100,23 @@ def seed(conn: Connection, password: str) -> None:
     shift_start = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
     for username, duty in (("dokter.utama", "MAIN"), ("dokter.cadangan", "BACKUP")):
         ins(conn, "duty_shifts", doctor_id=user_ids[username], starts_at=shift_start,
-            ends_at=shift_start + timedelta(days=7), duty_type=duty)  # fmt: skip
+            ends_at=shift_start + timedelta(days=30), duty_type=duty)  # fmt: skip
 
-    for i, (city, caps) in enumerate(
-        [("Balikpapan", ["ICU", "TRAUMA"]), ("Balikpapan", ["ICU", "TRAUMA", "ORTHO_SURGERY"]),
-         ("Samarinda", ["HYPERBARIC"])], start=1,
+    for i, row in enumerate(
+        [("RS Pusat Pertamina", "Jakarta", ["ICU", "TRAUMA"]),
+         ("RS Premier Bintaro", "Tangerang Selatan", ["ICU", "TRAUMA", "ORTHO_SURGERY"]),
+         ("RS Siloam", "Balikpapan", ["ICU", "BURNS"]),
+         ("RSUD Terdekat", "Balikpapan", ["TRAUMA"]),
+         ("Klinik Site Terdekat", "Samarinda", ["HYPERBARIC"])], start=1,
     ):  # fmt: skip
-        rs = ins(conn, "referral_facilities", code=f"RS-00{i}", name=f"[RS Rujukan {i}]",
+        name, city, caps = row
+        rs = ins(conn, "referral_facilities", code=f"RS-00{i}", name=name,
                  facility_type="GENERAL_B", city=city, has_emergency=True, has_helipad=i == 2,
-                 capabilities=caps, active=i != 3)  # fmt: skip
-        ins(
-            conn, "referral_facility_contacts", facility_id=rs, name="[IGD]", phone=f"+62-000-90{i}"
-        )
+                 capabilities=caps, active=True)  # fmt: skip
+        ins(conn, "referral_facility_contacts", facility_id=rs, name="IGD", phone=f"+62-000-90{i}")
 
-    op = ins(conn, "asset_operators", code="OPR-001", name="[Operator Aset 1]")
-    ins(conn, "asset_operator_contacts", operator_id=op, name="[Dispatcher]", phone="+62-000-800")
+    op = ins(conn, "asset_operators", code="OPR-001", name="Operator Aset Udara & Laut")
+    ins(conn, "asset_operator_contacts", operator_id=op, name="Dispatcher", phone="+62-000-800")
     ins(conn, "transport_assets", operator_id=op, mode="HELICOPTER", registration="PK-XXX1",
         medical_level="ALS", capacity=2, night_capable=True)  # fmt: skip
     ins(conn, "transport_assets", operator_id=op, mode="BOAT", registration="KM-XXX2",

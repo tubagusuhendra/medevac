@@ -42,6 +42,8 @@ Sudah ada (pakai ulang):
 
 Kerjakan: route `/doctor?case=` (role DOCTOR; ganti Home `MyCasesPage` + menu). Antrean = `GET /v1/doctors/me/cases` (penugasan dokter; backend tidak memberi `/v1/cases` ke dokter) lalu `useCase(id)` untuk detail; filter Escalated/In Progress. 6 tab §6.4: Patient Summary (+ Escalation context dari `review`), Assessment (`AssessmentView`), Vital Sign & EKG (`DeviceTodo` + snapshot), Telemedicine (`DeviceTodo`), Clinical Decision (form 16 field → `PATCH {clinical}`; Recommend Evacuation/Hospital Referral isi field kosong; Submit = aksi `SUBMIT_CLINICAL`, hanya saat Escalated; read-only setelah submit), Medical Work Log. Layar lama `features/doctor/MyCasesPage` dan aksi ACCEPT/DECLINE penugasan: putuskan dipertahankan atau dihapus (web tidak punya terima/tolak).
 
+Data dev (4 Des): DB dev direset (`alembic downgrade base && upgrade head`, `make seed`, `make seed-cases`). Seed baru: nama site/user/RS gaya web (sintetis), 24 kasus via service mencakup semua status; login `alarm1` (Maya Sari), `medic1` (Budi Hartono, Offshore Platform Alpha), `dokter.utama` (Dr. Andi Pratama). Ikon menu: Site Medic stetoskop, Alarm Center sirene, Laporan masuk telepon, Dokter pulse; grup sidebar Clinical Ops / System (§6.8).
+
 Catatan UI shell (4 Des): footer sidebar = "v0.1 · MEDSA" (§6.8); nama, role, Ganti peran, Keluar pindah ke menu profil kanan atas (`ProfileMenu` di `layouts/AppShell.tsx`). Company = `ref_codes` grup `COMPANY`, dikelola di Master data → Kode operasional (tanpa tabel sendiri, keputusan user).
 
 Catatan langkah 6:

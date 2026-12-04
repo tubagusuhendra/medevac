@@ -27,33 +27,33 @@ const MENU: Record<string, Group[]> = {
     {
       title: 'Clinical Ops',
       items: [
-        { to: '/alarm-center', label: 'Alarm Center', icon: 'queue' },
-        { to: '/intake', label: 'Laporan masuk', icon: 'alert' },
+        { to: '/alarm-center', label: 'Alarm Center', icon: 'siren' },
+        { to: '/intake', label: 'Laporan masuk', icon: 'phone' },
       ],
     },
   ],
   SITE_MEDIC: [
     {
-      title: 'Kapal',
+      title: 'Clinical Ops',
       items: [
+        { to: '/site-medic', label: 'Site Medic', icon: 'stethoscope' },
         { to: '/quick-reports', label: 'Lapor Cepat', icon: 'alert' },
-        { to: '/site-medic', label: 'Site Medic', icon: 'queue' },
       ],
     },
   ],
   // DetailKasus.html: group "Klinis" with the consultation list and the RME completeness list.
   DOCTOR: [
     {
-      title: 'Klinis',
+      title: 'Clinical Ops',
       items: [
-        { to: '/', label: 'Konsultasi dokter', icon: 'consult' },
+        { to: '/', label: 'Konsultasi dokter', icon: 'pulse' },
         { to: '/rme', label: 'Kelengkapan RME', icon: 'file', soon: true },
       ],
     },
   ],
   PJ_KLINIK: [{ title: 'RME', items: [{ to: '/', label: 'Kelengkapan RME', icon: 'file' }] }],
-  ADMIN: [{ title: 'Sistem', items: [{ to: '/master', label: 'Master data', icon: 'database', prefix: true }] }],
-  VIEWER: [{ title: 'Laporan', items: [{ to: '/', label: 'Status kasus', icon: 'report' }] }],
+  ADMIN: [{ title: 'System', items: [{ to: '/master', label: 'Master data', icon: 'database', prefix: true }] }],
+  VIEWER: [{ title: 'System', items: [{ to: '/', label: 'Status kasus', icon: 'report' }] }],
 }
 
 /** "[Operator 1]" -> "O1", "dr. Andi" -> "DA": first letters of the first two words, ignoring brackets. */

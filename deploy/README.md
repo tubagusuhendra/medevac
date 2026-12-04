@@ -29,7 +29,7 @@ IP=$(hostname -I | awk '{print $1}')       # atau tulis IP publik server secara 
 sed -i "s|^PUBLIC_URL=.*|PUBLIC_URL=http://$IP:8080|" .env
 nano .env                                  # isi SEED_USER_PASSWORD (password semua user sintetis)
 docker compose up -d --build               # build, migrasi database, lalu start
-bash deploy/seed.sh                        # user, master data, dan 60 kasus sintetis
+bash deploy/seed.sh                        # user, master data, dan 24 kasus sintetis
 ```
 
 Buka `http://IP-SERVER:8080` dan login (mis. `alarm1` / `SEED_USER_PASSWORD`). Port `8080` harus terbuka di firewall
@@ -65,12 +65,14 @@ Migrasi berjalan otomatis (`migrate` service) sebelum API start, dan aman diulan
 ### Data seed (staging)
 
 ```bash
-bash deploy/seed.sh        # 60 kasus sintetis
-bash deploy/seed.sh 200    # jumlah lain (maks 500), mis. untuk mencoba "Muat lebih banyak"
+bash deploy/seed.sh        # 24 kasus sintetis (semua status alur web)
+bash deploy/seed.sh 100    # jumlah lain (maks 200), mis. untuk mencoba "Muat lebih banyak"
 ```
 
-Yang dibuat: 5 kapal, 12 user (satu per peran, `medic1`–`medic5` per kapal), RS rujukan, aset evakuasi, dan kasus
-dengan campuran status. Semua sintetis (CLAUDE.md aturan 13). Aman diulang: yang sudah ada dilewati, tidak digandakan.
+Yang dibuat: 5 site (Offshore Platform Alpha … Remote Camp Mahakam), 12 user (`medic1`–`medic5` satu per site),
+5 RS rujukan, aset evakuasi, dan kasus lewat service API dengan skenario web (draft, New, Info Returned, Pending
+Information, Assigned, Escalated, In Progress evakuasi, Hospital Handover, Resolved, Closed) beserta timeline,
+work log, dan audit. Semua sintetis (CLAUDE.md aturan 13). Aman diulang: yang sudah ada dilewati, tidak digandakan.
 
 | Username | Peran |
 | --- | --- |

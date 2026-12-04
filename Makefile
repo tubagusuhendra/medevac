@@ -13,7 +13,7 @@ migrate:
 seed:
 	$(BE) uv run python -m seed
 
-seed-cases:  ## synthetic cases for the queue (N=60 by default)
+seed-cases:  ## synthetic web-flow cases (N=24 by default)
 	$(BE) uv run python -m seed_cases $(N)
 
 test:
