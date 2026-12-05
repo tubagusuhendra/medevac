@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { pushToast } from '../../lib/toast'
 import { useAuth } from '../auth/AuthProvider'
 import { formatTime } from './labels'
 
@@ -46,6 +47,7 @@ function save(blob: Blob, name: string) {
 /** Photo thumbnail loaded through the API; revoked when it leaves the screen. */
 function Thumb({ caseId, att }: { caseId: string; att: Att }) {
   const [src, setSrc] = useState<string | null>(null)
+  const [broken, setBroken] = useState(false)
   useEffect(() => {
     let url: string | null = null
     let live = true
@@ -60,12 +62,61 @@ function Thumb({ caseId, att }: { caseId: string; att: Att }) {
       if (url) URL.revokeObjectURL(url)
     }
   }, [caseId, att.id])
-  return src ? (
-    <img src={src} alt={att.caption ?? att.file_name} className="size-14 shrink-0 rounded-lg border border-soft-line object-cover" />
+  // HEIC (iPhone) is stored fine but only Safari can draw it: show an icon instead of a broken image.
+  return src && !broken ? (
+    <img src={src} alt={att.caption ?? att.file_name} onError={() => setBroken(true)} className="size-14 shrink-0 rounded-lg border border-soft-line object-cover" />
   ) : (
     <span aria-hidden="true" className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-page text-xl">
       {ICON.PHOTO}
     </span>
+  )
+}
+
+/**
+ * "Lihat": opens the file in a dialog (bytes via the API, so access is checked and the view is audited).
+ * Photo -> image, video -> player, PDF -> the browser's PDF viewer. A format the browser cannot show
+ * (e.g. HEIC outside Safari) says so and offers the download.
+ */
+function Preview({ caseId, att, onClose }: { caseId: string; att: Att; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const [src, setSrc] = useState<string | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [unsupported, setUnsupported] = useState(false)
+  useEffect(() => {
+    ref.current?.showModal()
+    let url: string | null = null
+    fetchBlob(caseId, att.id)
+      .then((b) => setSrc((url = URL.createObjectURL(b))))
+      .catch(setError)
+    return () => {
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [caseId, att.id])
+  const cannot = unsupported || att.content_type === 'image/heic'
+  return (
+    <dialog ref={ref} onClose={onClose} aria-label={`Pratinjau ${att.file_name}`} className="m-auto w-[min(56rem,calc(100vw-2rem))] rounded-xl border border-card-line p-0 shadow-xl backdrop:bg-ink/50">
+      <div className="flex items-center gap-3 border-b border-soft-line px-4 py-3">
+        <p className="min-w-0 flex-1 truncate font-semibold">{att.file_name}</p>
+        <button type="button" className={small} onClick={() => ref.current?.close()}>
+          Tutup
+        </button>
+      </div>
+      <div className="flex min-h-48 items-center justify-center bg-page p-3">
+        <ErrorNotice error={error} />
+        {!src && !error && <p className="text-sm text-label">Memuat…</p>}
+        {src && cannot && (
+          <p className="max-w-md text-center text-sm text-label">
+            File tersimpan dengan benar, tetapi browser ini tidak bisa menampilkan format {att.content_type === 'image/heic' ? 'HEIC (foto iPhone)' : att.content_type}. Buka dengan Safari atau unduh file-nya.
+          </p>
+        )}
+        {src && !cannot && att.category === 'PHOTO' && <img src={src} alt={att.caption ?? att.file_name} onError={() => setUnsupported(true)} className="max-h-[70vh] max-w-full object-contain" />}
+        {src && !cannot && att.category === 'VIDEO' && <video src={src} controls onError={() => setUnsupported(true)} className="max-h-[70vh] max-w-full" />}
+        {src && !cannot && att.category === 'DOCUMENT' && <iframe src={src} title={att.file_name} className="h-[70vh] w-full rounded bg-white" />}
+      </div>
+      <p className="border-t border-soft-line px-4 py-2 text-xs text-label">
+        {att.content_type} · {size(att.size_bytes)} · diunggah {att.uploader.full_name}, {formatTime(att.created_at)} · SHA-256 {att.sha256.slice(0, 12)}…
+      </p>
+    </dialog>
   )
 }
 
@@ -84,6 +135,7 @@ export function Attachments({ caseId, editable }: { caseId: string; editable: bo
     queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/attachments', { params: { path: { case_id: caseId } } })),
   })
   const [uploads, setUploads] = useState<Upload[]>([])
+  const [viewing, setViewing] = useState<Att | null>(null)
   const [error, setError] = useState<unknown>(null)
   const inputs = useRef<Record<string, HTMLInputElement | null>>({})
   const del = useMutation({
@@ -110,6 +162,7 @@ export function Attachments({ caseId, editable }: { caseId: string; editable: bo
         }),
       )
       setUploads((xs) => xs.filter((x) => x.id !== u.id))
+      pushToast(`${u.name} terunggah.`)
       void qc.invalidateQueries({ queryKey: key(caseId) })
       void qc.invalidateQueries({ queryKey: ['cases', 'work-logs', caseId] })
     } catch (e) {
@@ -201,6 +254,7 @@ export function Attachments({ caseId, editable }: { caseId: string; editable: bo
       )}
 
       <ErrorNotice error={list.error ?? error ?? del.error} />
+      {viewing && <Preview caseId={caseId} att={viewing} onClose={() => setViewing(null)} />}
       {list.isPending ? (
         <p className="text-sm text-label">Memuat lampiran…</p>
       ) : rows.length === 0 ? (
@@ -224,6 +278,9 @@ export function Attachments({ caseId, editable }: { caseId: string; editable: bo
                 {a.caption && <p className="text-xs">{a.caption}</p>}
               </div>
               <div className="flex shrink-0 gap-1.5">
+                <button type="button" className={small} onClick={() => setViewing(a)} aria-label={`Lihat ${a.file_name}`}>
+                  Lihat
+                </button>
                 <button type="button" className={small} onClick={() => void download(a)} aria-label={`Unduh ${a.file_name}`}>
                   Unduh
                 </button>
