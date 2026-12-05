@@ -125,6 +125,46 @@ Proxy harus meneruskan `X-Forwarded-For` (Caddy melakukannya) agar pembatas logi
 Uji restore secara berkala di mesin lain; backup yang belum pernah diuji restore belum bisa dipercaya
 (UAT 10 di `docs/TECHNICAL.md`).
 
+## Melihat isi MinIO (lampiran kasus)
+
+MinIO **sengaja tidak punya port publik**: bucket berisi foto dan dokumen pasien. Hanya `api` yang menjangkaunya di
+jaringan internal Docker. Untuk melihat isinya, buka port sementara di `127.0.0.1` server lalu akses lewat SSH tunnel
+(pola yang sama dengan akses database di bawah).
+
+**1. Buka port (di server):**
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.minio-access.yml up -d minio
+```
+
+Console MinIO di `127.0.0.1:9001` dan API S3 di `127.0.0.1:9000` milik server, tidak bisa dijangkau dari luar.
+Bentrok port? Set `MINIO_CONSOLE_PORT` / `MINIO_API_PORT` di `.env`.
+
+**2. Tunnel dari laptop:**
+
+```bash
+ssh -L 9001:127.0.0.1:9001 -L 9000:127.0.0.1:9000 user@IP-SERVER   # biarkan terbuka
+```
+
+Buka http://localhost:9001 di browser laptop. Login: `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` dari `.env` server
+(`grep MINIO_ROOT .env`). Bucket: `medevac-attachments`, objek per kasus di `cases/<case_id>/<attachment_id>`
+(nama file asli ada di tabel `attachments`, bukan di MinIO).
+
+**3. Tutup lagi setelah selesai:**
+
+```bash
+docker compose up -d minio        # tanpa file tambahan: port hilang
+```
+
+Aturan:
+- Jangan mengubah atau menghapus objek dari console: baris `attachments` akan menunjuk ke file yang hilang.
+  Hapus lampiran lewat aplikasi (soft delete, tercatat audit).
+- Akses lewat console **tidak tercatat** di audit aplikasi. Untuk produksi, batasi ke admin infrastruktur dan catat
+  alasannya; untuk melihat lampiran satu kasus, pakai aplikasi (unduhan diaudit).
+- Jangan bagikan password root. Bila orang lain perlu akses baca, buat user terpisah dengan policy `readonly`
+  di console (Identity → Users).
+- Backup: salin volume `miniodata` bersama backup database (keduanya harus dari waktu yang sama).
+
 ## Melihat isi database
 
 Port PostgreSQL **sengaja tidak dibuka** ke luar. Jangan mem-publish `5432` ke internet: password DB akan
