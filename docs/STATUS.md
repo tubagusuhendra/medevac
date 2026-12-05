@@ -31,11 +31,17 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 | 6 | Alarm Center page (§6.3, 10 tab) | Selesai | langkah 6 |
 | 7 | Doctor page (§6.4) | Selesai | langkah 7 |
 | 8 | Roles, Reports, Admin, Monitor (+ endpoint `/v1/reports/*`) | Selesai | `da770a4`, `e9ea524`, `bc94f31`, langkah 8 |
-| 9 | E2E Playwright alur penuh | **Berikutnya** | |
+| 9 | E2E Playwright alur penuh | Selesai | langkah 9 |
 
-## Langkah berikutnya (9) — E2E Playwright
+## Langkah berikutnya
 
-Alur penuh HANDOFF §8 langkah 9. Playwright belum terpasang di `medevac-frontend`; tambahkan sebagai devDependency, jalankan ke backend dengan DB test.
+Semua langkah HANDOFF §8 selesai. Sisa: daftar "Hutang / belum" di bawah, lalu pecah branch `be/…` dan `fe/…` untuk PR.
+
+Catatan langkah 9 (E2E):
+- `make e2e` (= `cd medevac-frontend && npm run e2e`). Sekali saja: `npx playwright install chromium`.
+- `playwright.config.ts` membaca `medevac-backend/.env`, **reset + seed `TEST_DATABASE_URL`**, menjalankan backend `:8001` dan Vite `:5174` (`--bypass-lock`, boleh bersamaan dengan `npm run dev`). Menolak bila DB test = DB dev.
+- `e2e/full-flow.spec.ts`: medic1 draft → submit → alarm1 claim → Request More Information → medic1 resubmit → escalate tanpa dokter (toast) lalu dengan dokter.utama → dokter Recommend Evacuation + submit → AC Pasien Dijemput → Confirm Hospital Handover → Close Case → Final Report.
+- Vitest hanya `src/**/*.test.*`; `e2e/` hanya Playwright. Belum di CI (butuh PostgreSQL di runner).
 
 Catatan langkah 8 (roles/admin/monitor):
 - Grup sidebar WORKSPACE (Roles `/roles`, Monitor `/monitor`) untuk semua role; ADMIN dapat menu Admin `/admin` + Master data.
