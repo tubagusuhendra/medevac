@@ -213,6 +213,17 @@ describe('attachments (P1.02)', () => {
     expect(form).toMatch(/name="category"\r\n\r\nDOCUMENT/)
     expect(form).toMatch(/name="file"; filename=/)
     expect(within(list).getByRole('button', { name: 'Hapus surat.pdf' })).toBeInTheDocument() // own file, editable case
+    expect(await screen.findByText('surat.pdf terunggah.')).toBeInTheDocument() // confirmation toast
+  })
+
+  it('Lihat opens the file in a dialog; HEIC says it is stored but this browser cannot show it', async () => {
+    routes['GET /v1/cases/c1/attachments'] = () => ok([att({ id: 'h1', category: 'PHOTO', file_name: 'iphone.heic', content_type: 'image/heic' })])
+    routes['GET /v1/cases/c1/attachments/h1/content'] = () => new Response(new Blob(['x']), { status: 200, headers: { 'content-type': 'image/heic' } })
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Lihat iphone.heic' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Pratinjau iphone.heic' })
+    expect(await within(dialog).findByText(/File tersimpan dengan benar.*HEIC/)).toBeInTheDocument()
   })
 
   it('a rejected file shows the error with request_id and can be dropped', async () => {

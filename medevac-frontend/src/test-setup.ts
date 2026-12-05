@@ -23,3 +23,15 @@ window.matchMedia = ((query: string): Mql => ({
 afterEach(() => {
   screen.phone = false
 })
+
+// jsdom has no <dialog> methods; open/close by attribute so role="dialog" queries work.
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+  this.setAttribute('open', '')
+}
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+  this.removeAttribute('open')
+  this.dispatchEvent(new Event('close'))
+}
+// jsdom has no object URLs for blobs.
+URL.createObjectURL ??= () => 'blob:test'
+URL.revokeObjectURL ??= () => undefined
