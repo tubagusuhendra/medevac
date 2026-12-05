@@ -92,7 +92,7 @@ function ProfileMenu({ name, initial, caption, onSwitch, onLogout }: { name: str
   }, [open])
   const item = 'block w-full px-3.5 py-2.5 text-left text-sm hover:bg-page'
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className="relative shrink-0">
       <button
         type="button"
         aria-haspopup="menu"
@@ -153,7 +153,7 @@ function Clock() {
   const day = now.toLocaleDateString('id-ID', { weekday: 'short', day: '2-digit', month: 'short' })
   const time = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
   return (
-    <time dateTime={now.toISOString()} className="text-[13px] text-body">
+    <time dateTime={now.toISOString()} className="hidden text-[13px] text-body lg:block">
       {day} · {time}
     </time>
   )
@@ -197,7 +197,8 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
         aria-label="Menu utama"
         className={`flex flex-col border-sidebar-line bg-sidebar md:sticky md:top-0 md:h-dvh md:shrink-0 md:border-r md:transition-[width] ${collapsed ? 'md:w-18' : 'md:w-62'}`}
       >
-        <div className={`flex items-center gap-3 border-b border-line-soft px-3.5 py-4 ${collapsed ? 'md:justify-center md:px-2' : ''}`}>
+        {/* Same fixed height as the header (h-18) so both bottom borders form one line. */}
+        <div className={`flex h-18 shrink-0 items-center gap-3 border-b border-line-soft px-3.5 ${collapsed ? 'md:justify-center md:px-2' : ''}`}>
           <Logo className="size-10" />
           <div className={`min-w-0 flex-1 leading-tight ${collapsed ? 'md:hidden' : ''}`}>
             <div className="font-display text-[17px] font-bold">MEDSA</div>
@@ -256,21 +257,22 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Frozen while the page scrolls (web reference). Sticky panels below use top-24 to clear it. */}
-        <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-4.5 gap-y-2.5 border-b border-card-line bg-white px-5 py-2.5">
-          <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2">
-              <p className="text-[17px] font-bold">{title ?? roleLabel(ctx.role_code)}</p>
-              <span className="rounded-md border border-input-line px-1.5 text-[11px] font-semibold text-body">OPS</span>
+        {/* One row, fixed h-18 = logo block height, so both bottom borders are one line at every width. */}
+        <header className="sticky top-0 z-20 flex h-18 shrink-0 items-center gap-4.5 border-b border-line-soft bg-white px-5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <p className="shrink-0 text-[17px] font-bold">{title ?? roleLabel(ctx.role_code)}</p>
+              <span className="shrink-0 rounded-md border border-input-line px-1.5 text-[11px] font-semibold text-body">OPS</span>
               {/* Working context chosen at login (FR-01): role and vessel scope. */}
-              <span className="rounded-md bg-chip px-1.5 text-[11px] font-semibold text-primary">
+              <span className="hidden min-w-0 truncate rounded-md bg-chip px-1.5 text-[11px] font-semibold text-primary sm:inline">
                 {roleLabel(ctx.role_code)}, {ctx.vessel_name ?? 'semua kapal'}
               </span>
             </div>
-            <p className="text-xs text-label">Emergency medical incident coordination</p>
+            <p className="truncate text-xs text-label">Emergency medical incident coordination</p>
           </div>
-          <div className="flex-1" />
           <Clock />
-          <p className="flex items-center gap-1.5 rounded-full border border-input-line px-2.5 py-1 text-xs font-semibold text-ok-text">
+          {/* Clock and status hide on narrow screens to keep the row. */}
+          <p className="hidden items-center gap-1.5 rounded-full border border-input-line px-2.5 py-1 text-xs font-semibold text-ok-text lg:flex">
             <span aria-hidden="true" className="size-1.75 rounded-full bg-ok-dot" />
             Systems nominal
           </p>
