@@ -410,13 +410,14 @@ Aturan: `PUT` mengganti semua field yang bisa diubah (kode/registrasi tetap). Ti
 
 | Resource | Endpoint | Baca/Tulis |
 | --- | --- | --- |
-| Pengguna | `GET/POST /users`, `PUT /users/{id}`, `POST /users/{id}/password`, `POST /users/{id}/scopes`, `DELETE /users/{id}/scopes/{scope_id}` | Admin |
+| User | `GET/POST /users`, `PUT /users/{id}`, `POST /users/{id}/password`, `POST /users/{id}/scopes`, `PUT /users/{id}/scopes/{scope_id}` (ubah), `DELETE /users/{id}/scopes/{scope_id}` (hapus) | Admin |
 | Jadwal dokter | `GET/POST /duty-shifts` (`?include_past=`), `PUT/DELETE /duty-shifts/{id}` | Admin |
 | Perangkat | `GET/POST /devices`, `PUT /devices/{id}` (model saja), `POST /devices/{id}/placement` | Admin |
 
 Aturan:
 - Cakupan = satu baris `user_role_scopes` (role + kapal, NULL = semua kapal, periode). Tidak boleh tumpang tindih untuk user + role + kapal yang sama (exclusion constraint, migrasi `011`, 409 `SCOPE_OVERLAP`). Site Medic wajib kapal. Role DOCTOR otomatis membuat `doctor_profiles`.
-- Mengakhiri cakupan aktif = `ends_at = now()` (baris tetap, sesi dan audit merujuknya); cakupan yang belum mulai dihapus. Admin tidak bisa mencabut ADMIN terakhirnya sendiri atau menonaktifkan akunnya sendiri (422 `SELF_LOCKOUT`).
+- Ubah User Role (`PUT …/scopes/{id}`) = satu transaksi: akses lama berhenti sekarang, akses baru mulai; input divalidasi dulu sehingga gagal = tidak ada yang berubah.
+- Hapus User Role yang sedang berlaku = `ends_at = now()` (baris tetap, sesi dan audit merujuknya); cakupan yang belum mulai dihapus. Admin tidak bisa mencabut ADMIN terakhirnya sendiri atau menonaktifkan akunnya sendiri (422 `SELF_LOCKOUT`).
 - Nonaktifkan akun dan reset password menaikkan `token_version` dan mencabut semua refresh token. Password tidak pernah ada di log, audit, atau pesan validasi.
 - Jadwal yang sudah mulai tidak bisa dihapus (catatan siapa jaga); yang sudah berakhir tidak bisa diubah.
 - Penempatan perangkat: pindah = tutup penempatan lama di waktu `at` + buka yang baru; tidak boleh tumpang tindih (exclusion constraint `001`).

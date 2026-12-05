@@ -154,23 +154,33 @@ def reset_password(db: Session, p: Principal, user_id: uuid.UUID, password: str)
     return user
 
 
-def add_scope(
+def _check_scope(
     db: Session,
-    p: Principal,
-    user_id: uuid.UUID,
     role_code: str,
     vessel_id: uuid.UUID | None,
     starts_at: datetime | None,
     ends_at: datetime | None,
-) -> User:
-    user = _get(db, User, user_id, "Pengguna", lock=True)
+) -> datetime:
     if role_code == "SITE_MEDIC" and vessel_id is None:
         # Site Medic reports create cases on their own vessel (case_service.create_draft).
         raise _invalid("vessel_id", "Site Medic wajib punya kapal")
     _active_vessel(db, vessel_id)
     start = starts_at or datetime.now(UTC)
     if ends_at is not None and ends_at <= start:
-        raise _invalid("ends_at", "Berakhir harus setelah mulai")
+        raise _invalid("ends_at", "Sampai harus setelah mulai")
+    return start
+
+
+def _new_scope(
+    db: Session,
+    user_id: uuid.UUID,
+    role_code: str,
+    vessel_id: uuid.UUID | None,
+    starts_at: datetime | None,
+    ends_at: datetime | None,
+) -> UserRoleScope:
+    """Validate and insert one scope (no commit). Overlap with the same role + vessel: 409."""
+    start = _check_scope(db, role_code, vessel_id, starts_at, ends_at)
     if role_code == "DOCTOR" and db.get(DoctorProfile, user_id) is None:
         db.add(DoctorProfile(user_id=user_id))  # duty shifts and assignments need the profile
     scope = UserRoleScope(
@@ -181,8 +191,42 @@ def add_scope(
             db.add(scope)
     except IntegrityError as e:
         raise AppError(
-            409, "SCOPE_OVERLAP", "Role dan kapal yang sama sudah aktif pada periode itu"
+            409, "SCOPE_OVERLAP", "User sudah punya role ini di kapal yang sama pada periode itu"
         ) from e
+    return scope
+
+
+def _drop_scope(
+    db: Session, p: Principal, user_id: uuid.UUID, scope_id: uuid.UUID, next_role: str | None
+) -> None:
+    """Live scope: ends now (row kept: sessions and audit point to it). Future scope: never used,
+    so it is deleted. `next_role`: the role that replaces it (change), None when removed."""
+    scope = _get(db, UserRoleScope, scope_id, "Akses", lock=True)
+    if scope.user_id != user_id:
+        raise AppError(404, "NOT_FOUND", "Akses tidak ditemukan")
+    now = datetime.now(UTC)
+    if scope.ends_at is not None and scope.ends_at <= now:
+        raise AppError(422, "INVALID_TRANSITION", "Akses ini sudah tidak berlaku")
+    if scope.role_code == "ADMIN" and next_role != "ADMIN" and _is_live(scope, now):
+        _keeps_admin(db, p, user_id, ending=scope.id)
+    if scope.starts_at > now:
+        db.delete(scope)
+    else:
+        scope.ends_at = now
+    db.flush()  # the replacement may start now: the old range must be closed first
+
+
+def add_scope(
+    db: Session,
+    p: Principal,
+    user_id: uuid.UUID,
+    role_code: str,
+    vessel_id: uuid.UUID | None,
+    starts_at: datetime | None,
+    ends_at: datetime | None,
+) -> User:
+    user = _get(db, User, user_id, "Pengguna", lock=True)
+    scope = _new_scope(db, user_id, role_code, vessel_id, starts_at, ends_at)
     _audit(
         db,
         p,
@@ -198,22 +242,41 @@ def add_scope(
     return user
 
 
-def end_scope(db: Session, p: Principal, user_id: uuid.UUID, scope_id: uuid.UUID) -> User:
-    """Live scope: ends now (row kept, sessions and audit point to it). Future scope: never used,
-    so it is removed. Already ended: 422."""
+def change_scope(
+    db: Session,
+    p: Principal,
+    user_id: uuid.UUID,
+    scope_id: uuid.UUID,
+    role_code: str,
+    vessel_id: uuid.UUID | None,
+    starts_at: datetime | None,
+    ends_at: datetime | None,
+) -> User:
+    """Change role/vessel/period in one transaction: the old access stops, the new one starts
+    (history kept). Either both happen or neither."""
     user = _get(db, User, user_id, "Pengguna", lock=True)
-    scope = _get(db, UserRoleScope, scope_id, "Cakupan", lock=True)
-    if scope.user_id != user_id:
-        raise AppError(404, "NOT_FOUND", "Cakupan tidak ditemukan")
-    now = datetime.now(UTC)
-    if scope.ends_at is not None and scope.ends_at <= now:
-        raise AppError(422, "INVALID_TRANSITION", "Cakupan sudah berakhir")
-    if scope.role_code == "ADMIN" and _is_live(scope, now):
-        _keeps_admin(db, p, user_id, ending=scope.id)
-    if scope.starts_at > now:
-        db.delete(scope)
-    else:
-        scope.ends_at = now
+    _check_scope(db, role_code, vessel_id, starts_at, ends_at)  # reject bad input before any change
+    _drop_scope(db, p, user_id, scope_id, role_code)
+    scope = _new_scope(db, user_id, role_code, vessel_id, starts_at, ends_at)
+    _audit(
+        db,
+        p,
+        "USER_SCOPE_CHANGED",
+        "user",
+        user.id,
+        scope_id=str(scope.id),
+        previous_scope_id=str(scope_id),
+        role=role_code,
+        vessel_id=str(vessel_id) if vessel_id else None,
+    )
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def end_scope(db: Session, p: Principal, user_id: uuid.UUID, scope_id: uuid.UUID) -> User:
+    user = _get(db, User, user_id, "Pengguna", lock=True)
+    _drop_scope(db, p, user_id, scope_id, None)
     _audit(db, p, "USER_SCOPE_ENDED", "user", user.id, scope_id=str(scope_id))
     db.commit()
     db.refresh(user)

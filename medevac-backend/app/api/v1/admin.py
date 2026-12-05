@@ -179,7 +179,24 @@ def add_scope(id: Id, body: ScopeIn, p: Admin, db: DbDep) -> ApiResponse[AdminUs
     return ok(_user_out(db, u))
 
 
-@router.delete("/users/{id}/scopes/{scope_id}", summary="Akhiri role + kapal sekarang")
+@router.put(
+    "/users/{id}/scopes/{scope_id}",
+    summary="Ubah role/kapal/masa berlaku (akses lama berhenti, yang baru mulai, satu transaksi)",
+    responses={409: {"description": "SCOPE_OVERLAP"}},
+)
+def change_scope(
+    id: Id, scope_id: Id, body: ScopeIn, p: Admin, db: DbDep
+) -> ApiResponse[AdminUserOut]:
+    u = svc.change_scope(
+        db, p, id, scope_id, body.role_code, body.vessel_id, body.starts_at, body.ends_at
+    )
+    return ok(_user_out(db, u))
+
+
+@router.delete(
+    "/users/{id}/scopes/{scope_id}",
+    summary="Hapus akses (yang berjalan berhenti sekarang, riwayat tetap)",
+)
 def end_scope(id: Id, scope_id: Id, p: Admin, db: DbDep) -> ApiResponse[AdminUserOut]:
     return ok(_user_out(db, svc.end_scope(db, p, id, scope_id)))
 
