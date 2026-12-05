@@ -15,6 +15,8 @@ type Item = {
   icon: NavIconName
   /** Active for any sub-route (e.g. /master/vessels). */
   prefix?: boolean
+  /** Sub-route that has its own menu item, so this one is not highlighted there too. */
+  except?: string
   /** Screen not built yet: shown disabled (mockup lists it) so the scope stays visible. */
   soon?: boolean
 }
@@ -51,7 +53,8 @@ const ROLE_MENU: Record<string, Group[]> = {
       title: 'System',
       items: [
         { to: '/admin', label: 'Admin', icon: 'shield' },
-        { to: '/master', label: 'Master data', icon: 'database', prefix: true },
+        { to: '/master/users', label: 'Pengguna', icon: 'users' },
+        { to: '/master', label: 'Master data', icon: 'database', prefix: true, except: '/master/users' },
       ],
     },
   ],
@@ -230,8 +233,9 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
                     title={collapsed ? i.label : undefined}
                     className={({ isActive }) =>
                       `flex min-h-10.5 items-center rounded-lg px-2.5 text-sm ${collapsed ? 'md:justify-center md:px-0' : ''} ` +
-                      (isActive ? 'bg-primary font-semibold text-white' : 'text-body hover:bg-white')
+                      (isActive && !(i.except && pathname.startsWith(i.except)) ? 'bg-primary font-semibold text-white' : 'text-body hover:bg-white')
                     }
+                    aria-current={i.except && pathname.startsWith(i.except) ? false : undefined}
                   >
                     {({ isActive }) => (
                       <>

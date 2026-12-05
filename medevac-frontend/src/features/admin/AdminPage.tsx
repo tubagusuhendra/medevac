@@ -26,7 +26,11 @@ export function AdminPage() {
     ['API keys', 'Tidak ada data.'],
     ['Alarm codes', 'Tidak ada data.'],
     ['User sessions', 'Tidak ada data.'],
-    ['Users (db_monitor)', 'Tidak tersedia.'],
+  ]
+  const links: [string, string, string, string][] = [
+    ['Pengguna dan role', 'Buat akun, beri role dan kapal, reset password.', '/master/users', 'Kelola pengguna →'],
+    ['Jadwal dokter', 'Dokter jaga utama/cadangan per periode.', '/master/duty-shifts', 'Kelola jadwal →'],
+    ['Perangkat', 'GPS dan patient monitor, penempatan di kapal.', '/master/devices', 'Kelola perangkat →'],
   ]
   return (
     <div className="flex flex-col gap-4">
@@ -42,6 +46,15 @@ export function AdminPage() {
         </div>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {links.map(([title, text, to, cta]) => (
+          <section key={to} className={card}>
+            <h2 className="mb-2 font-semibold">{title}</h2>
+            <p className="mb-3 text-sm text-label">{text}</p>
+            <Link to={to} className="text-sm font-semibold text-primary hover:underline">
+              {cta}
+            </Link>
+          </section>
+        ))}
         <section className={card}>
           <h2 className="mb-2 font-semibold">Dokter Spesialis</h2>
           {doctors.isPending ? (
