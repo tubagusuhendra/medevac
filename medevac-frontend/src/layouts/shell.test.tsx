@@ -61,11 +61,12 @@ describe('menu dokter (§6.8)', () => {
     clinical_submitted: false,
   })
 
-  it('has the group "Clinical Ops" with only "Doctor" (old menus removed)', async () => {
+  it('has Workspace (Roles, Monitor) and Clinical Ops with only "Doctor" (old menus removed)', async () => {
     render(<App />)
     const nav = await screen.findByRole('navigation', { name: 'Menu utama' })
+    expect(within(nav).getByRole('heading', { name: 'Workspace' })).toBeInTheDocument()
     expect(within(nav).getByRole('heading', { name: 'Clinical Ops' })).toBeInTheDocument()
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Doctor'])
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Roles', 'Monitor', 'Doctor'])
   })
 
   it('counts consultations that need handling in a badge and ignores finished ones', async () => {
@@ -138,5 +139,18 @@ describe('sidebar yang bisa diciutkan', () => {
     expect(set).toHaveBeenCalled()
     get.mockRestore()
     set.mockRestore()
+  })
+})
+
+describe('admin (§6.7)', () => {
+  it('lands on /admin with on-duty doctors and the Admin menu', async () => {
+    who = session('ADMIN', 'Admin', 'admin')
+    routes['GET /v1/doctors/on-duty'] = () => ok([{ id: 'd1', full_name: 'dr. Andi', duty_type: 'MAIN', busy: false }])
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Administrasi' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/admin')
+    expect(await screen.findByText(/dr\. Andi · utama/)).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: 'Menu utama' })
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Roles', 'Monitor', 'Admin', 'Master data'])
   })
 })
