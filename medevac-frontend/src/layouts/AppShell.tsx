@@ -104,7 +104,7 @@ function ProfileMenu({ name, initial, caption, onSwitch, onLogout }: { name: str
         <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-lg bg-primary text-xs font-bold text-white">
           {initial}
         </span>
-        <span className="text-[13px] font-semibold">{name}</span>
+        <span className="text-[13px] font-semibold max-sm:hidden">{name}</span>
         <span aria-hidden="true" className="text-xs text-label">▾</span>
       </button>
       {open && (
@@ -179,6 +179,18 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [collapsed, toggle] = useCollapsed()
+  // Phone (< md): the sidebar is an off-canvas drawer opened from the ☰ button in the header.
+  const [drawer, setDrawer] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  const closeDrawer = () => (setDrawer(false), menuButton.current?.focus())
+  useEffect(() => {
+    if (!drawer) return
+    closeButton.current?.focus() // focus moves into the drawer; it returns to ☰ on close
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (setDrawer(false), menuButton.current?.focus())
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [drawer])
   const ctx = session?.context
   if (!session || !ctx) return null
   const groups = [WORKSPACE, ...(ROLE_MENU[ctx.role_code] ?? [])]
@@ -187,15 +199,20 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
+      {drawer && <button type="button" tabIndex={-1} aria-label="Tutup menu" onClick={closeDrawer} className="fixed inset-0 z-30 bg-ink/40 md:hidden" />}
       {/*
         The sidebar is as tall as the window and stays put while the page scrolls (sticky + h-dvh):
         only the menu in the middle scrolls if it is long, the logo stays on top and the user footer
         stays at the bottom. Collapsed = icon rail; it is a disclosure (aria-expanded), see
         https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/
       */}
+      {/* Phone: fixed drawer sliding in from the left; closed = off screen and `invisible` (out of
+          tab order and screen readers). Picking a link closes it. */}
       <nav
+        id="main-menu"
         aria-label="Menu utama"
-        className={`flex flex-col border-sidebar-line bg-sidebar md:sticky md:top-0 md:h-dvh md:shrink-0 md:border-r md:transition-[width] ${collapsed ? 'md:w-18' : 'md:w-62'}`}
+        onClick={(e) => (e.target as HTMLElement).closest('a') && setDrawer(false)}
+        className={`flex flex-col border-sidebar-line bg-sidebar max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-72 max-md:border-r max-md:shadow-xl max-md:transition-transform md:sticky md:top-0 md:h-dvh md:shrink-0 md:border-r md:transition-[width] ${drawer ? '' : 'max-md:invisible max-md:-translate-x-full'} ${collapsed ? 'md:w-18' : 'md:w-62'}`}
       >
         {/* Same fixed height as the header (h-18) so both bottom borders form one line. */}
         <div className={`flex h-18 shrink-0 items-center gap-3 border-b border-line-soft px-3.5 ${collapsed ? 'md:justify-center md:px-2' : ''}`}>
@@ -213,6 +230,15 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
             className={`hidden size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-action hover:text-action md:flex ${collapsed ? 'md:absolute md:top-20 md:left-4.5 md:z-10' : ''}`}
           >
             <PanelIcon collapsed={collapsed} />
+          </button>
+          <button
+            ref={closeButton}
+            type="button"
+            onClick={closeDrawer}
+            aria-label="Tutup menu"
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-lg text-ink-2 md:hidden"
+          >
+            <span aria-hidden="true">✕</span>
           </button>
         </div>
 
@@ -258,7 +284,20 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Frozen while the page scrolls (web reference). Sticky panels below use top-24 to clear it. */}
         {/* One row, fixed h-18 = logo block height, so both bottom borders are one line at every width. */}
-        <header className="sticky top-0 z-20 flex h-18 shrink-0 items-center gap-4.5 border-b border-line-soft bg-white px-5">
+        <header className="sticky top-0 z-20 flex h-18 shrink-0 items-center gap-3 border-b border-line-soft bg-white px-4 md:gap-4.5 md:px-5">
+          <button
+            ref={menuButton}
+            type="button"
+            onClick={() => setDrawer(true)}
+            aria-expanded={drawer}
+            aria-controls="main-menu"
+            aria-label="Buka menu"
+            className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-input-line bg-white text-ink-2 md:hidden"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex min-w-0 items-center gap-2">
               <p className="shrink-0 text-[17px] font-bold">{title ?? roleLabel(ctx.role_code)}</p>
