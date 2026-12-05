@@ -109,6 +109,20 @@ describe('master data', () => {
     expect(within(nav).getByText('Jadwal dokter')).toHaveAttribute('aria-disabled', 'true')
   })
 
+  it('shows a scroll arrow only on the side that has more tabs', async () => {
+    // jsdom has no layout: fake a strip 300 px wide with 900 px of tabs.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900)
+    const { container } = render(<App />)
+    const nav = await screen.findByRole('navigation', { name: 'Master data' })
+    const arrows = () => [...container.querySelectorAll('button[aria-hidden="true"]')].map((b) => b.textContent)
+    await waitFor(() => expect(arrows()).toEqual(['›']))
+    nav.scrollLeft = 600
+    nav.dispatchEvent(new Event('scroll'))
+    await waitFor(() => expect(arrows()).toEqual(['‹']))
+    vi.restoreAllMocks()
+  })
+
   it('opens a row in the form via the URL and keeps the code read-only', async () => {
     render(<App />)
     await userEvent.click(await screen.findByRole('button', { name: 'RS-BPN-001' }))

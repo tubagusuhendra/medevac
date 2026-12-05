@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { RowMenu } from '../../components/RowMenu'
@@ -13,6 +13,47 @@ const LATER = ['Perangkat dan penempatan', 'Pengguna dan cakupan role', 'Jadwal 
 
 const control = 'h-10 rounded-lg border border-input-line bg-white px-3 text-sm'
 const TAB = 'flex h-10 shrink-0 items-center border-b-2 px-3 text-sm whitespace-nowrap'
+
+const ARROW = 'absolute inset-y-0 z-10 flex w-9 items-center justify-center text-lg text-primary from-page from-60% to-transparent'
+
+/**
+ * Tab strip that scrolls sideways on narrow screens. Edge arrows (with a fade) appear only while there is
+ * more to see on that side; they are mouse/touch helpers, keyboard focus scrolls the strip by itself.
+ * The active tab is scrolled into view on load.
+ */
+function ScrollTabs({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null)
+  const [edge, setEdge] = useState({ left: false, right: false })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => setEdge({ left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 })
+    el.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update) // jsdom has none
+    ro?.observe(el)
+    return () => (el.removeEventListener('scroll', update), ro?.disconnect())
+  }, [])
+  const by = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.7, behavior: 'smooth' })
+  return (
+    <div className="relative border-b border-soft-line">
+      {edge.left && (
+        <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => by(-1)} className={`${ARROW} left-0 bg-linear-to-r`}>
+          ‹
+        </button>
+      )}
+      <nav ref={ref} aria-label={label} className="flex [scrollbar-width:none] overflow-x-auto scroll-smooth [&::-webkit-scrollbar]:hidden">
+        {children}
+      </nav>
+      {edge.right && (
+        <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => by(1)} className={`${ARROW} right-0 justify-end bg-linear-to-l`}>
+          ›
+        </button>
+      )}
+    </div>
+  )
+}
 
 /**
  * Master data (mockup MasterData.html): resource tabs + table, and the add/edit form in a right-hand panel
@@ -53,7 +94,7 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
         <h1 className="font-display text-2xl font-bold">Master data</h1>
         <p className="text-sm text-label">Data acuan untuk kasus, eskalasi, dan evakuasi. Data nonaktif tetap tersimpan untuk kasus lama.</p>
       </div>
-      <nav aria-label="Master data" className="flex overflow-x-auto border-b border-soft-line">
+      <ScrollTabs label="Master data">
         {RESOURCES.map((r) => (
           <NavLink
             key={r.slug}
@@ -68,7 +109,7 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
             {label}
           </span>
         ))}
-      </nav>
+      </ScrollTabs>
 
       <div className={`${listPanelLayout} min-w-0`}>
         <section aria-labelledby="master-title" className="min-w-0 flex-1 rounded-[14px] border border-card-line bg-white">
