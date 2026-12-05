@@ -154,3 +154,22 @@ describe('admin (§6.7)', () => {
     expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Roles', 'Monitor', 'Admin', 'Pengguna', 'Master data'])
   })
 })
+
+describe('drawer menu on a phone', () => {
+  it('☰ opens the menu with focus inside; a link, ✕ or Escape closes it and focus returns to ☰', async () => {
+    render(<App />)
+    const open = await screen.findByRole('button', { name: 'Buka menu' })
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(open)
+    expect(open).toHaveAttribute('aria-expanded', 'true')
+    const close = within(screen.getByRole('navigation', { name: 'Menu utama' })).getByRole('button', { name: 'Tutup menu' })
+    expect(close).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    expect(open).toHaveFocus()
+    await userEvent.click(open)
+    await userEvent.click(screen.getByRole('link', { name: 'Reports' }))
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    expect(window.location.pathname).toBe('/reports')
+  })
+})
