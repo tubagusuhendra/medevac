@@ -11,6 +11,9 @@ import { MasterPage } from './features/master/MasterPage'
 import { ReportsPage } from './features/reports/ReportsPage'
 import { SiteMedicPage } from './features/site-medic/SiteMedicPage'
 import { AlarmCenterPage } from './features/alarm-center/AlarmCenterPage'
+import { AdminPage } from './features/admin/AdminPage'
+import { MonitorPage } from './features/monitor/MonitorPage'
+import { ROLE_HOME, RolesPage } from './features/roles/RolesPage'
 import { AppShell } from './layouts/AppShell'
 
 // Retry once for network/5xx blips; a 4xx (forbidden, not found, invalid) will not change on retry.
@@ -36,19 +39,10 @@ function Guard({ stage, roles, children }: { stage: 'session' | 'context'; roles
   return children
 }
 
+/** Each role lands on its workspace; roles without one (PJ Klinik) land on Roles (HANDOFF §6.1). */
 function Home() {
   const { session } = useAuth()
-  if (session?.context?.role_code === 'ALARM_CENTER') return <Navigate to="/alarm-center" replace />
-  if (session?.context?.role_code === 'DOCTOR') return <Navigate to="/doctor" replace />
-  // Site Medic's home is the field intake workspace (HANDOFF §6.2); Lapor Cepat stays in the menu.
-  if (session?.context?.role_code === 'SITE_MEDIC') return <Navigate to="/site-medic" replace />
-  if (session?.context?.role_code === 'VIEWER') return <Navigate to="/reports" replace />
-  return (
-    <section className="rounded-lg border border-line-soft bg-white p-6">
-      <h1 className="text-lg font-semibold">Halo, {session?.user.full_name}</h1>
-      <p className="mt-1 text-sm text-muted">Layar untuk peran ini dibangun di tiket berikutnya.</p>
-    </section>
-  )
+  return <Navigate to={ROLE_HOME[session?.context?.role_code ?? ''] ?? '/roles'} replace />
 }
 
 export default function App() {
@@ -106,6 +100,16 @@ export default function App() {
                 element={
                   <Guard stage="context" roles={['ALARM_CENTER', 'VIEWER']}>
                     <ReportsPage />
+                  </Guard>
+                }
+              />
+              <Route path="roles" element={<RolesPage />} />
+              <Route path="monitor" element={<MonitorPage />} />
+              <Route
+                path="admin"
+                element={
+                  <Guard stage="context" roles={['ADMIN']}>
+                    <AdminPage />
                   </Guard>
                 }
               />

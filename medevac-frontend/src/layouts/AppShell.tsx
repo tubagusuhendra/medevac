@@ -20,9 +20,15 @@ type Item = {
 }
 type Group = { title: string; items: Item[] }
 
-// Menu per role follows docs/mockup-medsa. UI hint only: the backend enforces access (rule 1).
-// shortcut: screens not built yet point to placeholder routes; replace as each ticket lands.
-const MENU: Record<string, Group[]> = {
+// Menu per role follows HANDOFF §6.8. UI hint only: the backend enforces access (rule 1).
+const WORKSPACE: Group = {
+  title: 'Workspace',
+  items: [
+    { to: '/roles', label: 'Roles', icon: 'users' },
+    { to: '/monitor', label: 'Monitor', icon: 'monitor' },
+  ],
+}
+const ROLE_MENU: Record<string, Group[]> = {
   ALARM_CENTER: [
     {
       title: 'Clinical Ops',
@@ -39,8 +45,16 @@ const MENU: Record<string, Group[]> = {
     },
   ],
   DOCTOR: [{ title: 'Clinical Ops', items: [{ to: '/doctor', label: 'Doctor', icon: 'pulse' }] }],
-  PJ_KLINIK: [{ title: 'RME', items: [{ to: '/', label: 'Kelengkapan RME', icon: 'file' }] }],
-  ADMIN: [{ title: 'System', items: [{ to: '/master', label: 'Master data', icon: 'database', prefix: true }] }],
+  PJ_KLINIK: [{ title: 'RME', items: [{ to: '/', label: 'Kelengkapan RME', icon: 'file', soon: true }] }],
+  ADMIN: [
+    {
+      title: 'System',
+      items: [
+        { to: '/admin', label: 'Admin', icon: 'shield' },
+        { to: '/master', label: 'Master data', icon: 'database', prefix: true },
+      ],
+    },
+  ],
   VIEWER: [{ title: 'System', items: [{ to: '/reports', label: 'Status kasus', icon: 'report' }] }],
 }
 
@@ -164,7 +178,7 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
   const [collapsed, toggle] = useCollapsed()
   const ctx = session?.context
   if (!session || !ctx) return null
-  const groups = MENU[ctx.role_code] ?? []
+  const groups = [WORKSPACE, ...(ROLE_MENU[ctx.role_code] ?? [])]
   const canSwitch = session.contexts.length > 1
   const initial = initials(session.user.full_name)
 

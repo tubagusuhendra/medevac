@@ -22,6 +22,8 @@ Status = Literal["ASSIGNED", "ACCEPTED", "IN_CONSULTATION", "COMPLETED", "REASSI
 AlarmCenter = Annotated[Principal, Depends(require_role("ALARM_CENTER"))]
 DoctorRole = Annotated[Principal, Depends(require_role("DOCTOR"))]
 AssignmentReader = Annotated[Principal, Depends(require_role("ALARM_CENTER", "DOCTOR"))]
+# Doctor names only (no RME): Admin lists them on /admin (HANDOFF §6.7).
+DutyReader = Annotated[Principal, Depends(require_role("ALARM_CENTER", "ADMIN"))]
 Actor = Annotated[Principal, Depends(require_role("ALARM_CENTER", "DOCTOR"))]
 
 
@@ -90,7 +92,7 @@ class MyCaseOut(BaseModel):
 
 @router.get("/doctors/on-duty", summary="Dokter jaga sekarang (utama dulu, lalu cadangan)")
 def doctors_on_duty(
-    p: AlarmCenter,
+    p: DutyReader,
     db: DbDep,
     vessel_id: Annotated[uuid.UUID | None, Query(description="Kapal kasus")] = None,
 ) -> ApiResponse[list[OnDutyOut]]:

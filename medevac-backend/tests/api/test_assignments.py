@@ -312,14 +312,18 @@ def test_doctor_sees_only_their_cases_and_loses_access_after_reassign(
 
 
 @pytest.mark.parametrize("role", ["SITE_MEDIC", "DOCTOR", "PJ_KLINIK", "ADMIN", "VIEWER"])
-def test_only_alarm_center_assigns_and_lists_on_duty(
+def test_only_alarm_center_assigns_and_admin_also_lists_on_duty(
     client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, role: str
 ) -> None:
     doc, _ = doctor(db)
     cid = _open_case(client, alarm, vessel)
     h = auth(db, role, vessel if role == "SITE_MEDIC" else None)
     assert err(_assign(client, h, cid, doc)) == (403, "FORBIDDEN_ROLE")
-    assert err(client.get("/v1/doctors/on-duty", headers=h)) == (403, "FORBIDDEN_ROLE")
+    on_duty = client.get("/v1/doctors/on-duty", headers=h)
+    if role == "ADMIN":  # names for /admin, no RME
+        assert on_duty.status_code == 200
+    else:
+        assert err(on_duty) == (403, "FORBIDDEN_ROLE")
 
 
 @pytest.mark.parametrize("role", ["ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK", "ADMIN", "VIEWER"])

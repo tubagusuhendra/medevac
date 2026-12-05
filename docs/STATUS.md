@@ -17,7 +17,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 2. `medevac-backend/.env` dari `.env.example` (isi DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`); buat key JWT sesuai komentar di `.env.example`. `.env` dan `.secrets/` tidak di-commit.
 3. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`).
 4. `cd medevac-frontend && npm ci`.
-5. Cek: `make lint && make test` harus hijau (terakhir: backend 213, frontend 110).
+5. Cek: `make lint && make test` harus hijau (terakhir: backend 213, frontend 111).
 
 ## Progres HANDOFF §8
 
@@ -30,18 +30,19 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 | 5 | Site Medic page (§6.2) | Selesai | langkah 5 |
 | 6 | Alarm Center page (§6.3, 10 tab) | Selesai | langkah 6 |
 | 7 | Doctor page (§6.4) | Selesai | langkah 7 |
-| 8 | Roles, Reports, Admin, Monitor (+ endpoint `/v1/reports/*`) | **Berikutnya** | |
-| 9 | E2E Playwright alur penuh | Belum | |
+| 8 | Roles, Reports, Admin, Monitor (+ endpoint `/v1/reports/*`) | Selesai | `da770a4`, `e9ea524`, `bc94f31`, langkah 8 |
+| 9 | E2E Playwright alur penuh | **Berikutnya** | |
 
-## Langkah berikutnya (8 lanjutan) — Roles, Admin, Monitor
+## Langkah berikutnya (9) — E2E Playwright
 
-Backend reports dan FE Reports sudah selesai (`/v1/reports/{summary,cases,evacuations,referrals,export}`, `/reports` halaman: 8 dari 14 KPI, 3 dari 4 tabel; shortcut tercatat di `ReportsPage.tsx` — SLA Report dan rata-rata waktu butuh timestamp per tahap, belum ada di `CaseReportRow`).
+Alur penuh HANDOFF §8 langkah 9. Playwright belum terpasang di `medevac-frontend`; tambahkan sebagai devDependency, jalankan ke backend dengan DB test.
 
-Sisa §6.1, §6.5, §6.7:
-- `/` Roles: kartu role sesuai §6.1 (ganti fallback `Home()` untuk role tanpa halaman). Produksi: hanya `session.contexts` milik akun; role switcher bebas + Reset data hanya `VITE_DEMO_MODE`.
-- `/monitor`: 8 KPI kosong + `DeviceTodo` besar (semua role, menu WORKSPACE).
-- `/admin`: kartu §6.7 (Reset data demo, Sync DB, Monitor DB TODO, Users, Dokter Spesialis, Rumah Sakit Rujukan, Clinics, Beds, Vital thresholds, API keys, Alarm codes, User sessions); "Dokter Spesialis" dan "Rumah Sakit Rujukan" tautkan ke `features/master` yang sudah ada (jangan dibuat ulang).
-- Grup sidebar WORKSPACE (Roles, Monitor) belum ada; tambahkan di `layouts/AppShell.tsx` MENU untuk tiap role.
+Catatan langkah 8 (roles/admin/monitor):
+- Grup sidebar WORKSPACE (Roles `/roles`, Monitor `/monitor`) untuk semua role; ADMIN dapat menu Admin `/admin` + Master data.
+- `/` mengarah ke `ROLE_HOME` (`features/roles/RolesPage.tsx`); role tanpa halaman (PJ Klinik) ke `/roles`. Menu "Kelengkapan RME" PJ Klinik ditandai `soon`.
+- Roles: kartu hanya untuk konteks milik akun (`session.contexts`), masuk lewat `selectContext`. Reset data tampil hanya `VITE_DEMO_MODE=true` (tombol masih disabled, belum ada endpoint reset).
+- `GET /v1/doctors/on-duty` kini juga untuk ADMIN (hanya nama dokter, tanpa RME) untuk kartu Dokter Spesialis di `/admin`.
+- Admin: kartu Users, Clinics, Beds, thresholds, API keys, alarm codes, sessions = empty state (belum ada API).
 
 Catatan langkah 8 (reports):
 - `/v1/reports/*`: scope kapal sama seperti `/v1/cases`; Viewer tidak pernah menerima `patient_name`/`nip`/`hospital`/`assigned_doctor`.
@@ -82,7 +83,7 @@ Catatan langkah 6:
 ## Hutang / belum
 
 - Audit Trail kolom IP/Device belum diisi.
-- `/v1/reports/*` belum (langkah 8).
+- Reports: SLA Report + rata-rata waktu per tahap butuh timestamp per tahap; Export CSV `TODO`.
 - Branch campuran be + fe; pecah ke `be/…` dan `fe/…` saat buka PR (CLAUDE.md alur kerja).
 - `.env` lama boleh hapus `MARK_READY_REQUIRES_CONSULTATION_DONE` (sudah diabaikan).
 - Tooling: bila `uv` tidak ada di PATH, pakai `medevac-backend/.venv/bin/{pytest,ruff,mypy}`.

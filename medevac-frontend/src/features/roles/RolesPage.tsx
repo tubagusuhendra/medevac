@@ -4,8 +4,9 @@ import { ErrorNotice } from '../../components/ErrorNotice'
 import { useAuth } from '../auth/AuthProvider'
 import { roleLabel } from '../auth/labels'
 
-/** Where each role lands (App.tsx `Home()`); kept in one place so Roles and login agree. */
-const ROLE_HOME: Record<string, string> = {
+/** Where each role lands (App.tsx `Home()` uses this too, so Roles and login agree). */
+export const ROLE_HOME: Record<string, string> = {
+  ADMIN: '/admin',
   ALARM_CENTER: '/alarm-center',
   SITE_MEDIC: '/site-medic',
   DOCTOR: '/doctor',
