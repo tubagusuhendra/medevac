@@ -267,24 +267,24 @@ describe('users, role and vessel (ADM-05)', () => {
   const scope = { id: 's9', role_code: 'SITE_MEDIC', vessel_id: 'v1', vessel_name: '[Kapal 1]', starts_at: '2026-12-01T00:00:00Z', ends_at: null }
 
   it('creates a user with an initial password, then gives them Site Medic on a vessel', async () => {
-    window.history.pushState({}, '', '/master/users')
+    window.history.pushState({}, '', '/master/users') // old link: redirects to /users
     routes['GET /v1/users'] = () => ok([])
     routes['POST /v1/users'] = (_r, b) => ok(user({ username: b!.username, full_name: b!.full_name }), 201)
     routes['POST /v1/users/u9/scopes'] = () => ok(user({ scopes: [scope] }), 201)
     render(<App />)
-    await userEvent.click(await screen.findByRole('button', { name: '+ Tambah pengguna' }))
+    await userEvent.click(await screen.findByRole('button', { name: '+ Tambah user' }))
     await userEvent.type(screen.getByLabelText('Username'), 'medic9')
     await userEvent.type(screen.getByLabelText('Nama lengkap'), '[[Medic 9]')
     await userEvent.type(screen.getByLabelText('Password awal'), 'pendek')
-    await userEvent.click(screen.getByRole('button', { name: 'Tambah pengguna' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah user' }))
     expect(await screen.findByText('Minimal 10 karakter')).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Password awal'), '-tambahan')
-    await userEvent.click(screen.getByRole('button', { name: 'Tambah pengguna' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah user' }))
     await waitFor(() => expect(sent('POST', '/v1/users')).toHaveLength(1))
     expect(sent('POST', '/v1/users')[0].body).toMatchObject({ username: 'medic9', password: 'pendek-tambahan', is_active: true })
 
     // Saved: the panel now edits the user (password field gone) and shows role + vessel.
-    expect(await screen.findByText('Belum ada role. Pengguna belum bisa login.')).toBeInTheDocument()
+    expect(await screen.findByText('Belum ada role. User belum bisa login.')).toBeInTheDocument()
     expect(screen.queryByLabelText('Password awal')).not.toBeInTheDocument()
     const add = screen.getByRole('button', { name: '+ Tambah role' })
     expect(add).toBeDisabled() // Site Medic needs a vessel
@@ -292,7 +292,7 @@ describe('users, role and vessel (ADM-05)', () => {
     await userEvent.click(add)
     await waitFor(() => expect(sent('POST', '/v1/users/u9/scopes')).toHaveLength(1))
     expect(sent('POST', '/v1/users/u9/scopes')[0].body).toMatchObject({ role_code: 'SITE_MEDIC', vessel_id: 'v1', starts_at: null })
-    const table = screen.getByRole('table', { name: 'Daftar Pengguna dan cakupan role' })
+    const table = screen.getByRole('table', { name: 'Daftar User' })
     expect(await within(table).findByText('Site Medic · [Kapal 1]')).toBeInTheDocument()
   })
 })

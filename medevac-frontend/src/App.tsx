@@ -12,6 +12,7 @@ import { ReportsPage } from './features/reports/ReportsPage'
 import { SiteMedicPage } from './features/site-medic/SiteMedicPage'
 import { AlarmCenterPage } from './features/alarm-center/AlarmCenterPage'
 import { AdminPage } from './features/admin/AdminPage'
+import { UsersPage } from './features/users/UsersPage'
 import { MonitorPage } from './features/monitor/MonitorPage'
 import { ROLE_HOME, RolesPage } from './features/roles/RolesPage'
 import { AppShell } from './layouts/AppShell'
@@ -113,6 +114,15 @@ export default function App() {
                   </Guard>
                 }
               />
+              <Route
+                path="users"
+                element={
+                  <Guard stage="context" roles={['ADMIN']}>
+                    <UsersPage />
+                  </Guard>
+                }
+              />
+              <Route path="master/users" element={<Navigate to="/users" replace />} />
               <Route path="master" element={<Navigate to="/master/vessels" replace />} />
               <Route path="master/:slug" element={<MasterPage />} />
             </Route>

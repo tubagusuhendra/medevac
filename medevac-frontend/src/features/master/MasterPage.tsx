@@ -6,7 +6,7 @@ import { listPanelLayout, onRowClick, selectedRow, sidePanel } from '../../lib/l
 import { useMasterList, useMasterWrites } from './api'
 import { ResourceForm } from './ResourceForm'
 import { assets, facilities, operators, refCodes, vessels } from './resources'
-import { devices, shifts, users } from './people'
+import { devices, shifts } from './people'
 import type { ResourceDef } from './types'
 
 // Mockup sub-menus still waiting on a decision (SOP for SLA/GPS, PJ Klinik flow for forms); shown disabled so scope is visible.
@@ -68,13 +68,39 @@ export function MasterPage() {
   return <div key={screen.slug}>{screen.render()}</div>
 }
 
-// Each resource has its own row type; binding the generic `Screen` per resource keeps that typed.
-const screen = <Row,>(def: ResourceDef<Row>) => ({ slug: def.slug, render: () => <Screen def={def} /> })
-// Tab order follows REQUIREMENTS ADM-02.
-const SCREENS = [screen(vessels), screen(devices), screen(users), screen(shifts), screen(facilities), screen(operators), screen(assets), screen(refCodes)]
-const TABS = [vessels, devices, users, shifts, facilities, operators, assets, refCodes]
+function MasterTabs() {
+  return (
+    <ScrollTabs label="Master data">
+      {TABS.map((r) => (
+        <NavLink
+          key={r.slug}
+          to={`/master/${r.slug}`}
+          className={({ isActive }) => `${TAB} ${isActive ? 'border-primary font-semibold text-primary' : 'border-transparent text-body hover:text-primary'}`}
+        >
+          {r.menu}
+        </NavLink>
+      ))}
+      {LATER.map((label) => (
+        <span key={label} aria-disabled="true" className={`${TAB} cursor-not-allowed border-transparent text-label/70`} title="Menyusul di tiket berikutnya">
+          {label}
+        </span>
+      ))}
+    </ScrollTabs>
+  )
+}
+const MASTER_INTRO = 'Data acuan untuk kasus, eskalasi, dan evakuasi. Data nonaktif tetap tersimpan untuk kasus lama.'
 
-function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
+// Each resource has its own row type; binding the generic `Screen` per resource keeps that typed.
+const screen = <Row,>(def: ResourceDef<Row>) => ({
+  slug: def.slug,
+  render: () => <ResourceScreen def={def} title="Master data" intro={MASTER_INTRO} tabs={<MasterTabs />} />,
+})
+// Tab order follows REQUIREMENTS ADM-02. Users and roles have their own page (/users), not a tab.
+const SCREENS = [screen(vessels), screen(devices), screen(shifts), screen(facilities), screen(operators), screen(assets), screen(refCodes)]
+const TABS = [vessels, devices, shifts, facilities, operators, assets, refCodes]
+
+/** List + side panel screen for one resource; used by Master data (with tabs) and Users (alone). */
+export function ResourceScreen<Row>({ def, title, intro, tabs }: { def: ResourceDef<Row>; title: string; intro: string; tabs?: ReactNode }) {
   const list = useMasterList(def)
   const writes = useMasterWrites(def)
   const [params, setParams] = useSearchParams()
@@ -95,25 +121,10 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="font-display text-2xl font-bold">Master data</h1>
-        <p className="text-sm text-label">Data acuan untuk kasus, eskalasi, dan evakuasi. Data nonaktif tetap tersimpan untuk kasus lama.</p>
+        <h1 className="font-display text-2xl font-bold">{title}</h1>
+        <p className="text-sm text-label">{intro}</p>
       </div>
-      <ScrollTabs label="Master data">
-        {TABS.map((r) => (
-          <NavLink
-            key={r.slug}
-            to={`/master/${r.slug}`}
-            className={({ isActive }) => `${TAB} ${isActive ? 'border-primary font-semibold text-primary' : 'border-transparent text-body hover:text-primary'}`}
-          >
-            {r.menu}
-          </NavLink>
-        ))}
-        {LATER.map((label) => (
-          <span key={label} aria-disabled="true" className={`${TAB} cursor-not-allowed border-transparent text-label/70`} title="Menyusul di tiket berikutnya">
-            {label}
-          </span>
-        ))}
-      </ScrollTabs>
+      {tabs}
 
       <div className={`${listPanelLayout} min-w-0`}>
         <section aria-labelledby="master-title" className="min-w-0 flex-1 rounded-[14px] border border-card-line bg-white">

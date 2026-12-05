@@ -28,7 +28,7 @@ export function AdminPage() {
     ['User sessions', 'Tidak ada data.'],
   ]
   const links: [string, string, string, string][] = [
-    ['Pengguna dan role', 'Buat akun, beri role dan kapal, reset password.', '/master/users', 'Kelola pengguna →'],
+    ['User dan User Role', 'Buat akun, beri role dan kapal, reset password.', '/users', 'Kelola user →'],
     ['Jadwal dokter', 'Dokter jaga utama/cadangan per periode.', '/master/duty-shifts', 'Kelola jadwal →'],
     ['Perangkat', 'GPS dan patient monitor, penempatan di kapal.', '/master/devices', 'Kelola perangkat →'],
   ]
