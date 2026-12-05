@@ -1,0 +1,168 @@
+# Next tickets dan requirement (setelah HANDOFF §8)
+
+Disusun 5 Des 2026 dari sisa pekerjaan di `STATUS.md`, `TECHNICAL.md`, dan `REQUIREMENTS.md` §14.
+ID baru memakai awalan `P1.xx`. Status: **Siap** = bisa dikerjakan sekarang, **K** = tertahan keputusan (lihat bagian A).
+
+Urutan yang disarankan: P1.01 → P1.02 → P1.03 → P1.06 → P1.09, sambil keputusan di bagian A dikumpulkan.
+
+---
+
+## A. Keputusan yang dibutuhkan (bukan wewenang programmer)
+
+Jawaban dicatat di `REQUIREMENTS.md` §14, lalu tiket terkait dibuka.
+
+| # | Pertanyaan | Pihak | Default sementara | Menahan |
+| --- | --- | --- | --- | --- |
+| Q1 | Target SLA per tahap dan per prioritas (P1–P4): Response, Review, Decision, Evac, Handover. Apakah Pending Information menjeda timer? | Tim operasi + Pertamina | Angka di FE `SLA_MIN` 30/15/30/60/120 menit, sama untuk semua prioritas | P1.04, P1.05 |
+| Q2 | Ambang GPS: setelah berapa menit posisi kapal dianggap "Data Lama", kapan "Belum Ada Data" | Tim operasi | Belum ada | P1.07 |
+| Q3 | Formulir klinis: isian wajib per formulir (termasuk SAMPLE), siapa menyetujui versi (PJ Klinik), alur DRAFT → ACTIVE → RETIRED | PJ Klinik | Satu template seed | P1.08 |
+| Q4 | Koreksi keputusan klinis setelah dikirim: siapa boleh membuat addendum (dokter yang sama saja, atau dokter lain/PJ Klinik), alasan wajib? | PJ Klinik | Dokter yang sama, alasan wajib | P1.03 |
+| Q5 | Siapa boleh membuka ulang kasus Closed (REOPEN) | Tim operasi | Alarm Center saja; tidak ada tombol di UI | — |
+| Q6 | Hapus kasus hanya untuk draft yang belum pernah dikirim? | Tim operasi | Ya (`TODO(SOP)` di kode) | — |
+| Q7 | Lampiran: batas ukuran per jenis, tipe file yang diizinkan, lama penyimpanan (retensi), siapa boleh mengunduh | Pertamina + PJ Klinik | Lihat P1.02 §Default | P1.02 (default bisa dipakai dulu) |
+| Q8 | Snapshot vital manual di Alarm Center dan Doctor: dihapus juga seperti di Site Medic? | Produk | Tetap tampil (read-only) | P1.13 |
+
+---
+
+## B. Tiket
+
+### P1.01 Pecah branch dan buka PR — Siap
+
+`feat/design-handoff` berisi ±80 commit campuran backend + frontend (CLAUDE.md alur kerja §5).
+
+- `be/web-flow`: hanya `medevac-backend/` (+ docs). Termasuk migrasi `010`, `011`.
+- `fe/web-flow`: hanya `medevac-frontend/` (+ `openapi.json`, `schema.d.ts`). Dibuka setelah PR backend di-merge.
+- Selesai bila: dua PR, CI/`make lint` + `make test` hijau di masing-masing, `make e2e` hijau setelah keduanya di-merge.
+
+### P1.02 Lampiran kasus di object storage (MinIO) — Siap
+
+Sumber: REQUIREMENTS SM-31, ROLE-08, §13.6; Rancangan Teknis (lampiran di object storage dengan klasifikasi, checksum, otorisasi sebelum unduh); HANDOFF §6.2 Attachments (sekarang tombol nonaktif).
+
+**Tujuan.** Site Medic mengunggah foto, video, dan dokumen ke kasus dari lapangan. Alarm Center dan dokter yang ditugaskan bisa melihat dan mengunduhnya. File tidak pernah bisa diakses tanpa cek hak akses di backend.
+
+**Storage.** MinIO (S3-compatible), bucket privat, tanpa akses publik.
+- `docker-compose.yml`: service `minio` (+ volume, healthcheck) di jaringan `internal`, tidak diekspos ke luar. Console MinIO hanya untuk admin infrastruktur.
+- Config baru di `.env` (tanpa default di kode, CLAUDE.md aturan 6): `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_SECURE`, `ATTACHMENT_MAX_BYTES_PHOTO|VIDEO|DOCUMENT`.
+- Dependency baru: SDK `minio` (Python). Satu-satunya tambahan; tidak perlu boto3.
+- Enkripsi at-rest: SSE di MinIO (KMS/auto-encryption) di produksi. Dev/staging boleh tanpa.
+- Test integrasi memakai bucket terpisah (`S3_BUCKET` test) yang dikosongkan tiap run, sama seperti `TEST_DATABASE_URL`.
+
+**Data.** Tabel `attachments` sudah ada di migrasi `001` (file_name, content_type, size_bytes, sha256, storage_key, uploaded_by, deleted_at/by). Migrasi baru menambah:
+- `category` text NOT NULL CHECK IN (`PHOTO`, `VIDEO`, `DOCUMENT`).
+- `caption` text NULL (keterangan singkat, opsional).
+- `event_at` timestamptz NULL (waktu foto/kejadian bila diisi) terpisah dari `created_at` (aturan 9).
+- Index `(case_id, created_at)` untuk daftar per kasus.
+- `storage_key` = `cases/<case_id>/<attachment_id>` (tanpa nama file asli; nama asli hanya di kolom `file_name`).
+
+**API** (semua amplop `ApiResponse` kecuali unduhan file, aturan 16):
+
+| Method | Path | Siapa | Keterangan |
+| --- | --- | --- | --- |
+| `GET` | `/v1/cases/{id}/attachments` | Pembaca kasus | Metadata saja, urut terbaru |
+| `POST` | `/v1/cases/{id}/attachments` | Site Medic (kasus editable), Alarm Center (kasus belum Closed) | `multipart/form-data`: `file`, `category`, `caption?`, `event_at?`. 201 + metadata |
+| `GET` | `/v1/cases/{id}/attachments/{att_id}/content` | Pembaca kasus (lihat hak akses) | Stream file, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`. Bukan amplop JSON |
+| `DELETE` | `/v1/cases/{id}/attachments/{att_id}` | Pengunggah, selama kasus masih editable olehnya | Soft delete (`deleted_at/by`); objek di MinIO tetap sampai retensi |
+
+**Alur unggah (via API, bukan presigned URL).**
+1. Cek hak akses kasus (scope kapal + role + status) di service.
+2. Stream body ke MinIO dengan batas ukuran per kategori; hitung SHA-256 saat streaming.
+3. Cek tipe dari isi file (magic bytes), bukan dari ekstensi atau header klien. Tolak bila tidak cocok dengan `category`.
+4. Simpan baris `attachments` + `case_events` (`ATTACHMENT_ADDED`) + work log + `audit_events` + outbox dalam satu transaksi (aturan 7). Bila commit DB gagal, hapus objek yang baru diunggah.
+5. Balas metadata.
+
+Alasan via API: hak akses, checksum, dan validasi tipe ada di satu tempat; MinIO tidak perlu diekspos ke internet/kapal. `ponytail:` bila video besar membebani API, ganti ke presigned PUT dengan verifikasi checksum setelah upload.
+
+**Default yang dipakai sampai Q7 diputuskan** (semua dari config, `TODO(SOP)`):
+- Foto: JPEG, PNG, HEIC/HEIF, WebP; maks 15 MB.
+- Video: MP4, MOV; maks 200 MB.
+- Dokumen: PDF; maks 20 MB.
+- Maks 30 lampiran aktif per kasus.
+
+**Hak akses** (dicek di backend, ROLE-08):
+- Site Medic: unggah/lihat/unduh di kasus kapalnya; hapus hanya miliknya selama kasus editable.
+- Alarm Center: lihat/unduh semua kasus dalam scope; unggah selama kasus belum Closed.
+- Dokter: lihat/unduh hanya kasus dengan penugasan aktif atau yang pernah ia tangani.
+- PJ Klinik: lihat/unduh (audit kelengkapan RME).
+- Admin Sistem: **tidak** (isi RME, aturan 3). Viewer Pertamina: **tidak** (identitas pasien).
+- Setiap unduhan tercatat `audit_events` (`ATTACHMENT_DOWNLOADED`, tanpa isi file).
+- Kode error: `ATTACHMENT_TOO_LARGE` (413), `ATTACHMENT_TYPE_NOT_ALLOWED` (422), `ATTACHMENT_LIMIT_REACHED` (422), `CASE_LOCKED` (422), `FORBIDDEN_ROLE`/`NOT_FOUND`.
+
+**Frontend.**
+- Site Medic §6.2 Attachments: tombol Upload Foto/Video/Dokumen aktif (`<input type="file" accept=… capture>` agar ponsel bisa langsung memotret). Daftar lampiran: thumbnail foto, ikon video/PDF, nama, ukuran, pengunggah, waktu, tombol Hapus (bila boleh).
+- Progres unggah per file, bisa batal; error per file dengan `request_id` (ErrorNotice).
+- Koneksi kapal lambat/putus: unggahan gagal bisa diulang per file. `ponytail:` resumable upload (tus/multipart) bila unggahan video sering gagal di lapangan.
+- Alarm Center tab Assessment dan Doctor tab Assessment: daftar lampiran yang sama (read-only + unduh).
+- Final Report bagian Attachments: daftar nama file (tanpa embed isi).
+- Preview foto di browser lewat endpoint `content` (blob URL), bukan URL MinIO langsung.
+
+**Test.**
+- API: unggah tiap kategori, terlalu besar (413), tipe palsu (ekstensi `.jpg` isi bukan gambar → 422), batas jumlah, checksum tersimpan benar, hak akses per role (Admin/Viewer 403, Site Medic kapal lain 404), soft delete, audit unduhan.
+- Rollback: DB gagal setelah objek tersimpan → objek dihapus.
+- FE: unggah dengan progres, error tampil dengan `request_id`, tombol Hapus hanya untuk pemilik.
+- E2E: Site Medic unggah foto saat draft → Alarm Center melihat di tab Assessment.
+
+**Selesai bila:** semua di atas hijau, OpenAPI punya contoh, `make gen-client` di-commit, `TECHNICAL.md` mendokumentasikan endpoint + config, `deploy/README.md` menjelaskan setup MinIO.
+
+**Di luar tiket ini:** bukti serah terima RS (MED-09, pakai mekanisme yang sama nanti), antivirus scan (usulan: ClamAV sidecar bila Pertamina mewajibkan), retensi/penghapusan permanen (tunggu Q7).
+
+### P1.03 Addendum keputusan klinis — Siap (default Q4)
+
+CLAUDE.md aturan 10: catatan yang sudah dikirim tidak boleh diubah; koreksi lewat addendum dengan alasan.
+- Sekarang `cases.clinical` dikunci trigger setelah `SUBMIT_CLINICAL`, tanpa jalan koreksi.
+- Tambah `POST /v1/cases/{id}/clinical-addenda` (`changes`, `addendum_reason` wajib): versi baru tersimpan, versi lama tetap; `case_events` + audit.
+- UI dokter: tombol "Buat addendum" pada Clinical Decision yang sudah dikirim; Alarm Center melihat versi terbaru + riwayat.
+- Selesai bila: koreksi tanpa alasan ditolak (422 `REASON_REQUIRED`), versi lama tidak bisa diubah (trigger), test hak akses.
+
+### P1.04 Aturan SLA dari database — K (Q1)
+
+- Master `sla_rules` (tahap, prioritas, target menit, versi, berlaku sejak) + layar tab "Aturan SLA dan GPS".
+- FE berhenti memakai konstanta `SLA_MIN`; target dibaca dari API.
+- Bisa dibangun sebelum Q1 dengan nilai default yang sekarang, ditandai "menunggu SOP" di UI.
+
+### P1.05 Reports lengkap — Siap sebagian (SLA tergantung P1.04)
+
+- Backend mencatat waktu per tahap kasus (dari `case_events`): response, review, decision, evakuasi, handover.
+- `/v1/reports`: rata-rata waktu per tahap, SLA Report (Tercapai/Terlambat/Tidak Berlaku), 6 KPI yang masih kosong.
+- Export Excel/CSV (sekarang `TODO`), tetap tercatat audit `EXPORT_REPORT`, Viewer tetap tanpa identitas pasien.
+
+### P1.06 Audit Trail IP dan Device — Siap
+
+- Isi kolom `ip` di `audit_events` dari request (perhatikan proxy: `X-Forwarded-For` hanya dari nginx terpercaya).
+- Device: simpan ringkasan `User-Agent` (browser + OS), bukan string mentah panjang.
+- Tampilkan di tab Audit Trail (kolom IP/Device sekarang "—").
+
+### P1.07 Ambang GPS — K (Q2)
+
+- Config ambang "Data Lama" / "Belum Ada Data" di tab "Aturan SLA dan GPS"; dipakai daftar kapal dan peta (MAP-02).
+
+### P1.08 Formulir klinis berversi — K (Q3)
+
+- Tab master "Formulir klinis": template JSON Schema berversi, status DRAFT/ACTIVE/RETIRED, persetujuan PJ Klinik (ADM-09).
+
+### P1.09 CI — Siap
+
+- GitHub Actions: `make lint`, `make test` (PostgreSQL 16 service), `make e2e` (Playwright chromium), artefak trace saat gagal.
+- `.env` CI dibuat dari secret repo (key JWT uji), bukan file commit.
+
+### P1.10 Reset data demo — Siap
+
+- Endpoint Admin-only, aktif hanya bila config `APP_DEMO_MODE=true` (404 bila tidak): hapus kasus sintetis lalu `seed_cases`. Tombol di `/roles` dan `/admin` (sekarang nonaktif).
+
+### P1.11 Sesi aktif per user — Siap
+
+- `GET /v1/users/{id}/sessions` (dari `refresh_tokens` aktif: waktu login, IP, perangkat) + "Keluarkan dari semua perangkat" (naikkan `token_version`). Kartu "User sessions" di `/admin`.
+
+### P1.12 Layar Kelengkapan RME (PJ Klinik) — Siap sebagian
+
+- Menu PJ Klinik "Kelengkapan RME" (sekarang `soon`): daftar kasus Closed dengan catatan klinis belum lengkap/belum disahkan, riwayat addendum (butuh P1.03).
+
+### P1.13 Snapshot vital di Alarm Center dan Doctor — K (Q8)
+
+- Bila diputuskan ikut web: hapus kartu snapshot vital manual di AC tab Assessment dan Doctor tab Vital Sign & EKG; sisakan `DeviceTodo`.
+
+---
+
+## C. Catatan teknis untuk semua tiket
+
+- Aturan CLAUDE.md tetap berlaku: aksi status lewat service + state machine dalam satu transaksi, event append-only, `event_at` terpisah dari `entered_at`, error `AppError` dengan kode stabil, endpoint baru dengan `response_model` + contoh + test otorisasi, `make gen-client` setelah ubah API.
+- Hanya data sintetis di dev/staging, termasuk file lampiran contoh.
