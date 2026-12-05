@@ -18,7 +18,6 @@ import { WorkLogPanel } from '../cases/WorkLogPanel'
 /** Form values: everything a string (HTML inputs); converted to API types in `toBody`. */
 type Form = {
   patient: { name: string; employee_id: string; company: string; age: string; last_meal: string; has_allergies: string; allergies: string; has_medications: string; medications: string; past_history: string; events: string }
-  vital: { hr: string; bp: string; spo2: string; rr: string; temp: string; ekg: string[] }
   geo: { site_name: string; facility_type: string; source: string; lat: string; lng: string; accuracy_m: string; measured_at: string }
   field_situation: { incident_at: string; condition: string; chronology: string; env_risk: string; evac_access: string }
 }
@@ -34,12 +33,10 @@ const local = (iso?: string | null) => {
 
 function toForm(d: CaseDetail): Form {
   const p = d.patient ?? {}
-  const v = d.vital ?? {}
   const g = d.geo ?? {}
   const f = d.field_situation ?? {}
   return {
     patient: { name: s(p.name), employee_id: s(p.employee_id), company: s(p.company), age: s(p.age), last_meal: s(p.last_meal), has_allergies: yn(p.has_allergies), allergies: s(p.allergies), has_medications: yn(p.has_medications), medications: s(p.medications), past_history: s(p.past_history), events: s(p.events) },
-    vital: { hr: s(v.hr), bp: s(v.bp), spo2: s(v.spo2), rr: s(v.rr), temp: s(v.temp), ekg: Array.from({ length: 6 }, (_, i) => s(v.ekg?.[i])) },
     geo: { site_name: s(g.site_name), facility_type: s(g.facility_type), source: s(g.source), lat: s(g.lat), lng: s(g.lng), accuracy_m: s(g.accuracy_m), measured_at: local(g.measured_at) },
     field_situation: { incident_at: local(f.incident_at), condition: s(f.condition), chronology: s(f.chronology), env_risk: s(f.env_risk), evac_access: s(f.evac_access) },
   }
@@ -61,7 +58,6 @@ export function toBody(f: Form): CaseUpdateIn {
       has_medications: bool(p.has_medications), medications: p.has_medications === 'yes' ? orNull(p.medications) : null,
       past_history: orNull(p.past_history), events: orNull(p.events),
     },
-    vital: { hr: orNull(f.vital.hr), bp: orNull(f.vital.bp), spo2: orNull(f.vital.spo2), rr: orNull(f.vital.rr), temp: orNull(f.vital.temp), ekg: f.vital.ekg.map((e) => e.trim()) },
     geo: { site_name: orNull(g.site_name), facility_type: orNull(g.facility_type), source: orNull(g.source), lat: num(g.lat), lng: num(g.lng), accuracy_m: num(g.accuracy_m), measured_at: iso(g.measured_at) },
     field_situation: { incident_at: iso(x.incident_at), condition: orNull(x.condition), chronology: orNull(x.chronology), env_risk: orNull(x.env_risk), evac_access: orNull(x.evac_access) },
   }
@@ -172,14 +168,6 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
     { name: 'patient.past_history', label: 'Past Medical History', kind: 'textarea', wide: true },
     { name: 'patient.events', label: 'Events / Kronologi / Mekanisme Trauma', kind: 'textarea', wide: true },
   ]
-  const vital: FieldDef<Form>[] = [
-    { name: 'vital.hr', label: 'HR' },
-    { name: 'vital.bp', label: 'BP', placeholder: '120/80' },
-    { name: 'vital.spo2', label: 'SPO2' },
-    { name: 'vital.rr', label: 'RR' },
-    { name: 'vital.temp', label: 'TEMP' },
-    ...([0, 1, 2, 3, 4, 5] as const).map((i) => ({ name: `vital.ekg.${i}` as const, label: `EKG Ch${i + 1}` })),
-  ]
   const geo: FieldDef<Form>[] = [
     { name: 'geo.site_name', label: 'Nama Lokasi / Site Name' },
     { name: 'geo.facility_type', label: 'Jenis Fasilitas', kind: 'select', options: opts(facilities) },
@@ -226,7 +214,6 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
   const status = displayStatus(c)
   const name = watch('patient.name')
   const site = watch('geo.site_name')
-  const vitals = watch('vital')
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4 pb-24">
@@ -267,15 +254,8 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
         <Section title="Patient / SAMPLE history">
           <FormGrid fields={sample} register={register as UseFormRegister<Form>} disabled={ro} idPrefix="sm" />
         </Section>
-        <div className="flex flex-col gap-4">
-          <DeviceTodo title="Live Patient Monitor" />
-          <Section title="Vital sign snapshot">
-            <FormGrid fields={vital} register={register} disabled={ro} columns={3} idPrefix="sm" />
-            <p className="mt-2 text-xs text-label">
-              HR {vitals.hr || '—'} · BP {vitals.bp || '—'} · SPO2 {vitals.spo2 || '—'} · RR {vitals.rr || '—'} · TEMP {vitals.temp || '—'}
-            </p>
-          </Section>
-        </div>
+        {/* Vitals come from the bedside monitor (web reference); no manual snapshot here. */}
+        <DeviceTodo title="Live Patient Monitor" />
       </div>
 
       <Section title="GPS Location">

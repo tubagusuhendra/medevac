@@ -255,7 +255,8 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center gap-x-4.5 gap-y-2.5 border-b border-card-line bg-white px-5 py-2.5">
+        {/* Frozen while the page scrolls (web reference). Sticky panels below use top-24 to clear it. */}
+        <header className="sticky top-0 z-20 flex flex-wrap items-center gap-x-4.5 gap-y-2.5 border-b border-card-line bg-white px-5 py-2.5">
           <div className="flex flex-col gap-0.5">
             <div className="flex items-center gap-2">
               <p className="text-[17px] font-bold">{title ?? roleLabel(ctx.role_code)}</p>
