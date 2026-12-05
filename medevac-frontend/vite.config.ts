@@ -7,6 +7,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],
+    include: ['src/**/*.test.{ts,tsx}'], // e2e/ is Playwright (npm run e2e)
     env: { VITE_API_BASE_URL: 'http://api.test' },
   },
 })
