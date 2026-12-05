@@ -106,7 +106,8 @@ describe('master data', () => {
     render(<App />)
     const nav = await screen.findByRole('navigation', { name: 'Master data' })
     expect(within(nav).getByRole('link', { name: 'Kapal dan kontak' })).toBeInTheDocument()
-    expect(within(nav).getByText('Jadwal dokter')).toHaveAttribute('aria-disabled', 'true')
+    expect(within(nav).getByRole('link', { name: 'Jadwal dokter' })).toBeInTheDocument()
+    expect(within(nav).getByText('Aturan SLA dan GPS')).toHaveAttribute('aria-disabled', 'true')
   })
 
   it('shows a scroll arrow only on the side that has more tabs', async () => {
@@ -255,5 +256,43 @@ describe('master data', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Role tidak berwenang untuk aksi ini')
     expect(alert).toHaveTextContent(RID)
+  })
+})
+
+describe('users, role and vessel (ADM-05)', () => {
+  const user = (over: Record<string, unknown> = {}) => ({
+    id: 'u9', username: 'medic9', full_name: '[Medic 9]', phone: null, is_active: true, specialty: null,
+    updated_at: '2026-12-01T00:00:00Z', scopes: [], ...over,
+  })
+  const scope = { id: 's9', role_code: 'SITE_MEDIC', vessel_id: 'v1', vessel_name: '[Kapal 1]', starts_at: '2026-12-01T00:00:00Z', ends_at: null }
+
+  it('creates a user with an initial password, then gives them Site Medic on a vessel', async () => {
+    window.history.pushState({}, '', '/master/users')
+    routes['GET /v1/users'] = () => ok([])
+    routes['POST /v1/users'] = (_r, b) => ok(user({ username: b!.username, full_name: b!.full_name }), 201)
+    routes['POST /v1/users/u9/scopes'] = () => ok(user({ scopes: [scope] }), 201)
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '+ Tambah pengguna' }))
+    await userEvent.type(screen.getByLabelText('Username'), 'medic9')
+    await userEvent.type(screen.getByLabelText('Nama lengkap'), '[[Medic 9]')
+    await userEvent.type(screen.getByLabelText('Password awal'), 'pendek')
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah pengguna' }))
+    expect(await screen.findByText('Minimal 10 karakter')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Password awal'), '-tambahan')
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah pengguna' }))
+    await waitFor(() => expect(sent('POST', '/v1/users')).toHaveLength(1))
+    expect(sent('POST', '/v1/users')[0].body).toMatchObject({ username: 'medic9', password: 'pendek-tambahan', is_active: true })
+
+    // Saved: the panel now edits the user (password field gone) and shows role + vessel.
+    expect(await screen.findByText('Belum ada role. Pengguna belum bisa login.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Password awal')).not.toBeInTheDocument()
+    const add = screen.getByRole('button', { name: '+ Tambah role' })
+    expect(add).toBeDisabled() // Site Medic needs a vessel
+    await userEvent.selectOptions(await screen.findByLabelText('Kapal'), 'v1')
+    await userEvent.click(add)
+    await waitFor(() => expect(sent('POST', '/v1/users/u9/scopes')).toHaveLength(1))
+    expect(sent('POST', '/v1/users/u9/scopes')[0].body).toMatchObject({ role_code: 'SITE_MEDIC', vessel_id: 'v1', starts_at: null })
+    const table = screen.getByRole('table', { name: 'Daftar Pengguna dan cakupan role' })
+    expect(await within(table).findByText('Site Medic · [Kapal 1]')).toBeInTheDocument()
   })
 })

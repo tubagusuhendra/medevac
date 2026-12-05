@@ -10,6 +10,7 @@ import type { FormValues, ResourceDef } from './types'
 
 type Props<Row> = {
   def: ResourceDef<Row>
+  onRemoved: () => void
   /** null = create a new row. */
   row: Row | null
   onSaved: (row: Row) => void
@@ -19,7 +20,7 @@ type Props<Row> = {
 }
 
 /** Create or edit one row. Field-level API errors (422) are shown under the matching control. */
-export function ResourceForm<Row>({ def, row, onSaved, onClose, className = '' }: Props<Row>) {
+export function ResourceForm<Row>({ def, row, onSaved, onClose, onRemoved, className = '' }: Props<Row>) {
   const editing = row !== null
   const writes = useMasterWrites(def)
   const [error, setError] = useState<unknown>(null)
@@ -31,7 +32,7 @@ export function ResourceForm<Row>({ def, row, onSaved, onClose, className = '' }
     setError: setFieldError,
     formState: { errors, isSubmitting, isDirty },
   } = useForm<FormValues>({
-    resolver: zodResolver(def.schema),
+    resolver: zodResolver(typeof def.schema === 'function' ? def.schema(editing) : def.schema),
     defaultValues: row ? def.toForm(row) : def.empty,
   })
 
@@ -107,6 +108,7 @@ export function ResourceForm<Row>({ def, row, onSaved, onClose, className = '' }
           {saved ? 'Tersimpan.' : ''}
         </p>
       </div>
+      {row && def.Extra && <def.Extra row={row} onChange={(r) => (writes.put(r), reset(def.toForm(r)))} onRemoved={onRemoved} />}
     </form>
   )
 }
