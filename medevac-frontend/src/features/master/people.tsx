@@ -3,9 +3,10 @@ import { z } from 'zod'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { ErrorNotice } from '../../components/ErrorNotice'
-import { ROLE_LABEL, roleLabel } from '../auth/labels'
+import { roleLabel } from '../auth/labels'
 import { formatTime } from '../cases/labels'
 import { useOptions } from './api'
+import { UserRoles } from '../users/UserRoles'
 import type { ExtraProps, FormValues, ResourceDef } from './types'
 
 /** Admin screens backed by /v1/users, /v1/duty-shifts, /v1/devices (ADM-04, ADM-05, ADM-06). */
@@ -54,8 +55,7 @@ function useRun() {
 
 // ---------------------------------------------------------------- users
 
-const ROLE_OPTIONS = Object.entries(ROLE_LABEL).map(([value, l]) => ({ value, label: l }))
-const scopeText = (s: UserRow['scopes'][number]) => `${roleLabel(s.role_code)} · ${s.vessel_name ?? 'semua kapal'}`
+const scopeText = (s: UserRow['scopes'][number]) => `${roleLabel(s.role_code)} di ${s.vessel_name ?? 'semua kapal'}`
 const userBody = (v: FormValues): S['UserIn'] => ({
   full_name: str(v, 'full_name'),
   phone: opt(v, 'phone'),
@@ -64,105 +64,16 @@ const userBody = (v: FormValues): S['UserIn'] => ({
 })
 const password = z.string().min(10, 'Minimal 10 karakter').max(128, 'Maksimal 128 karakter')
 
-/** Role + vessel the user may work as (`user_role_scopes`); ending one keeps history. */
-function UserScopes({ row, onChange }: ExtraProps<UserRow>) {
-  const vessels = useOptions('ref:@vessels')
+/** Under the user form: roles + vessels (UserRoles) and password reset. */
+function UserExtra({ row, onChange }: ExtraProps<UserRow>) {
   const { busy, error, run } = useRun()
-  const [role, setRole] = useState('SITE_MEDIC')
-  const [vessel, setVessel] = useState('')
-  const [from, setFrom] = useState('')
-  const [until, setUntil] = useState('')
   const [pw, setPw] = useState('')
   const [pwDone, setPwDone] = useState(false)
-  const path = { params: { path: { id: row.id } } }
-  const now = Date.now()
-
-  const add = () =>
-    run(
-      () => unwrap(api.POST('/v1/users/{id}/scopes', { ...path, body: { role_code: role as S['ScopeIn']['role_code'], vessel_id: vessel || null, starts_at: toIso(from), ends_at: toIso(until) } })),
-      (r) => (onChange(r), setVessel(''), setFrom(''), setUntil('')),
-    )
-  const end = (scopeId: string, text: string) =>
-    window.confirm(`Akhiri akses ${text} untuk ${row.full_name}?`) &&
-    run(() => unwrap(api.DELETE('/v1/users/{id}/scopes/{scope_id}', { params: { path: { id: row.id, scope_id: scopeId } } })), onChange)
   const reset = () =>
-    run(() => unwrap(api.POST('/v1/users/{id}/password', { ...path, body: { password: pw } })), (r) => (onChange(r), setPw(''), setPwDone(true)))
-
+    run(() => unwrap(api.POST('/v1/users/{id}/password', { params: { path: { id: row.id } }, body: { password: pw } })), (r) => (onChange(r), setPw(''), setPwDone(true)))
   return (
     <>
-      <section aria-labelledby="scopes-title" className={card}>
-        <div>
-          <h3 id="scopes-title" className="font-semibold">
-            User Role
-          </h3>
-          <p className="text-xs text-label">Role dan kapal tempat user bekerja. Akun bisa punya beberapa role; saat login user memilih salah satu. Site Medic wajib terikat satu kapal.</p>
-        </div>
-        <ul className="flex flex-col gap-2">
-          {row.scopes.map((s) => {
-            const future = Date.parse(s.starts_at) > now
-            return (
-              <li key={s.id} className="flex items-center gap-3 rounded-lg border border-soft-line px-3 py-2 text-sm">
-                <span className="min-w-0 flex-1">
-                  <span className="font-semibold">{scopeText(s)}</span>
-                  <span className="block text-xs text-label">
-                    {future ? `Mulai ${formatTime(s.starts_at)}` : `Sejak ${formatTime(s.starts_at)}`}
-                    {s.ends_at ? ` · sampai ${formatTime(s.ends_at)}` : ''}
-                  </span>
-                </span>
-                <button type="button" disabled={busy} onClick={() => end(s.id, scopeText(s))} className={btnGhost} aria-label={`Akhiri ${scopeText(s)}`}>
-                  {future ? 'Batalkan' : 'Akhiri'}
-                </button>
-              </li>
-            )
-          })}
-          {row.scopes.length === 0 && <li className="text-sm text-label">Belum ada role. User belum bisa login.</li>}
-        </ul>
-        <div className="grid gap-3 @md:grid-cols-2">
-          <div>
-            <label htmlFor="sc-role" className={label}>
-              Role
-            </label>
-            <select id="sc-role" className={control} value={role} onChange={(e) => setRole(e.target.value)}>
-              {ROLE_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="sc-vessel" className={label}>
-              Kapal
-            </label>
-            <select id="sc-vessel" className={control} value={vessel} onChange={(e) => setVessel(e.target.value)} disabled={vessels.loading}>
-              <option value="">{role === 'SITE_MEDIC' ? 'Pilih kapal…' : 'Semua kapal'}</option>
-              {vessels.options.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="sc-from" className={label}>
-              Mulai (kosong = sekarang)
-            </label>
-            <input id="sc-from" type="datetime-local" className={control} value={from} onChange={(e) => setFrom(e.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="sc-until" className={label}>
-              Sampai (kosong = tanpa batas)
-            </label>
-            <input id="sc-until" type="datetime-local" className={control} value={until} onChange={(e) => setUntil(e.target.value)} />
-          </div>
-        </div>
-        <div>
-          <button type="button" disabled={busy || (role === 'SITE_MEDIC' && !vessel)} onClick={add} className={btnPrimary}>
-            + Tambah role
-          </button>
-        </div>
-      </section>
-
+      <UserRoles row={row} onChange={onChange} />
       <section aria-labelledby="pw-title" className={card}>
         <h3 id="pw-title" className="font-semibold">
           Reset password
@@ -182,8 +93,8 @@ function UserScopes({ row, onChange }: ExtraProps<UserRow>) {
         <p role="status" className="text-sm text-prio-green">
           {pwDone ? 'Password diganti. Sesi lama berakhir.' : ''}
         </p>
+        <ErrorNotice error={error} />
       </section>
-      <ErrorNotice error={error} />
     </>
   )
 }
@@ -235,7 +146,7 @@ export const users: ResourceDef<UserRow> = {
   code: (r) => r.username,
   isActive: (r) => r.is_active,
   searchText: (r) => `${r.username} ${r.full_name} ${r.scopes.map(scopeText).join(' ')}`,
-  Extra: UserScopes,
+  Extra: UserExtra,
   adapter: {
     list: () => unwrap(api.GET('/v1/users')),
     create: (v) => unwrap(api.POST('/v1/users', { body: { ...userBody(v), username: str(v, 'username'), password: String(v.password ?? '') } })),

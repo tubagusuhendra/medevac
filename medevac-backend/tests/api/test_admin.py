@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.main import create_app
-from app.models.access import AuditEvent, DeviceAssignment, DoctorProfile
+from app.models.access import AuditEvent, DeviceAssignment, DoctorProfile, UserRoleScope
 from tests.api.helpers import H, auth, bearer, scope_row, vessel_row
 
 NOW = datetime.now(UTC)
@@ -255,3 +255,37 @@ def test_device_place_move_remove(client: TestClient, db: Session, admin: H) -> 
         .order_by(DeviceAssignment.installed_at)
     ).all()
     assert [(r.vessel_id, r.removed_at is not None) for r in rows] == [(a, True), (b, True)]
+
+
+def test_change_scope_moves_user_to_another_vessel(
+    client: TestClient, db: Session, admin: H
+) -> None:
+    a, b = vessel_row(db), vessel_row(db)
+    u = _user(client, admin)
+    url = f"/v1/users/{u['id']}/scopes"
+    body = {"role_code": "SITE_MEDIC", "vessel_id": str(a)}
+    old = _ok(client.post(url, json=body, headers=admin), 201)["scopes"][0]
+    moved = {"role_code": "SITE_MEDIC", "vessel_id": str(b)}
+    u2 = _ok(client.put(f"{url}/{old['id']}", json=moved, headers=admin))
+    assert [(s["role_code"], s["vessel_id"]) for s in u2["scopes"]] == [("SITE_MEDIC", str(b))]
+    # The old access is kept as history (ended), not deleted.
+    ended = db.execute(
+        select(UserRoleScope).where(UserRoleScope.id == uuid.UUID(old["id"]))
+    ).scalar_one()
+    assert ended.ends_at is not None
+    # Invalid change (Site Medic without vessel): nothing changes.
+    bad = {"role_code": "SITE_MEDIC", "vessel_id": None}
+    sid = u2["scopes"][0]["id"]
+    assert _err(client.put(f"{url}/{sid}", json=bad, headers=admin)) == (422, "VALIDATION_ERROR")
+    still = _ok(client.get("/v1/users", headers=admin))
+    mine = next(x for x in still if x["id"] == u["id"])
+    assert [s["id"] for s in mine["scopes"]] == [sid]
+
+
+def test_admin_may_change_own_admin_vessel_but_not_drop_admin(
+    client: TestClient, db: Session
+) -> None:
+    uid, sid = scope_row(db, "ADMIN", None)
+    h = bearer(uid, sid, "ADMIN")
+    url = f"/v1/users/{uid}/scopes/{sid}"
+    assert _err(client.put(url, json={"role_code": "VIEWER"}, headers=h)) == (422, "SELF_LOCKOUT")

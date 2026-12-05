@@ -823,9 +823,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /** Ubah role/kapal/masa berlaku (akses lama berhenti, yang baru mulai, satu transaksi) */
+        put: operations["change_scope_v1_users__id__scopes__scope_id__put"];
         post?: never;
-        /** Akhiri role + kapal sekarang */
+        /** Hapus akses (yang berjalan berhenti sekarang, riwayat tetap) */
         delete: operations["end_scope_v1_users__id__scopes__scope_id__delete"];
         options?: never;
         head?: never;
@@ -5578,6 +5579,49 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description SCOPE_OVERLAP */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_scope_v1_users__id__scopes__scope_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                scope_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -283,16 +283,38 @@ describe('users, role and vessel (ADM-05)', () => {
     await waitFor(() => expect(sent('POST', '/v1/users')).toHaveLength(1))
     expect(sent('POST', '/v1/users')[0].body).toMatchObject({ username: 'medic9', password: 'pendek-tambahan', is_active: true })
 
-    // Saved: the panel now edits the user (password field gone) and shows role + vessel.
-    expect(await screen.findByText('Belum ada role. User belum bisa login.')).toBeInTheDocument()
+    // Saved: the panel now edits the user (password field gone) and shows User Role.
+    expect(await screen.findByText('Belum ada role. User belum bisa login sampai diberi role.')).toBeInTheDocument()
     expect(screen.queryByLabelText('Password awal')).not.toBeInTheDocument()
-    const add = screen.getByRole('button', { name: '+ Tambah role' })
-    expect(add).toBeDisabled() // Site Medic needs a vessel
+    await userEvent.click(screen.getByRole('button', { name: '+ Tambah role' }))
+    expect(screen.getByRole('radio', { name: /Site Medic/ })).toBeChecked()
+    const save = screen.getByRole('button', { name: 'Tambah role' })
+    expect(save).toBeDisabled() // Site Medic needs a vessel
     await userEvent.selectOptions(await screen.findByLabelText('Kapal'), 'v1')
-    await userEvent.click(add)
+    await userEvent.click(save)
     await waitFor(() => expect(sent('POST', '/v1/users/u9/scopes')).toHaveLength(1))
-    expect(sent('POST', '/v1/users/u9/scopes')[0].body).toMatchObject({ role_code: 'SITE_MEDIC', vessel_id: 'v1', starts_at: null })
+    expect(sent('POST', '/v1/users/u9/scopes')[0].body).toMatchObject({ role_code: 'SITE_MEDIC', vessel_id: 'v1', starts_at: null, ends_at: null })
     const table = screen.getByRole('table', { name: 'Daftar User' })
-    expect(await within(table).findByText('Site Medic · [Kapal 1]')).toBeInTheDocument()
+    expect(await within(table).findByText('Site Medic di [Kapal 1]')).toBeInTheDocument()
+  })
+
+  it('changes the vessel of a role with Ubah, and removes a role after an in-place confirmation', async () => {
+    window.history.pushState({}, '', '/users?item=u9')
+    routes['GET /v1/vessels'] = () => ok([vessel(), vessel({ id: 'v2', code: 'VSL-002', name: '[Kapal 2]' })])
+    routes['GET /v1/users'] = () => ok([user({ scopes: [scope] })])
+    routes['PUT /v1/users/u9/scopes/s9'] = () => ok(user({ scopes: [{ ...scope, id: 's10', vessel_id: 'v2', vessel_name: '[Kapal 2]' }] }))
+    routes['DELETE /v1/users/u9/scopes/s10'] = () => ok(user())
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah Site Medic di [Kapal 1]' }))
+    await userEvent.selectOptions(await screen.findByLabelText('Kapal'), 'v2')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan role' }))
+    await waitFor(() => expect(sent('PUT', '/v1/users/u9/scopes/s9')).toHaveLength(1))
+    expect(sent('PUT', '/v1/users/u9/scopes/s9')[0].body).toMatchObject({ role_code: 'SITE_MEDIC', vessel_id: 'v2' })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Hapus Site Medic di [Kapal 2]' }))
+    expect(sent('DELETE', '/v1/users/u9/scopes/s10')).toHaveLength(0) // asks first
+    await userEvent.click(screen.getByRole('button', { name: 'Ya, hapus' }))
+    await waitFor(() => expect(sent('DELETE', '/v1/users/u9/scopes/s10')).toHaveLength(1))
+    expect(await screen.findByText('Belum ada role. User belum bisa login sampai diberi role.')).toBeInTheDocument()
   })
 })
