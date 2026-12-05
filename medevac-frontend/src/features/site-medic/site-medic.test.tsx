@@ -175,12 +175,11 @@ describe('toBody', () => {
   it('turns strings into API types and drops allergy detail when the answer is "Tidak"', () => {
     const body = toBody({
       patient: { name: ' A ', employee_id: '', company: '', age: '34', last_meal: '', has_allergies: 'no', allergies: 'x', has_medications: 'yes', medications: 'Paracetamol', past_history: '', events: '' },
-      vital: { hr: '118', bp: '', spo2: '', rr: '', temp: '', ekg: ['Normal', '', '', '', '', ''] },
       geo: { site_name: 'S', facility_type: '', source: '', lat: '-5.42', lng: '', accuracy_m: '', measured_at: '' },
       field_situation: { incident_at: '', condition: '', chronology: '', env_risk: '', evac_access: '' },
     })
     expect(body.patient).toMatchObject({ name: 'A', employee_id: null, age: 34, has_allergies: false, allergies: null, has_medications: true, medications: 'Paracetamol' })
     expect(body.geo).toMatchObject({ lat: -5.42, lng: null, measured_at: null })
-    expect(body.vital?.hr).toBe('118')
+    expect(body).not.toHaveProperty('vital') // Site Medic has no manual vital snapshot
   })
 })

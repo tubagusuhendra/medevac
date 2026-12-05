@@ -18,7 +18,7 @@ export const listPanelLayout = 'flex flex-col gap-6 min-[1360px]:flex-row min-[1
  * than the window. Width steps up on wide monitors so it never looks squeezed next to a big table.
  */
 export const sidePanel =
-  'flex w-full max-w-2xl min-w-0 flex-col rounded-[14px] border border-card-line bg-white min-[1360px]:sticky min-[1360px]:top-6 min-[1360px]:max-h-[calc(100dvh-3rem)] min-[1360px]:overflow-y-auto min-[1360px]:w-96 min-[1360px]:shrink-0 2xl:w-110 min-[1920px]:w-120'
+  'flex w-full max-w-2xl min-w-0 flex-col rounded-[14px] border border-card-line bg-white min-[1360px]:sticky min-[1360px]:top-24 min-[1360px]:max-h-[calc(100dvh-7.5rem)] min-[1360px]:overflow-y-auto min-[1360px]:w-96 min-[1360px]:shrink-0 2xl:w-110 min-[1920px]:w-120'
 
 /** Selected-row highlight used by every list. */
 export const selectedRow = 'bg-info-bg shadow-[inset_3px_0_0_var(--color-action)]'
