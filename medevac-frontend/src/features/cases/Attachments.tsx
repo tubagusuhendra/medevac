@@ -4,6 +4,7 @@ import { api, ApiError, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { pushToast } from '../../lib/toast'
+import { uuid } from '../../lib/uuid' // plain-HTTP staging has no crypto.randomUUID
 import { useAuth } from '../auth/AuthProvider'
 import { formatTime } from './labels'
 
@@ -172,7 +173,7 @@ export function Attachments({ caseId, editable }: { caseId: string; editable: bo
   }
 
   function pick(category: Category, files: FileList | null) {
-    const added = [...(files ?? [])].map((file) => ({ id: crypto.randomUUID(), name: file.name, category, file }))
+    const added = [...(files ?? [])].map((file) => ({ id: uuid(), name: file.name, category, file }))
     setUploads((xs) => [...xs, ...added])
     added.forEach((u) => void send(u))
   }

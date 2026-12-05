@@ -226,6 +226,17 @@ describe('attachments (P1.02)', () => {
     expect(await within(dialog).findByText(/File tersimpan dengan benar.*HEIC/)).toBeInTheDocument()
   })
 
+  it('uploads on a plain-HTTP page, where crypto.randomUUID does not exist', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) }) // http://IP staging
+    routes['GET /v1/cases/c1/attachments'] = () => ok([])
+    routes['POST /v1/cases/c1/attachments'] = () => ok(att(), 201)
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    await screen.findByText('Belum ada lampiran.')
+    await userEvent.upload(screen.getByLabelText('Upload Dokumen'), new File(['%PDF-1.7'], 'surat.pdf', { type: 'application/pdf' }))
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/attachments')).toHaveLength(1))
+  })
+
   it('a rejected file shows the error with request_id and can be dropped', async () => {
     routes['GET /v1/cases/c1/attachments'] = () => ok([])
     routes['POST /v1/cases/c1/attachments'] = () => fail(422, 'ATTACHMENT_TYPE_NOT_ALLOWED', 'Jenis file tidak diizinkan untuk kategori ini')
