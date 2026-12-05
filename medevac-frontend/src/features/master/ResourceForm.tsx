@@ -59,17 +59,17 @@ export function ResourceForm<Row>({ def, row, onSaved, onClose, className = '' }
   const checks = def.fields.filter((f) => f.kind === 'checkbox')
 
   return (
-    <form onSubmit={onSubmit} noValidate aria-labelledby="form-title" className={`flex flex-col gap-4 rounded-lg border border-line-soft bg-white p-5 ${className}`}>
+    <form onSubmit={onSubmit} noValidate aria-labelledby="form-title" className={`@container flex flex-col gap-4 rounded-[14px] border border-card-line bg-white p-5 ${className}`}>
       <div className="flex items-center gap-3">
         <h2 id="form-title" className="flex-1 text-base font-semibold">
           {heading}
         </h2>
-        <button type="button" onClick={onClose} className="h-9 shrink-0 rounded-md border border-line bg-white px-3 text-sm font-semibold hover:border-action">
+        <button type="button" onClick={onClose} className="h-9 shrink-0 rounded-lg border border-input-line bg-white px-3 text-sm font-semibold hover:border-primary">
           Tutup panel
         </button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 @md:grid-cols-2">
         {plain.map((f) => (
           <FieldControl key={f.name} def={f} id={`f-${f.name}`} register={register} errors={errors} editing={editing} />
         ))}
@@ -99,7 +99,7 @@ export function ResourceForm<Row>({ def, row, onSaved, onClose, className = '' }
         <button
           type="submit"
           disabled={isSubmitting || (editing && !isDirty)}
-          className="h-11 rounded-md bg-action px-4 text-sm font-semibold text-white hover:bg-action-hover disabled:opacity-60"
+          className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
         >
           {isSubmitting ? 'Menyimpan…' : editing ? 'Simpan perubahan' : `Tambah ${def.noun}`}
         </button>

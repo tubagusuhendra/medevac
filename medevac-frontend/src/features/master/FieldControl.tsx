@@ -2,8 +2,8 @@ import type { FieldErrors, UseFormRegister } from 'react-hook-form'
 import { useOptions } from './api'
 import type { FieldDef, FormValues } from './types'
 
-const control = 'block h-10 w-full rounded-md border border-line bg-white px-3 text-sm aria-invalid:border-danger disabled:bg-canvas disabled:text-muted'
-const label = 'mb-1.5 block text-xs font-semibold text-ink-soft'
+const control = 'block h-10 w-full min-w-0 rounded-lg border border-input-line bg-white px-3 text-sm aria-invalid:border-danger disabled:bg-input-disabled disabled:text-label'
+const label = 'label-caps mb-1.5 block'
 
 type Props = {
   def: FieldDef
@@ -39,7 +39,7 @@ export function FieldControl({ def, id, register, errors, editing }: Props) {
         ) : (
           <div className="flex flex-wrap gap-2">
             {options.map((o) => (
-              <label key={o.value} className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1.5 text-sm has-checked:border-action has-checked:bg-info-bg">
+              <label key={o.value} className="inline-flex items-center gap-1.5 rounded-full border border-input-line px-2.5 py-1.5 text-sm has-checked:border-action has-checked:bg-info-bg">
                 <input type="checkbox" value={o.value} className="size-4" {...register(def.name)} />
                 {o.label}
               </label>
