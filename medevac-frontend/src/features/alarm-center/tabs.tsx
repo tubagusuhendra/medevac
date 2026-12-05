@@ -217,7 +217,9 @@ function Review({ detail: d, state: c }: Props) {
   const update = useUpdateCase()
   const act = useCaseAction()
   const { register, handleSubmit, reset, getValues } = useForm<ReviewForm>({ defaultValues: reviewForm(d) })
-  useEffect(() => reset(reviewForm(d)), [d, reset])
+  // Follow the server copy (poll, other users) without wiping unsent edits; after a save the form
+  // is reset to what was sent, so it is clean and follows the server again.
+  useEffect(() => reset(reviewForm(d), { keepDirtyValues: true }), [d, reset])
 
   const ro = c.status === 'New' || c.status === 'Closed'
   const canDecide = c.status === 'Assigned' || c.status === 'In Progress'
@@ -257,7 +259,7 @@ function Review({ detail: d, state: c }: Props) {
     handleSubmit((f) =>
       update.mutate(
         { caseId: d.id, body: { review: toReview(f) } },
-        { onSuccess: () => act.mutate({ caseId: d.id, body }, { onSuccess: () => pushToast(done) }) },
+        { onSuccess: () => act.mutate({ caseId: d.id, body }, { onSuccess: () => (reset(f), pushToast(done)) }) },
       ),
     )()
 
@@ -282,7 +284,7 @@ function Review({ detail: d, state: c }: Props) {
         <button
           type="button"
           disabled={ro || busy}
-          onClick={handleSubmit((f) => update.mutate({ caseId: d.id, body: { review: toReview(f) } }, { onSuccess: () => pushToast('Review tersimpan.') }))}
+          onClick={handleSubmit((f) => update.mutate({ caseId: d.id, body: { review: toReview(f) } }, { onSuccess: () => (reset(f), pushToast('Review tersimpan.')) }))}
           className={btnGhost}
         >
           Save Review
@@ -381,7 +383,7 @@ function Evacuation({ detail: d, state: c }: Props) {
   const update = useUpdateCase()
   const act = useCaseAction()
   const { register, handleSubmit, reset, setValue } = useForm<EvacForm>({ defaultValues: evacForm(d) })
-  useEffect(() => reset(evacForm(d)), [d, reset])
+  useEffect(() => reset(evacForm(d), { keepDirtyValues: true }), [d, reset])
   const ro = c.status === 'Closed' || c.status === 'New'
   const busy = update.isPending || act.isPending
   const fields: FieldDef<EvacForm>[] = [
@@ -397,7 +399,7 @@ function Evacuation({ detail: d, state: c }: Props) {
   ]
   const request = (type: keyof typeof EVAC_TYPE_WEB) => {
     setValue('type', type)
-    handleSubmit((f) => update.mutate({ caseId: d.id, body: { evacuation: toEvac(f) } }, { onSuccess: () => pushToast(`Request ${EVAC_TYPE_WEB[type]} dicatat.`) }))()
+    handleSubmit((f) => update.mutate({ caseId: d.id, body: { evacuation: toEvac(f) } }, { onSuccess: () => (reset({ ...f, status: d.evacuation_status }), setValue('status', f.status, { shouldDirty: f.status !== d.evacuation_status }), pushToast(`Request ${EVAC_TYPE_WEB[type]} dicatat.`)) }))()
   }
   const updateStatus = handleSubmit((f) =>
     update.mutate(
@@ -406,7 +408,7 @@ function Evacuation({ detail: d, state: c }: Props) {
         onSuccess: () =>
           act.mutate(
             { caseId: d.id, body: { action: 'UPDATE_EVACUATION', evacuation_status: f.status as CaseDetail['evacuation_status'] } },
-            { onSuccess: () => pushToast('Evakuasi diperbarui.') },
+            { onSuccess: () => (reset(f), pushToast('Evakuasi diperbarui.')) },
           ),
       },
     ),

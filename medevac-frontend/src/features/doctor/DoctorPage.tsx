@@ -194,11 +194,13 @@ function ClinicalDecision({ detail: d }: { detail: CaseDetail }) {
   const update = useUpdateCase()
   const act = useCaseAction()
   const { register, handleSubmit, reset, getValues, setValue } = useForm<ClinicalForm>({ defaultValues: toForm(d) })
-  useEffect(() => reset(toForm(d)), [d, reset])
+  // Follow the server copy (poll, other users) without wiping unsent edits; after a save the form
+  // is reset to what was sent, so it is clean and follows the server again.
+  useEffect(() => reset(toForm(d), { keepDirtyValues: true }), [d, reset])
   const off = d.clinical_submitted_at != null
   const busy = update.isPending || act.isPending
   const save = (after?: () => void) =>
-    handleSubmit((f) => update.mutate({ caseId: d.id, body: { clinical: toClinical(f) } }, { onSuccess: after ?? (() => pushToast('Draft tersimpan.')) }))()
+    handleSubmit((f) => update.mutate({ caseId: d.id, body: { clinical: toClinical(f) } }, { onSuccess: () => (reset(f), (after ?? (() => pushToast('Draft tersimpan.')))()) }))()
   // A12: fill the recommendation only when empty (prototype), then save as draft.
   const recommend = (k: 'evacuation_recommendation' | 'hospital_referral_recommendation', text: string, msg: string) => {
     if (!getValues(k).trim()) setValue(k, text)

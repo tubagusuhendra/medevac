@@ -147,8 +147,9 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
   const act = useCaseAction()
   const del = useDeleteDraft()
   const { register, handleSubmit, reset, watch, setValue, getValues } = useForm<Form>({ defaultValues: toForm(detail) })
-  // Reload the form when another case opens or the server copy changes (after save/submit).
-  useEffect(() => reset(toForm(detail)), [detail, reset])
+  // Follow the server copy (poll, other users) without wiping unsent edits; after a save the form
+  // is reset to what was sent, so it is clean and follows the server again.
+  useEffect(() => reset(toForm(detail), { keepDirtyValues: true }), [detail, reset])
 
   const c = fromApi(detail)
   const ro = !editableBySiteMedic(c)
@@ -186,7 +187,7 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
   ]
 
   const save = (after?: () => void) =>
-    handleSubmit((f) => update.mutate({ caseId: detail.id, body: toBody(f) }, { onSuccess: after ?? (() => pushToast('Draft tersimpan.')) }))()
+    handleSubmit((f) => update.mutate({ caseId: detail.id, body: toBody(f) }, { onSuccess: () => (reset(f), (after ?? (() => pushToast('Draft tersimpan.')))()) }))()
 
   function submit() {
     const f = getValues()

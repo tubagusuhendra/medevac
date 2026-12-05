@@ -167,6 +167,27 @@ describe('Alarm Center console (§6.3)', () => {
     await waitFor(() => expect(actions()).toEqual([{ action: 'CLOSE', reason: 'Pasien stabil' }]))
   })
 
+  it('evacuation: Request Helikopter keeps the picked status, then Update sends it', async () => {
+    current = submitted({ operational_status: 'IN_PROGRESS', workflow: 'EVACUATION', evacuation_status: 'REQUESTED' })
+    // The server copy refreshes after every save; it must not wipe the status the operator picked.
+    routes['PATCH /v1/cases/c1'] = async (r) => {
+      const body = (await r.json()) as { evacuation?: Record<string, unknown> }
+      current = { ...current, evacuation: { ...current.evacuation, ...body.evacuation } } as CaseDetail
+      return ok(current)
+    }
+    render(<App />)
+    await openCase()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Evacuation & Referral' }))
+    const status = await screen.findByLabelText('Evacuation Status')
+    await userEvent.selectOptions(status, 'EN_ROUTE')
+    await userEvent.click(screen.getByRole('button', { name: 'Request Helikopter' }))
+    await waitFor(() => expect(sent('PATCH', '/v1/cases/c1')).toHaveLength(1))
+    expect(await screen.findByText('Request Helikopter dicatat.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Evacuation Status')).toHaveValue('EN_ROUTE')
+    await userEvent.click(screen.getByRole('button', { name: 'Update Evacuation Status' }))
+    await waitFor(() => expect(actions()).toEqual([{ action: 'UPDATE_EVACUATION', evacuation_status: 'EN_ROUTE' }]))
+  })
+
   it('final report only after Resolved/Closed', async () => {
     current = submitted({ operational_status: 'ASSIGNED' })
     render(<App />)
