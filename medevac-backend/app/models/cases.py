@@ -217,3 +217,27 @@ class OutboxEvent(Base):
     aggregate_type: Mapped[str]
     aggregate_id: Mapped[uuid.UUID]
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+
+class Attachment(Base):
+    """File on a case (P1.02). Metadata here, bytes in object storage under `storage_key`.
+    Soft delete only (`deleted_at/by`); the object stays until retention removes it."""
+
+    __tablename__ = "attachments"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
+    category: Mapped[str]
+    file_name: Mapped[str]
+    content_type: Mapped[str]
+    size_bytes: Mapped[int]
+    sha256: Mapped[str]
+    storage_key: Mapped[str]
+    caption: Mapped[str | None]
+    event_at: Mapped[datetime | None]
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    deleted_at: Mapped[datetime | None]
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    uploader: Mapped[User] = relationship(lazy="joined", foreign_keys=[uploaded_by])

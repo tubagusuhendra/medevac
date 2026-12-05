@@ -17,7 +17,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 2. `medevac-backend/.env` dari `.env.example` (isi DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`); buat key JWT sesuai komentar di `.env.example`. `.env` dan `.secrets/` tidak di-commit.
 3. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`).
 4. `cd medevac-frontend && npm ci`.
-5. Cek: `make lint && make test` harus hijau (terakhir: backend 227, frontend 113).
+5. Cek: `make lint && make test` harus hijau (terakhir: backend 239, frontend 120).
 
 ## Progres HANDOFF §8
 
@@ -35,7 +35,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 
 ## Langkah berikutnya
 
-Semua langkah HANDOFF §8 selesai. User dan User Role (`/users`, menu Admin "User"), master jadwal dokter dan perangkat (`/master/duty-shifts|devices`) sudah ada (migrasi `011`); belum: formulir klinis, aturan SLA dan GPS (SOP). Tiket berikutnya + pertanyaan yang menunggu keputusan: **`docs/NEXT_TICKETS.md`** (P1.01–P1.13, termasuk lampiran MinIO P1.02).
+Semua langkah HANDOFF §8 selesai. User dan User Role (`/users`, menu Admin "User"), master jadwal dokter dan perangkat (`/master/duty-shifts|devices`) sudah ada (migrasi `011`); belum: formulir klinis, aturan SLA dan GPS (SOP). Lampiran kasus (P1.02) selesai: butuh MinIO lokal untuk dev/test, lihat **`docs/HOWTO_ATTACHMENTS.md`**. Tiket berikutnya + pertanyaan yang menunggu keputusan: **`docs/NEXT_TICKETS.md`** (P1.01–P1.13, termasuk lampiran MinIO P1.02).
 
 Catatan langkah 9 (E2E):
 - `make e2e` (= `cd medevac-frontend && npm run e2e`). Sekali saja: `npx playwright install chromium`.

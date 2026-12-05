@@ -25,6 +25,8 @@ import {
 import { displayStatus, isCritical, type CaseState } from '../cases/domain'
 import { formatTime } from '../cases/labels'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
+import { Attachments } from '../cases/Attachments'
+import { useAuth } from '../auth/AuthProvider'
 
 export const TABS = [
   'Summary',
@@ -105,6 +107,9 @@ function Summary({ detail: d, state: c }: Props) {
 /** Assessment from Site Medic, read-only (shared with the Doctor workspace). */
 export function AssessmentView({ detail: d }: { detail: CaseDetail }) {
   const l = useLabels()
+  const { session } = useAuth()
+  // Alarm Center adds files after claiming, until Closed (same rule as the API); others read only.
+  const canUpload = session?.context?.role_code === 'ALARM_CENTER' && !['NEW', 'CLOSED'].includes(d.operational_status)
   const p = d.patient ?? {}
   const g = d.geo ?? {}
   const f = d.field_situation ?? {}
@@ -158,7 +163,12 @@ export function AssessmentView({ detail: d }: { detail: CaseDetail }) {
             ['Akses Evakuasi', f.evac_access],
           ]}
         />
-        <KvCard title="Attachments" rows={[['Lampiran', 'Belum ada lampiran.']]} />
+        <section className={card} aria-labelledby="att-title">
+          <h3 id="att-title" className="mb-3 font-semibold">
+            Attachments
+          </h3>
+          <Attachments caseId={d.id} editable={canUpload} />
+        </section>
       </Grid>
     </div>
   )

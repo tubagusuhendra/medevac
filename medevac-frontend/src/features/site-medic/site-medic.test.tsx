@@ -90,7 +90,8 @@ beforeEach(() => {
     vi.fn(async (req: Request) => {
       const url = new URL(req.url)
       const key = `${req.method} ${url.pathname}`
-      const text = req.method === 'GET' ? '' : await req.clone().text()
+      const multipart = req.headers.get('content-type')?.startsWith('multipart/') ?? false
+      const text = req.method === 'GET' || multipart ? '' : await req.clone().text()
       calls.push({ method: req.method, path: url.pathname, body: text ? JSON.parse(text) : null })
       const route = routes[key]
       return route ? route(req) : fail(404, 'NOT_FOUND', key)
@@ -183,3 +184,60 @@ describe('toBody', () => {
     expect(body).not.toHaveProperty('vital') // Site Medic has no manual vital snapshot
   })
 })
+
+describe('attachments (P1.02)', () => {
+  const att = (over: Record<string, unknown> = {}) => ({
+    id: 'a1', case_id: 'c1', category: 'DOCUMENT', file_name: 'surat.pdf', content_type: 'application/pdf', size_bytes: 2048,
+    sha256: 'f'.repeat(64), caption: null, event_at: null, created_at: new Date().toISOString(),
+    uploader: { id: 'u1', full_name: '[Site Medic 1]' }, ...over,
+  })
+
+  it('uploads each picked file as multipart with its category, then lists it', async () => {
+    let rows: unknown[] = []
+    let form = ''
+    routes['GET /v1/cases/c1/attachments'] = () => ok(rows)
+    routes['POST /v1/cases/c1/attachments'] = async (r) => {
+      // Raw multipart text: jsdom File -> undici drops name/bytes, so only the parts are checked here;
+      // the real file reaching the API is covered by the Playwright E2E.
+      form = await r.text()
+      rows = [att()]
+      return ok(rows[0], 201)
+    }
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    expect(await screen.findByText('Belum ada lampiran.')).toBeInTheDocument()
+    const pdf = new File(['%PDF-1.7'], 'surat.pdf', { type: 'application/pdf' })
+    await userEvent.upload(screen.getByLabelText('Upload Dokumen'), pdf)
+    const list = await screen.findByRole('list', { name: 'Lampiran' })
+    expect(within(list).getByText('surat.pdf')).toBeInTheDocument()
+    expect(form).toMatch(/name="category"\r\n\r\nDOCUMENT/)
+    expect(form).toMatch(/name="file"; filename=/)
+    expect(within(list).getByRole('button', { name: 'Hapus surat.pdf' })).toBeInTheDocument() // own file, editable case
+  })
+
+  it('a rejected file shows the error with request_id and can be dropped', async () => {
+    routes['GET /v1/cases/c1/attachments'] = () => ok([])
+    routes['POST /v1/cases/c1/attachments'] = () => fail(422, 'ATTACHMENT_TYPE_NOT_ALLOWED', 'Jenis file tidak diizinkan untuk kategori ini')
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    await screen.findByText('Belum ada lampiran.')
+    await userEvent.upload(screen.getByLabelText('Upload Foto'), new File(['x'], 'palsu.jpg', { type: 'image/jpeg' }))
+    const running = await screen.findByRole('list', { name: 'Unggahan berjalan' })
+    expect(await within(running).findByText('Jenis file tidak diizinkan untuk kategori ini')).toBeInTheDocument()
+    expect(within(running).getByText(`ID permintaan: ${RID}`)).toBeInTheDocument()
+    await userEvent.click(within(running).getByRole('button', { name: 'Buang' }))
+    expect(screen.queryByRole('list', { name: 'Unggahan berjalan' })).not.toBeInTheDocument()
+  })
+
+  it('locked case: list and download only, no upload or delete', async () => {
+    current = detail({ workflow: 'ALARM_REVIEW', submitted_at: new Date().toISOString() })
+    routes['GET /v1/cases/c1/attachments'] = () => ok([att()])
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    const list = await screen.findByRole('list', { name: 'Lampiran' })
+    expect(within(list).getByRole('button', { name: 'Unduh surat.pdf' })).toBeInTheDocument()
+    expect(within(list).queryByRole('button', { name: 'Hapus surat.pdf' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Upload Foto' })).not.toBeInTheDocument()
+  })
+})
+

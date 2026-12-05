@@ -14,6 +14,7 @@ import { displayStatus, editableBySiteMedic } from '../cases/domain'
 import { STATUS_WEB, WORKFLOW_WEB, SEVERITY_WEB } from '../cases/adapter'
 import { formatTime } from '../cases/labels'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
+import { Attachments } from '../cases/Attachments'
 
 /** Form values: everything a string (HTML inputs); converted to API types in `toBody`. */
 type Form = {
@@ -280,13 +281,7 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
       </Section>
 
       <Section title="Attachments">
-        <div className="flex flex-wrap gap-2">
-          {['Upload Foto', 'Upload Video', 'Upload Dokumen'].map((t) => (
-            <button key={t} type="button" disabled title="Penyimpanan file menyusul (S2+)" className={btnGhost}>
-              {t}
-            </button>
-          ))}
-        </div>
+        <Attachments caseId={detail.id} editable={!ro} />
       </Section>
 
       <WorkLogPanel caseId={detail.id} types={['ASSESSMENT_UPDATE']} />

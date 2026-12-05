@@ -34,7 +34,7 @@ Jawaban dicatat di `REQUIREMENTS.md` §14, lalu tiket terkait dibuka.
 - `fe/web-flow`: hanya `medevac-frontend/` (+ `openapi.json`, `schema.d.ts`). Dibuka setelah PR backend di-merge.
 - Selesai bila: dua PR, CI/`make lint` + `make test` hijau di masing-masing, `make e2e` hijau setelah keduanya di-merge.
 
-### P1.02 Lampiran kasus di object storage (MinIO) — Siap
+### P1.02 Lampiran kasus di object storage (MinIO) — **Selesai** (lihat `docs/HOWTO_ATTACHMENTS.md`)
 
 Sumber: REQUIREMENTS SM-31, ROLE-08, §13.6; Rancangan Teknis (lampiran di object storage dengan klasifikasi, checksum, otorisasi sebelum unduh); HANDOFF §6.2 Attachments (sekarang tombol nonaktif).
 
