@@ -33,6 +33,10 @@ test('full case flow: draft → info request → escalate → clinical → evacu
   await sm.getByLabel('Nama Karyawan').fill(PATIENT)
   await sm.getByLabel('Nama Lokasi / Site Name').fill('Offshore Platform Alpha')
   await sm.getByLabel('Events / Kronologi / Mekanisme Trauma').fill('Terjatuh dari tangga (sintetis).')
+  // P1.02: a real (synthetic) photo through the browser to MinIO; the API checks its bytes.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  await sm.getByLabel('Upload Foto').setInputFiles({ name: 'luka-sintetis.png', mimeType: 'image/png', buffer: png })
+  await expect(sm.getByRole('list', { name: 'Lampiran' }).getByText('luka-sintetis.png')).toBeVisible()
   await sm.getByRole('button', { name: 'Submit to Alarm Center' }).click()
   await toast(sm, 'Update dikirim ke Alarm Center.')
 
@@ -41,6 +45,9 @@ test('full case flow: draft → info request → escalate → clinical → evacu
   await expect(ac).toHaveURL(/\/alarm-center/)
   await openCase(ac)
   await toast(ac, 'Case di-claim (Assigned).')
+  await tab(ac, 'Assessment')
+  await expect(ac.getByRole('list', { name: 'Lampiran' }).getByText('luka-sintetis.png')).toBeVisible()
+  await expect(ac.getByRole('img', { name: 'luka-sintetis.png' })).toBeVisible() // thumbnail via the API
   await tab(ac, 'Alarm Center Review')
   await ac.getByLabel('Notes for Site Medic').fill('Mohon lengkapi usia pasien.')
   await ac.getByRole('button', { name: 'Request More Information' }).click()

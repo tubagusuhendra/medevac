@@ -921,6 +921,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cases/{case_id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar lampiran kasus (metadata) */
+        get: operations["list_attachments_v1_cases__case_id__attachments_get"];
+        put?: never;
+        /**
+         * Unggah lampiran (foto/video/dokumen)
+         * @description Jenis file dicek dari isinya. Batas ukuran per kategori dan jumlah per kasus.
+         */
+        post: operations["upload_attachment_v1_cases__case_id__attachments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/attachments/{attachment_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unduh isi lampiran (file, bukan JSON) */
+        get: operations["download_attachment_v1_cases__case_id__attachments__attachment_id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/attachments/{attachment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Hapus lampiran (oleh pengunggah, selama kasus bisa diubah) */
+        delete: operations["delete_attachment_v1_cases__case_id__attachments__attachment_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -992,6 +1047,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["AssignmentOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[AttachmentOut] */
+        ApiResponse_AttachmentOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["AttachmentOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1217,6 +1285,20 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["AssignmentOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[AttachmentOut]] */
+        ApiResponse_list_AttachmentOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["AttachmentOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1643,6 +1725,46 @@ export interface components {
              */
             created_at: string;
         };
+        /** AttachmentOut */
+        AttachmentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "PHOTO" | "VIDEO" | "DOCUMENT";
+            /** File Name */
+            file_name: string;
+            /** Content Type */
+            content_type: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Sha256 */
+            sha256: string;
+            /** Caption */
+            caption: string | null;
+            /**
+             * Event At
+             * @description Waktu foto/kejadian bila diisi
+             */
+            event_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description Waktu unggah (sistem)
+             */
+            created_at: string;
+            uploader: components["schemas"]["UploaderOut"];
+        };
         /**
          * AuditOut
          * @description Audit Trail row. IP/device columns of the web are not recorded yet (null).
@@ -1675,6 +1797,30 @@ export interface components {
             next: string | null;
             /** Ip */
             ip: string | null;
+        };
+        /** Body_upload_attachment_v1_cases__case_id__attachments_post */
+        Body_upload_attachment_v1_cases__case_id__attachments_post: {
+            /**
+             * File
+             * @description Isi file
+             */
+            file: string;
+            /**
+             * Category
+             * @example PHOTO
+             * @enum {string}
+             */
+            category: "PHOTO" | "VIDEO" | "DOCUMENT";
+            /**
+             * Caption
+             * @example Luka di tungkai kiri
+             */
+            caption?: string | null;
+            /**
+             * Event At
+             * @description Waktu foto diambil
+             */
+            event_at?: string | null;
         };
         /**
          * CaseActionIn
@@ -3207,6 +3353,16 @@ export interface components {
             critical_p1: number;
             /** Evacuations Running */
             evacuations_running: number;
+        };
+        /** UploaderOut */
+        UploaderOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Full Name */
+            full_name: string;
         };
         /** UserCreateIn */
         UserCreateIn: {
@@ -5944,6 +6100,193 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    list_attachments_v1_cases__case_id__attachments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_AttachmentOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_attachment_v1_cases__case_id__attachments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_attachment_v1_cases__case_id__attachments_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AttachmentOut_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_OWNER */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TYPE_NOT_ALLOWED / ATTACHMENT_LIMIT_REACHED / CASE_LOCKED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    download_attachment_v1_cases__case_id__attachments__attachment_id__content_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_OWNER */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TYPE_NOT_ALLOWED / ATTACHMENT_LIMIT_REACHED / CASE_LOCKED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_attachment_v1_cases__case_id__attachments__attachment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NoneType_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_OWNER */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TYPE_NOT_ALLOWED / ATTACHMENT_LIMIT_REACHED / CASE_LOCKED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

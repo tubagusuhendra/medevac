@@ -424,6 +424,10 @@ Aturan:
 
 Belum dibuat: formulir klinis (alur persetujuan PJ Klinik), aturan SLA dan GPS (menunggu keputusan SOP), daftar sesi aktif per pengguna.
 
+### Lampiran kasus (`app/api/v1/attachments.py`, P1.02)
+
+`GET/POST /cases/{id}/attachments`, `GET /cases/{id}/attachments/{att_id}/content` (file, bukan amplop), `DELETE /cases/{id}/attachments/{att_id}` (soft delete). File di MinIO/S3 (bucket privat, config `S3_*`), metadata + SHA-256 di `attachments` (migrasi `012`: `category`, `caption`, `event_at`). Jenis file dari isi (magic bytes). Admin dan Viewer tidak bisa membaca lampiran. Unggah = satu transaksi (baris + `case_events` + work log + audit + outbox); gagal di DB = objek dihapus. Unduhan diaudit. Panduan setup dan aturan lengkap: `docs/HOWTO_ATTACHMENTS.md`.
+
 ### Master data frontend (`src/features/master/`)
 
 `MasterPage` (tab + tabel + form), `ResourceForm`, `FieldControl`, `ContactList`, hook `api.ts`, dan satu `ResourceDef` per resource di `resources.tsx`. Menambah master baru = menambah satu `ResourceDef` (kolom, field, skema zod, adapter ke client ter-generate, opsional `Extra` untuk panel tambahan di bawah form) dan satu entri di `SCREENS`/`TABS` di `MasterPage.tsx`. User, jadwal dokter, perangkat ada di `people.tsx`. User dan User Role punya halaman sendiri `/users` (`features/users/UsersPage.tsx`, memakai `ResourceScreen` yang sama, bukan tab master; `/master/users` dialihkan). Rute `/master/:slug` (`vessels`, `devices`, `duty-shifts`, `referral-facilities`, `asset-operators`, `transport-assets`, `ref-codes`); baris terpilih di `?item=<id>` (`new` = form tambah). Daftar master dimuat utuh dan dicari di browser. Endpoint BE: lihat bagian master data di `be/d7-master-data`.
