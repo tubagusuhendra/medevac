@@ -81,6 +81,9 @@ bash deploy/setup.sh      # server baru: membuat MINIO_ROOT_PASSWORD acak di .en
 docker compose up -d --build
 ```
 
+Melihat isi bucket di staging/produksi: port MinIO tidak dibuka; pakai `docker-compose.minio-access.yml` + SSH
+tunnel, langkahnya di `deploy/README.md` bagian "Melihat isi MinIO".
+
 Catatan produksi:
 - Pin image ke digest, bukan `latest`: `docker compose pull minio && docker images --digests cgr.dev/chainguard/minio`,
   lalu tulis `image: cgr.dev/chainguard/minio@sha256:…`.
