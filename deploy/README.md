@@ -125,44 +125,60 @@ Proxy harus meneruskan `X-Forwarded-For` (Caddy melakukannya) agar pembatas logi
 Uji restore secara berkala di mesin lain; backup yang belum pernah diuji restore belum bisa dipercaya
 (UAT 10 di `docs/TECHNICAL.md`).
 
-## Melihat isi MinIO (lampiran kasus)
+## MinIO console (lampiran kasus)
 
-MinIO **sengaja tidak punya port publik**: bucket berisi foto dan dokumen pasien. Hanya `api` yang menjangkaunya di
-jaringan internal Docker. Untuk melihat isinya, buka port sementara di `127.0.0.1` server lalu akses lewat SSH tunnel
-(pola yang sama dengan akses database di bawah).
+Console web MinIO dipakai untuk melihat bucket dan file lampiran. Login memakai `MINIO_ROOT_USER` /
+`MINIO_ROOT_PASSWORD` dari `.env` server (`grep MINIO_ROOT .env`). Bucket: `medevac-attachments`, file per kasus di
+`cases/<case_id>/<attachment_id>` (nama file asli ada di tabel `attachments`).
 
-**1. Buka port (di server):**
+Yang dibuka hanya **console (port 9001)**. API S3 MinIO (9000) tetap tidak dipublikasikan; hanya container `api`
+yang memakainya.
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.minio-access.yml up -d minio
-```
+### Produksi: lewat HTTPS dengan subdomain
 
-Console MinIO di `127.0.0.1:9001` dan API S3 di `127.0.0.1:9000` milik server, tidak bisa dijangkau dari luar.
-Bentrok port? Set `MINIO_CONSOLE_PORT` / `MINIO_API_PORT` di `.env`.
-
-**2. Tunnel dari laptop:**
+Console tetap terikat ke `127.0.0.1:9001` (default), Caddy di host menyajikannya lewat HTTPS:
 
 ```bash
-ssh -L 9001:127.0.0.1:9001 -L 9000:127.0.0.1:9000 user@IP-SERVER   # biarkan terbuka
+# .env
+MINIO_BROWSER_REDIRECT_URL=https://minio.contoh.co.id
+# /etc/caddy/Caddyfile (tambahkan di bawah blok aplikasi)
+minio.contoh.co.id {
+    # Batasi ke IP kantor/VPN. Hapus baris @luar + respond bila memang harus terbuka untuk semua IP.
+    @luar not remote_ip 203.0.113.0/24
+    respond @luar 403
+    reverse_proxy localhost:9001
+}
 ```
-
-Buka http://localhost:9001 di browser laptop. Login: `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` dari `.env` server
-(`grep MINIO_ROOT .env`). Bucket: `medevac-attachments`, objek per kasus di `cases/<case_id>/<attachment_id>`
-(nama file asli ada di tabel `attachments`, bukan di MinIO).
-
-**3. Tutup lagi setelah selesai:**
 
 ```bash
-docker compose up -d minio        # tanpa file tambahan: port hilang
+docker compose up -d minio && sudo systemctl reload caddy
 ```
 
-Aturan:
-- Jangan mengubah atau menghapus objek dari console: baris `attachments` akan menunjuk ke file yang hilang.
+Buka `https://minio.contoh.co.id`. DNS subdomain harus mengarah ke server; sertifikat dibuat otomatis oleh Caddy.
+
+### Staging tanpa domain: langsung ke port
+
+```bash
+# .env
+MINIO_CONSOLE_BIND=0.0.0.0
+docker compose up -d minio
+sudo ufw allow from <IP-ANDA> to any port 9001 proto tcp   # batasi ke IP Anda, bukan ke semua
+```
+
+Buka `http://IP-SERVER:9001`. Lewat HTTP password root terkirim **tanpa enkripsi**: hanya untuk staging dengan
+data sintetis, jangan di produksi.
+
+### Aturan
+
+- **Console memberi akses penuh ke semua foto dan dokumen pasien dengan password root.** Pakai password panjang
+  acak (dibuat `setup.sh`), HTTPS, dan batasi IP. Jangan bagikan password ke orang di luar admin infrastruktur.
+- Console edisi ini hanya *Object Browser* (lihat, unggah, hapus objek, buat bucket); tidak ada menu user/policy,
+  jadi semua yang login memakai akun root yang sama.
+- **Jangan menghapus atau mengubah objek dari console:** baris `attachments` akan menunjuk ke file yang hilang.
   Hapus lampiran lewat aplikasi (soft delete, tercatat audit).
-- Akses lewat console **tidak tercatat** di audit aplikasi. Untuk produksi, batasi ke admin infrastruktur dan catat
-  alasannya; untuk melihat lampiran satu kasus, pakai aplikasi (unduhan diaudit).
-- Jangan bagikan password root. Bila orang lain perlu akses baca, buat user terpisah dengan policy `readonly`
-  di console (Identity → Users).
+- Akses lewat console **tidak tercatat** di audit aplikasi. Untuk melihat lampiran satu kasus, pakai aplikasi
+  (setiap unduhan diaudit).
+- Menutup console: `MINIO_CONSOLE_BIND=127.0.0.1` dan hapus blok Caddy, lalu `docker compose up -d minio`.
 - Backup: salin volume `miniodata` bersama backup database (keduanya harus dari waktu yang sama).
 
 ## Melihat isi database
