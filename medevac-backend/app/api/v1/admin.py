@@ -49,7 +49,7 @@ class ScopeOut(BaseModel):
     ends_at: datetime | None
 
 
-class UserOut(BaseModel):
+class AdminUserOut(BaseModel):
     id: Id
     username: str
     full_name: str
@@ -88,7 +88,7 @@ class ScopeIn(BaseModel):
     ends_at: AwareDatetime | None = None
 
 
-def _users_out(db: Session, users: list[User]) -> list[UserOut]:
+def _users_out(db: Session, users: list[User]) -> list[AdminUserOut]:
     ids = [u.id for u in users]
     now = datetime.now().astimezone()
     scopes = db.scalars(
@@ -119,7 +119,7 @@ def _users_out(db: Session, users: list[User]) -> list[UserOut]:
             )
         )
     return [
-        UserOut(
+        AdminUserOut(
             id=u.id,
             username=u.username,
             full_name=u.full_name,
@@ -133,12 +133,12 @@ def _users_out(db: Session, users: list[User]) -> list[UserOut]:
     ]
 
 
-def _user_out(db: Session, u: User) -> UserOut:
+def _user_out(db: Session, u: User) -> AdminUserOut:
     return _users_out(db, [u])[0]
 
 
 @router.get("/users", summary="Daftar pengguna + cakupan role/kapal aktif")
-def list_users(_: Admin, db: DbDep) -> ApiResponse[list[UserOut]]:
+def list_users(_: Admin, db: DbDep) -> ApiResponse[list[AdminUserOut]]:
     users = list(db.scalars(select(User).order_by(User.username).limit(CAP)))
     return ok(_users_out(db, users))
 
@@ -149,7 +149,7 @@ def list_users(_: Admin, db: DbDep) -> ApiResponse[list[UserOut]]:
     summary="Buat akun",
     responses={409: {"description": "CONFLICT username"}},
 )
-def create_user(body: UserCreateIn, p: Admin, db: DbDep) -> ApiResponse[UserOut]:
+def create_user(body: UserCreateIn, p: Admin, db: DbDep) -> ApiResponse[AdminUserOut]:
     u = svc.create_user(db, p, body.username, body.password.get_secret_value(), body.data())
     return ok(_user_out(db, u))
 
@@ -159,12 +159,12 @@ def create_user(body: UserCreateIn, p: Admin, db: DbDep) -> ApiResponse[UserOut]
     summary="Ubah nama, telepon, status, spesialisasi (username tetap)",
     description="Menonaktifkan akun mengakhiri semua sesinya.",
 )
-def update_user(id: Id, body: UserIn, p: Admin, db: DbDep) -> ApiResponse[UserOut]:
+def update_user(id: Id, body: UserIn, p: Admin, db: DbDep) -> ApiResponse[AdminUserOut]:
     return ok(_user_out(db, svc.update_user(db, p, id, body.data())))
 
 
 @router.post("/users/{id}/password", summary="Reset password (semua sesi berakhir)")
-def reset_password(id: Id, body: PasswordIn, p: Admin, db: DbDep) -> ApiResponse[UserOut]:
+def reset_password(id: Id, body: PasswordIn, p: Admin, db: DbDep) -> ApiResponse[AdminUserOut]:
     return ok(_user_out(db, svc.reset_password(db, p, id, body.password.get_secret_value())))
 
 
@@ -174,13 +174,13 @@ def reset_password(id: Id, body: PasswordIn, p: Admin, db: DbDep) -> ApiResponse
     summary="Tambah role + kapal",
     responses={409: {"description": "SCOPE_OVERLAP"}},
 )
-def add_scope(id: Id, body: ScopeIn, p: Admin, db: DbDep) -> ApiResponse[UserOut]:
+def add_scope(id: Id, body: ScopeIn, p: Admin, db: DbDep) -> ApiResponse[AdminUserOut]:
     u = svc.add_scope(db, p, id, body.role_code, body.vessel_id, body.starts_at, body.ends_at)
     return ok(_user_out(db, u))
 
 
 @router.delete("/users/{id}/scopes/{scope_id}", summary="Akhiri role + kapal sekarang")
-def end_scope(id: Id, scope_id: Id, p: Admin, db: DbDep) -> ApiResponse[UserOut]:
+def end_scope(id: Id, scope_id: Id, p: Admin, db: DbDep) -> ApiResponse[AdminUserOut]:
     return ok(_user_out(db, svc.end_scope(db, p, id, scope_id)))
 
 

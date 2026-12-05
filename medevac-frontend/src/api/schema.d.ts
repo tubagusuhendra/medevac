@@ -743,10 +743,231 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar pengguna + cakupan role/kapal aktif */
+        get: operations["list_users_v1_users_get"];
+        put?: never;
+        /** Buat akun */
+        post: operations["create_user_v1_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ubah nama, telepon, status, spesialisasi (username tetap)
+         * @description Menonaktifkan akun mengakhiri semua sesinya.
+         */
+        put: operations["update_user_v1_users__id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset password (semua sesi berakhir) */
+        post: operations["reset_password_v1_users__id__password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tambah role + kapal */
+        post: operations["add_scope_v1_users__id__scopes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}/scopes/{scope_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Akhiri role + kapal sekarang */
+        delete: operations["end_scope_v1_users__id__scopes__scope_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/duty-shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Jadwal dokter (default: belum berakhir) */
+        get: operations["list_shifts_v1_duty_shifts_get"];
+        put?: never;
+        /** Tambah jadwal dokter */
+        post: operations["create_shift_v1_duty_shifts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/duty-shifts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Ubah jadwal yang belum berakhir */
+        put: operations["update_shift_v1_duty_shifts__id__put"];
+        post?: never;
+        /** Hapus jadwal yang belum mulai */
+        delete: operations["delete_shift_v1_duty_shifts__id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Perangkat + kapal tempat terpasang sekarang */
+        get: operations["list_devices_v1_devices_get"];
+        put?: never;
+        /** Daftarkan perangkat */
+        post: operations["create_device_v1_devices_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Ubah model perangkat (vendor, tipe, ID tetap) */
+        put: operations["update_device_v1_devices__id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/devices/{id}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pasang/pindah/lepas perangkat dari kapal */
+        post: operations["place_device_v1_devices__id__placement_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminUserOut */
+        AdminUserOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Username */
+            username: string;
+            /** Full Name */
+            full_name: string;
+            /** Phone */
+            phone: string | null;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Specialty
+             * @description Hanya dokter
+             */
+            specialty: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Scopes
+             * @description Cakupan aktif dan yang akan datang
+             */
+            scopes: components["schemas"]["ScopeOut"][];
+        };
+        /** ApiResponse[AdminUserOut] */
+        ApiResponse_AdminUserOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["AdminUserOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[AssetOut] */
         ApiResponse_AssetOut_: {
             /**
@@ -796,6 +1017,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["CaseOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[DeviceOut] */
+        ApiResponse_DeviceOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["DeviceOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -891,6 +1125,19 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[ShiftOut] */
+        ApiResponse_ShiftOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["ShiftOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[SummaryOut] */
         ApiResponse_SummaryOut_: {
             /**
@@ -927,6 +1174,20 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["WorkLogOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[AdminUserOut]] */
+        ApiResponse_list_AdminUserOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["AdminUserOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1011,6 +1272,20 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["CaseReportRow"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[DeviceOut]] */
+        ApiResponse_list_DeviceOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["DeviceOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1123,6 +1398,20 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["RefCodeMasterOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[ShiftOut]] */
+        ApiResponse_list_ShiftOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["ShiftOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1896,6 +2185,65 @@ export interface components {
             /** Vessel Name */
             vessel_name: string | null;
         };
+        /** DeviceCreateIn */
+        DeviceCreateIn: {
+            /**
+             * Model
+             * @example CMS8000
+             */
+            model: string;
+            /**
+             * Vendor
+             * @example Contec
+             */
+            vendor: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "GPS" | "MONITOR";
+            /**
+             * External Id
+             * @description ID dari vendor; tidak bisa diubah
+             * @example SN-0001
+             */
+            external_id: string;
+        };
+        /** DeviceIn */
+        DeviceIn: {
+            /**
+             * Model
+             * @example CMS8000
+             */
+            model: string;
+        };
+        /** DeviceOut */
+        DeviceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Vendor */
+            vendor: string;
+            /** Model */
+            model: string;
+            /** Type */
+            type: string;
+            /** External Id */
+            external_id: string;
+            /**
+             * Vessel Id
+             * @description Kapal sekarang; NULL = tidak terpasang
+             */
+            vessel_id: string | null;
+            /** Vessel Name */
+            vessel_name: string | null;
+            /** Installed At */
+            installed_at: string | null;
+            /** Verified At */
+            verified_at: string | null;
+        };
         /**
          * DoctorRef
          * @description Doctor currently handling the case (active assignment); null = none assigned.
@@ -2506,6 +2854,14 @@ export interface components {
             /** Limit */
             limit: number;
         };
+        /** PasswordIn */
+        PasswordIn: {
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+        };
         /** PatientSection */
         PatientSection: {
             /**
@@ -2542,6 +2898,20 @@ export interface components {
              * @description Events / kronologi / mekanisme trauma
              */
             events?: string | null;
+        };
+        /** PlaceIn */
+        PlaceIn: {
+            /**
+             * Vessel Id
+             * @description NULL = dilepas dari kapal
+             */
+            vessel_id: string | null;
+            /**
+             * At
+             * Format: date-time
+             * @description Waktu nyata pemasangan/pelepasan
+             */
+            at: string;
         };
         /** PositionIn */
         PositionIn: {
@@ -2695,6 +3065,47 @@ export interface components {
             /** Closure Notes */
             closure_notes?: string | null;
         };
+        /** ScopeIn */
+        ScopeIn: {
+            /**
+             * Role Code
+             * @enum {string}
+             */
+            role_code: "SITE_MEDIC" | "ALARM_CENTER" | "DOCTOR" | "PJ_KLINIK" | "ADMIN" | "VIEWER";
+            /**
+             * Vessel Id
+             * @description NULL = semua kapal
+             */
+            vessel_id?: string | null;
+            /**
+             * Starts At
+             * @description Kosong = sekarang
+             */
+            starts_at?: string | null;
+            /** Ends At */
+            ends_at?: string | null;
+        };
+        /** ScopeOut */
+        ScopeOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Role Code */
+            role_code: string;
+            /** Vessel Id */
+            vessel_id: string | null;
+            /** Vessel Name */
+            vessel_name: string | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Ends At */
+            ends_at: string | null;
+        };
         /** SessionOut */
         SessionOut: {
             /**
@@ -2718,6 +3129,65 @@ export interface components {
             /** Contexts */
             contexts: components["schemas"]["ContextOut"][];
         };
+        /** ShiftIn */
+        ShiftIn: {
+            /**
+             * Doctor Id
+             * Format: uuid
+             */
+            doctor_id: string;
+            /**
+             * Vessel Id
+             * @description NULL = semua kapal
+             */
+            vessel_id?: string | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Duty Type
+             * @enum {string}
+             */
+            duty_type: "MAIN" | "BACKUP";
+        };
+        /** ShiftOut */
+        ShiftOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Doctor Id
+             * Format: uuid
+             */
+            doctor_id: string;
+            /** Doctor Name */
+            doctor_name: string;
+            /** Vessel Id */
+            vessel_id: string | null;
+            /** Vessel Name */
+            vessel_name: string | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Duty Type */
+            duty_type: string;
+        };
         /** SummaryOut */
         SummaryOut: {
             /** Total */
@@ -2736,6 +3206,65 @@ export interface components {
             critical_p1: number;
             /** Evacuations Running */
             evacuations_running: number;
+        };
+        /** UserCreateIn */
+        UserCreateIn: {
+            /**
+             * Full Name
+             * @example [Petugas Baru]
+             */
+            full_name: string;
+            /**
+             * Phone
+             * @example +62-000-111
+             */
+            phone?: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Specialty
+             * @description Dokter saja
+             * @example Sp.EM
+             */
+            specialty?: string | null;
+            /**
+             * Username
+             * @example medic6
+             */
+            username: string;
+            /**
+             * Password
+             * Format: password
+             * @example ganti-sandi-awal
+             */
+            password: string;
+        };
+        /** UserIn */
+        UserIn: {
+            /**
+             * Full Name
+             * @example [Petugas Baru]
+             */
+            full_name: string;
+            /**
+             * Phone
+             * @example +62-000-111
+             */
+            phone?: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Specialty
+             * @description Dokter saja
+             * @example Sp.EM
+             */
+            specialty?: string | null;
         };
         /** UserOut */
         UserOut: {
@@ -4890,6 +5419,478 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_NoneType_"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_users_v1_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_AdminUserOut__"];
+                };
+            };
+        };
+    };
+    create_user_v1_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description CONFLICT username */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_user_v1_users__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_password_v1_users__id__password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_scope_v1_users__id__scopes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description SCOPE_OVERLAP */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    end_scope_v1_users__id__scopes__scope_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                scope_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_shifts_v1_duty_shifts_get: {
+        parameters: {
+            query?: {
+                /** @description Termasuk yang sudah berakhir */
+                include_past?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_ShiftOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_shift_v1_duty_shifts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ShiftOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_shift_v1_duty_shifts__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ShiftOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_shift_v1_duty_shifts__id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NoneType_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_devices_v1_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_DeviceOut__"];
+                };
+            };
+        };
+    };
+    create_device_v1_devices_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeviceOut_"];
+                };
+            };
+            /** @description CONFLICT vendor + external_id */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_device_v1_devices__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeviceOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    place_device_v1_devices__id__placement_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeviceOut_"];
+                };
+            };
+            /** @description PLACEMENT_OVERLAP */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

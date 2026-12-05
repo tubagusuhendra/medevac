@@ -3,13 +3,14 @@ import { Navigate, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { RowMenu } from '../../components/RowMenu'
 import { listPanelLayout, onRowClick, selectedRow, sidePanel } from '../../lib/listPanel'
-import { useMasterList } from './api'
+import { useMasterList, useMasterWrites } from './api'
 import { ResourceForm } from './ResourceForm'
-import { RESOURCES, assets, facilities, operators, refCodes, vessels } from './resources'
+import { assets, facilities, operators, refCodes, vessels } from './resources'
+import { devices, shifts, users } from './people'
 import type { ResourceDef } from './types'
 
-// Mockup sub-menus that need dedicated screens (own tickets); shown disabled so scope is visible.
-const LATER = ['Perangkat dan penempatan', 'Pengguna dan cakupan role', 'Jadwal dokter', 'Formulir klinis', 'Aturan SLA dan GPS']
+// Mockup sub-menus still waiting on a decision (SOP for SLA/GPS, PJ Klinik flow for forms); shown disabled so scope is visible.
+const LATER = ['Formulir klinis', 'Aturan SLA dan GPS']
 
 const control = 'h-10 rounded-lg border border-input-line bg-white px-3 text-sm'
 const TAB = 'flex h-10 shrink-0 items-center border-b-2 px-3 text-sm whitespace-nowrap'
@@ -69,10 +70,13 @@ export function MasterPage() {
 
 // Each resource has its own row type; binding the generic `Screen` per resource keeps that typed.
 const screen = <Row,>(def: ResourceDef<Row>) => ({ slug: def.slug, render: () => <Screen def={def} /> })
-const SCREENS = [screen(vessels), screen(facilities), screen(operators), screen(assets), screen(refCodes)]
+// Tab order follows REQUIREMENTS ADM-02.
+const SCREENS = [screen(vessels), screen(devices), screen(users), screen(shifts), screen(facilities), screen(operators), screen(assets), screen(refCodes)]
+const TABS = [vessels, devices, users, shifts, facilities, operators, assets, refCodes]
 
 function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
   const list = useMasterList(def)
+  const writes = useMasterWrites(def)
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState('')
   const [showInactive, setShowInactive] = useState(true)
@@ -95,7 +99,7 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
         <p className="text-sm text-label">Data acuan untuk kasus, eskalasi, dan evakuasi. Data nonaktif tetap tersimpan untuk kasus lama.</p>
       </div>
       <ScrollTabs label="Master data">
-        {RESOURCES.map((r) => (
+        {TABS.map((r) => (
           <NavLink
             key={r.slug}
             to={`/master/${r.slug}`}
@@ -141,7 +145,7 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
               />
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" className="size-4" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
-                Tampilkan nonaktif
+                Tampilkan {(def.statusLabels?.[1] ?? 'Nonaktif').toLowerCase()}
               </label>
             </div>
           </div>
@@ -190,8 +194,8 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
                         </td>
                       ))}
                       <td className="px-4 py-2.5">
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${def.isActive(r) ? 'bg-green-bg text-green-text' : 'bg-slate-bg text-slate-text'}`}>
-                          {def.isActive(r) ? 'Aktif' : 'Nonaktif'}
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${def.isActive(r) ? 'bg-green-bg text-green-text' : 'bg-slate-bg text-slate-text'}`}>
+                          {def.isActive(r) ? (def.statusLabels?.[0] ?? 'Aktif') : (def.statusLabels?.[1] ?? 'Nonaktif')}
                         </span>
                       </td>
                       <td className="py-2 pr-4 pl-1.5 text-right">
@@ -233,6 +237,7 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
             row={selected}
             onSaved={(r) => item === 'new' && open(def.rowKey(r))}
             onClose={() => open(null)}
+            onRemoved={() => (selected && writes.remove(selected), open(null))}
           />
         )}
       </div>

@@ -17,7 +17,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 2. `medevac-backend/.env` dari `.env.example` (isi DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`); buat key JWT sesuai komentar di `.env.example`. `.env` dan `.secrets/` tidak di-commit.
 3. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`).
 4. `cd medevac-frontend && npm ci`.
-5. Cek: `make lint && make test` harus hijau (terakhir: backend 213, frontend 111).
+5. Cek: `make lint && make test` harus hijau (terakhir: backend 227, frontend 113).
 
 ## Progres HANDOFF §8
 
@@ -35,7 +35,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 
 ## Langkah berikutnya
 
-Semua langkah HANDOFF §8 selesai. Sisa: daftar "Hutang / belum" di bawah, lalu pecah branch `be/…` dan `fe/…` untuk PR.
+Semua langkah HANDOFF §8 selesai. Master data: pengguna + role/kapal, jadwal dokter, perangkat sudah ada (`/master/users|duty-shifts|devices`, migrasi `011`); belum: formulir klinis, aturan SLA dan GPS (SOP). Sisa: daftar "Hutang / belum" di bawah, lalu pecah branch `be/…` dan `fe/…` untuk PR.
 
 Catatan langkah 9 (E2E):
 - `make e2e` (= `cd medevac-frontend && npm run e2e`). Sekali saja: `npx playwright install chromium`.

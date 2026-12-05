@@ -406,11 +406,26 @@ List memakai cursor pagination (keyset) `?cursor=&limit=50` (maks 100). Reposito
 
 Aturan: `PUT` mengganti semua field yang bisa diubah (kode/registrasi tetap). Tidak ada `DELETE` master; nonaktifkan dengan `active=false` karena kasus lama merujuknya. Kontak dihapus secara soft delete. `?status=active|inactive|all` (default list operasional = `active`; selain itu hanya Admin). List master dikembalikan utuh (maks 500, kecil) dan dicari di browser, tanpa cursor. Setiap tulis = satu transaksi + `audit_events` berisi nama field yang berubah (bukan nilai). Kode unik ganda = 409 `CONFLICT`.
 
-Belum dibuat (layar khusus, bukan form sederhana): pengguna dan cakupan role, jadwal dokter, perangkat dan penempatan, formulir klinis. Aturan SLA dan GPS menunggu keputusan SOP.
+### Admin: pengguna, jadwal dokter, perangkat (`app/api/v1/admin.py`, ADM-04/05/06)
+
+| Resource | Endpoint | Baca/Tulis |
+| --- | --- | --- |
+| Pengguna | `GET/POST /users`, `PUT /users/{id}`, `POST /users/{id}/password`, `POST /users/{id}/scopes`, `DELETE /users/{id}/scopes/{scope_id}` | Admin |
+| Jadwal dokter | `GET/POST /duty-shifts` (`?include_past=`), `PUT/DELETE /duty-shifts/{id}` | Admin |
+| Perangkat | `GET/POST /devices`, `PUT /devices/{id}` (model saja), `POST /devices/{id}/placement` | Admin |
+
+Aturan:
+- Cakupan = satu baris `user_role_scopes` (role + kapal, NULL = semua kapal, periode). Tidak boleh tumpang tindih untuk user + role + kapal yang sama (exclusion constraint, migrasi `011`, 409 `SCOPE_OVERLAP`). Site Medic wajib kapal. Role DOCTOR otomatis membuat `doctor_profiles`.
+- Mengakhiri cakupan aktif = `ends_at = now()` (baris tetap, sesi dan audit merujuknya); cakupan yang belum mulai dihapus. Admin tidak bisa mencabut ADMIN terakhirnya sendiri atau menonaktifkan akunnya sendiri (422 `SELF_LOCKOUT`).
+- Nonaktifkan akun dan reset password menaikkan `token_version` dan mencabut semua refresh token. Password tidak pernah ada di log, audit, atau pesan validasi.
+- Jadwal yang sudah mulai tidak bisa dihapus (catatan siapa jaga); yang sudah berakhir tidak bisa diubah.
+- Penempatan perangkat: pindah = tutup penempatan lama di waktu `at` + buka yang baru; tidak boleh tumpang tindih (exclusion constraint `001`).
+
+Belum dibuat: formulir klinis (alur persetujuan PJ Klinik), aturan SLA dan GPS (menunggu keputusan SOP), daftar sesi aktif per pengguna.
 
 ### Master data frontend (`src/features/master/`)
 
-`MasterPage` (sub-menu + tabel + form), `ResourceForm`, `FieldControl`, `ContactList`, hook `api.ts`, dan satu `ResourceDef` per resource di `resources.tsx`. Menambah master baru = menambah satu `ResourceDef` (kolom, field, skema zod, adapter ke client ter-generate) dan satu entri di `RESOURCES`. Rute `/master/:slug` (`vessels`, `referral-facilities`, `asset-operators`, `transport-assets`, `ref-codes`); baris terpilih di `?item=<id>` (`new` = form tambah). Daftar master dimuat utuh dan dicari di browser. Endpoint BE: lihat bagian master data di `be/d7-master-data`.
+`MasterPage` (tab + tabel + form), `ResourceForm`, `FieldControl`, `ContactList`, hook `api.ts`, dan satu `ResourceDef` per resource di `resources.tsx`. Menambah master baru = menambah satu `ResourceDef` (kolom, field, skema zod, adapter ke client ter-generate, opsional `Extra` untuk panel tambahan di bawah form) dan satu entri di `SCREENS`/`TABS` di `MasterPage.tsx`. Pengguna, jadwal dokter, perangkat ada di `people.tsx`. Rute `/master/:slug` (`vessels`, `devices`, `users`, `duty-shifts`, `referral-facilities`, `asset-operators`, `transport-assets`, `ref-codes`); baris terpilih di `?item=<id>` (`new` = form tambah). Daftar master dimuat utuh dan dicari di browser. Endpoint BE: lihat bagian master data di `be/d7-master-data`.
 
 ### Pola layar CRUD (list + panel), wajib diikuti layar baru
 

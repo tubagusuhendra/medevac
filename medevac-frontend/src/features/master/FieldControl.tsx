@@ -20,6 +20,7 @@ export function FieldControl({ def, id, register, errors, editing }: Props) {
   const error = errors[def.name]?.message as string | undefined
   const describedBy = [error ? `${id}-err` : '', def.hint ? `${id}-hint` : ''].filter(Boolean).join(' ') || undefined
   const locked = def.immutable && editing
+  if (def.createOnly && editing) return null
 
   if (def.kind === 'checkbox') {
     return (
@@ -62,7 +63,7 @@ export function FieldControl({ def, id, register, errors, editing }: Props) {
             <option value="">Memuat…</option>
           ) : (
             <>
-              <option value="">Pilih…</option>
+              <option value="">{def.emptyLabel ?? 'Pilih…'}</option>
               {options.map((o) => (
                 <option key={o.value || 'none'} value={o.value}>
                   {o.label}
@@ -74,10 +75,10 @@ export function FieldControl({ def, id, register, errors, editing }: Props) {
       ) : (
         <input
           id={id}
-          type="text"
+          type={def.kind === 'datetime' ? 'datetime-local' : def.kind === 'password' ? 'password' : 'text'}
           className={control}
           inputMode={def.inputMode}
-          autoComplete={def.autoComplete ?? 'off'}
+          autoComplete={def.kind === 'password' ? 'new-password' : (def.autoComplete ?? 'off')}
           readOnly={locked}
           disabled={locked}
           aria-invalid={!!error}
