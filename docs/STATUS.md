@@ -35,7 +35,7 @@ Terakhir diperbarui: 4 Des 2026, branch `feat/design-handoff`.
 
 ## Langkah berikutnya
 
-Semua langkah HANDOFF §8 selesai. Master data: pengguna + role/kapal, jadwal dokter, perangkat sudah ada (`/master/users|duty-shifts|devices`, migrasi `011`); belum: formulir klinis, aturan SLA dan GPS (SOP). Sisa: daftar "Hutang / belum" di bawah, lalu pecah branch `be/…` dan `fe/…` untuk PR.
+Semua langkah HANDOFF §8 selesai. User dan User Role (`/users`, menu Admin "User"), master jadwal dokter dan perangkat (`/master/duty-shifts|devices`) sudah ada (migrasi `011`); belum: formulir klinis, aturan SLA dan GPS (SOP). Sisa: daftar "Hutang / belum" di bawah, lalu pecah branch `be/…` dan `fe/…` untuk PR.
 
 Catatan langkah 9 (E2E):
 - `make e2e` (= `cd medevac-frontend && npm run e2e`). Sekali saja: `npx playwright install chromium`.

@@ -93,9 +93,9 @@ function UserScopes({ row, onChange }: ExtraProps<UserRow>) {
       <section aria-labelledby="scopes-title" className={card}>
         <div>
           <h3 id="scopes-title" className="font-semibold">
-            Role dan kapal
+            User Role
           </h3>
-          <p className="text-xs text-label">Akun bisa punya beberapa role; saat login pengguna memilih salah satu. Site Medic wajib terikat satu kapal.</p>
+          <p className="text-xs text-label">Role dan kapal tempat user bekerja. Akun bisa punya beberapa role; saat login user memilih salah satu. Site Medic wajib terikat satu kapal.</p>
         </div>
         <ul className="flex flex-col gap-2">
           {row.scopes.map((s) => {
@@ -115,7 +115,7 @@ function UserScopes({ row, onChange }: ExtraProps<UserRow>) {
               </li>
             )
           })}
-          {row.scopes.length === 0 && <li className="text-sm text-label">Belum ada role. Pengguna belum bisa login.</li>}
+          {row.scopes.length === 0 && <li className="text-sm text-label">Belum ada role. User belum bisa login.</li>}
         </ul>
         <div className="grid gap-3 @md:grid-cols-2">
           <div>
@@ -167,7 +167,7 @@ function UserScopes({ row, onChange }: ExtraProps<UserRow>) {
         <h3 id="pw-title" className="font-semibold">
           Reset password
         </h3>
-        <p className="text-xs text-label">Semua sesi pengguna ini berakhir; berikan password baru lewat jalur aman.</p>
+        <p className="text-xs text-label">Semua sesi user ini berakhir; berikan password baru lewat jalur aman.</p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-48">
             <label htmlFor="pw-new" className={label}>
@@ -190,14 +190,14 @@ function UserScopes({ row, onChange }: ExtraProps<UserRow>) {
 
 export const users: ResourceDef<UserRow> = {
   slug: 'users',
-  menu: 'Pengguna dan cakupan role',
-  noun: 'pengguna',
+  menu: 'User',
+  noun: 'user',
   searchPlaceholder: 'Cari username, nama, role, atau kapal',
   columns: [
     { label: 'Username', cell: (r) => r.username },
     { label: 'Nama', cell: (r) => r.full_name },
     {
-      label: 'Role dan kapal',
+      label: 'User Role',
       cell: (r) =>
         r.scopes.length ? (
           <ul className="flex flex-wrap gap-1">
