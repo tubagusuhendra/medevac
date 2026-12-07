@@ -1,0 +1,17 @@
+# Salin ke /etc/caddy/Caddyfile di server, ganti host dengan domain/IP Anda. Langkah lengkap: deploy/HTTPS.md.
+# Tanpa domain: <ip-dengan-tanda-minus>.sslip.io (DNS publik yang menjawab IP itu sendiri), contoh di bawah.
+# Caddy mengambil dan memperpanjang sertifikat Let's Encrypt otomatis, dan mengalihkan HTTP ke HTTPS.
+
+# Aplikasi: Caddy (HTTPS) -> nginx container (SPA + proxy /v1 ke API) di 127.0.0.1:8080.
+103-54-170-156.sslip.io {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}
+
+# Console MinIO (lampiran kasus): akses penuh ke semua file pasien, jadi batasi IP.
+# Ganti 198.51.100.7/32 dengan IP publik kantor/VPN/Anda (curl -4 ifconfig.me). Pisahkan beberapa IP dengan spasi.
+minio.103-54-170-156.sslip.io {
+	@luar not remote_ip 198.51.100.7/32
+	respond @luar "Forbidden" 403
+	reverse_proxy 127.0.0.1:9001
+}

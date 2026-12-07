@@ -93,7 +93,8 @@ terpisah; layar "Pengguna dan role" belum ada.
 ## HTTPS
 
 Container nginx hanya melayani HTTP di `HTTP_PORT`. Pasang reverse proxy HTTPS di host, misalnya Caddy
-(sertifikat Let's Encrypt otomatis):
+(sertifikat Let's Encrypt otomatis). **Langkah lengkap (termasuk tanpa domain via sslip.io dan console MinIO):
+[`HTTPS.md`](HTTPS.md), Caddyfile siap pakai: [`Caddyfile.example`](Caddyfile.example).** Ringkasnya:
 
 ```bash
 sudo apt install -y caddy
