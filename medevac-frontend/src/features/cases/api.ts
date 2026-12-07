@@ -14,8 +14,11 @@ export type WorkLogIn = components['schemas']['WorkLogIn']
 // Tahap 1 refreshes screens by polling 5–10 s (TECHNICAL.md §10).
 const POLL_MS = 10_000
 
+export type CaseGroup = 'EDITABLE' | 'PENDING' | 'LOCKED'
+export type CaseCounts = components['schemas']['CaseCountsOut']
+
 export const keys = {
-  cases: (status: CaseStatus | '', q: string) => ['cases', status, q] as const,
+  cases: (status: CaseStatus | '', q: string, group?: CaseGroup) => ['cases', status, q, group ?? ''] as const,
 }
 
 const PAGE_SIZE = 50
@@ -28,14 +31,14 @@ const PAGE_SIZE = 50
  * shortcut: fine while operators rarely load more than ~10 pages; if that changes, poll only the
  * first page separately and merge, or cap loaded pages with `maxPages`.
  */
-export function useCases(status: CaseStatus | '', q: string) {
+export function useCases(status: CaseStatus | '', q: string, group?: CaseGroup) {
   const query = useInfiniteQuery({
-    queryKey: keys.cases(status, q),
+    queryKey: keys.cases(status, q, group),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       unwrapPage(
         api.GET('/v1/cases', {
-          params: { query: { status: status ? [status] : undefined, q: q || undefined, limit: PAGE_SIZE, cursor: pageParam } },
+          params: { query: { status: status ? [status] : undefined, q: q || undefined, group, limit: PAGE_SIZE, cursor: pageParam } },
         }),
       ),
     getNextPageParam: (last) => last.next,
@@ -50,6 +53,16 @@ export function useCases(status: CaseStatus | '', q: string) {
 function dedupe<T extends { id: string }>(rows: T[]): T[] {
   const seen = new Set<string>()
   return rows.filter((r) => !seen.has(r.id) && seen.add(r.id))
+}
+
+/** Totals per "My cases" chip, from the same server filter as `useCases(.., group)`. */
+export function useCaseCounts(q = '') {
+  return useQuery({
+    queryKey: ['cases', 'counts', q],
+    queryFn: () => unwrap(api.GET('/v1/cases/counts', { params: { query: { q: q || undefined } } })),
+    placeholderData: keepPreviousData,
+    refetchInterval: POLL_MS,
+  })
 }
 
 export function useCase(caseId: string | null) {

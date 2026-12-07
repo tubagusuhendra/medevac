@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, or_, select, true, tuple_
+from sqlalchemy import ColumnElement, Select, and_, func, not_, or_, select, true, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.core.request_id import request_id_ctx
@@ -75,6 +75,49 @@ def list_my_intakes(
     )
 
 
+def _visible(scope: UserRoleScope) -> ColumnElement[bool]:
+    """Submitted cases in scope, plus the caller's own drafts. Deleted drafts never show."""
+    return and_(
+        in_scope(Case.vessel_id, scope),
+        Case.deleted_at.is_(None),
+        or_(Case.submitted_at.is_not(None), Case.created_by == scope.user_id),
+    )
+
+
+# Site Medic "My cases" chips (HANDOFF §6.2). Same rule as `editable_by_site_medic`; the list filter
+# and the counts both use these, so a chip's number always matches what the chip lists.
+_EDITABLE = or_(
+    Case.operational_status == "PENDING_INFORMATION",
+    and_(Case.operational_status == "NEW", Case.workflow == "ASSESSMENT"),
+)
+_LOCKED = Case.operational_status.in_(("RESOLVED", "CLOSED"))
+CASE_GROUPS: dict[str, ColumnElement[bool]] = {
+    "EDITABLE": _EDITABLE,
+    "PENDING": and_(not_(_EDITABLE), not_(_LOCKED)),
+    "LOCKED": _LOCKED,
+}
+
+
+def _search(scope: UserRoleScope, q: str) -> ColumnElement[bool]:
+    """Case number, patient name or site. Viewer: case number only (CLAUDE.md rule 3)."""
+    like = f"%{q}%"
+    hits = [Case.case_no.ilike(like)]
+    if scope.role_code != "VIEWER":
+        hits += [Case.patient["name"].astext.ilike(like), Case.geo["site_name"].astext.ilike(like)]
+    return or_(*hits)
+
+
+def count_cases(db: Session, scope: UserRoleScope, q: str | None = None) -> dict[str, int]:
+    """All visible cases and per chip group, in one query (one snapshot, so the parts add up).
+    `q` = same search as `list_cases`, so the numbers match the searched list."""
+    cols = [func.count().label("ALL")]
+    cols += [func.count().filter(cond).label(name) for name, cond in CASE_GROUPS.items()]
+    stmt = select(*cols).select_from(Case).where(_visible(scope))
+    if q:
+        stmt = stmt.where(_search(scope, q))
+    return dict(db.execute(stmt).one()._mapping)
+
+
 def list_cases(
     db: Session,
     scope: UserRoleScope,
@@ -82,25 +125,17 @@ def list_cases(
     q: str | None,
     cursor: tuple[datetime, uuid.UUID] | None,
     limit: int,
+    group: str | None = None,
 ) -> list[Case]:
-    """Submitted cases in scope, plus the caller's own drafts. Deleted drafts never show.
+    """Visible cases (`_visible`), optionally one chip group.
     Viewer searches by case number only (no patient identity, CLAUDE.md rule 3)."""
-    stmt = select(Case).where(
-        in_scope(Case.vessel_id, scope),
-        Case.deleted_at.is_(None),
-        or_(Case.submitted_at.is_not(None), Case.created_by == scope.user_id),
-    )
+    stmt = select(Case).where(_visible(scope))
+    if group:
+        stmt = stmt.where(CASE_GROUPS[group])
     if statuses:
         stmt = stmt.where(Case.operational_status.in_(statuses))
     if q:
-        like = f"%{q}%"
-        hits = [Case.case_no.ilike(like)]
-        if scope.role_code != "VIEWER":
-            hits += [
-                Case.patient["name"].astext.ilike(like),
-                Case.geo["site_name"].astext.ilike(like),
-            ]
-        stmt = stmt.where(or_(*hits))
+        stmt = stmt.where(_search(scope, q))
     return list(db.scalars(_page(stmt, Case.created_at, Case.id, cursor).limit(limit + 1)))
 
 

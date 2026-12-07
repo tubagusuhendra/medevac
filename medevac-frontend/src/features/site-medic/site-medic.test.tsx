@@ -77,6 +77,7 @@ beforeEach(() => {
   routes = {
     'POST /v1/auth/refresh': () => ok(medic),
     'GET /v1/cases': () => ok([current]),
+    'GET /v1/cases/counts': () => ok({ all: 1, editable: 1, pending: 0, locked: 0 }),
     'GET /v1/cases/c1': () => ok(current),
     'GET /v1/cases/c1/work-logs': () => ok([]),
     'GET /v1/ref-codes': (r) => {
@@ -162,16 +163,50 @@ describe('Site Medic workspace (§6.2)', () => {
     expect(screen.getByText('Field intake · Editable · Existing case')).toBeInTheDocument()
   })
 
-  it('my cases filter chips: Locked shows only Resolved/Closed', async () => {
+  it('my cases chips: server filter by group, numbers from /cases/counts', async () => {
     const closed = detail({ id: 'c2', case_no: 'MED-2026-000002', operational_status: 'CLOSED', workflow: 'CLOSED', submitted_at: new Date().toISOString(), patient_name: '[Tutup]' })
-    routes['GET /v1/cases'] = () => ok([current, closed])
+    routes['GET /v1/cases'] = (r) => ok(new URL(r.url).searchParams.get('group') === 'LOCKED' ? [closed] : [current, closed])
+    routes['GET /v1/cases/counts'] = () => ok({ all: 2, editable: 1, pending: 0, locked: 1 })
     render(<App />)
     const list = await screen.findByRole('complementary', { name: /My cases/ })
     expect(await within(list).findByText('MED-2026-000002')).toBeInTheDocument()
-    await userEvent.click(within(list).getByRole('button', { name: 'Locked' }))
-    expect(within(list).getByRole('button', { name: 'Locked' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(list).queryByText('MED-2026-000001')).not.toBeInTheDocument()
+    expect(within(list).getByRole('heading', { name: /My cases/ })).toHaveTextContent('2')
+    const locked = await within(list).findByRole('button', { name: 'Locked 1' })
+    await userEvent.click(locked)
+    expect(locked).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(within(list).queryByText('MED-2026-000001')).not.toBeInTheDocument())
     expect(within(list).getByText('MED-2026-000002')).toBeInTheDocument()
+    expect(calls.some((c) => c.method === 'GET' && c.path === '/v1/cases')).toBe(true)
+  })
+
+  it('my cases: search by case number goes to the server, list and counts use the same q', async () => {
+    const other = detail({ id: 'c4', case_no: 'MED-2026-000004', submitted_at: new Date().toISOString() })
+    routes['GET /v1/cases'] = (r) => ok(new URL(r.url).searchParams.get('q') === '000004' ? [other] : [current, other])
+    routes['GET /v1/cases/counts'] = (r) =>
+      ok(new URL(r.url).searchParams.get('q') === '000004' ? { all: 1, editable: 0, pending: 1, locked: 0 } : { all: 2, editable: 1, pending: 1, locked: 0 })
+    render(<App />)
+    const list = await screen.findByRole('complementary', { name: /My cases/ })
+    expect(await within(list).findByText('MED-2026-000001')).toBeInTheDocument()
+    await userEvent.type(within(list).getByRole('searchbox', { name: 'Cari case' }), '000004')
+    await waitFor(() => expect(within(list).queryByText('MED-2026-000001')).not.toBeInTheDocument())
+    expect(within(list).getByText('MED-2026-000004')).toBeInTheDocument()
+    expect(within(list).getByRole('heading', { name: /My cases/ })).toHaveTextContent('1')
+    expect(within(list).getByRole('button', { name: 'Pending 1' })).toBeInTheDocument()
+  })
+
+  it('my cases: "Muat lebih banyak" loads the next page with the cursor', async () => {
+    const second = detail({ id: 'c3', case_no: 'MED-2026-000003', submitted_at: new Date().toISOString() })
+    routes['GET /v1/cases'] = (r) =>
+      new URL(r.url).searchParams.get('cursor') === 'p2'
+        ? ok([second])
+        : json(200, { success: true, request_id: RID, data: [current], meta: { next_cursor: 'p2', limit: 50 }, error: null })
+    routes['GET /v1/cases/counts'] = () => ok({ all: 2, editable: 1, pending: 1, locked: 0 })
+    render(<App />)
+    const list = await screen.findByRole('complementary', { name: /My cases/ })
+    const more = await within(list).findByRole('button', { name: 'Muat lebih banyak (1 dari 2)' })
+    await userEvent.click(more)
+    expect(await within(list).findByText('MED-2026-000003')).toBeInTheDocument()
+    expect(within(list).queryByRole('button', { name: /Muat lebih banyak/ })).not.toBeInTheDocument()
   })
 
   it('delete a draft after confirmation', async () => {

@@ -194,6 +194,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cases/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Jumlah kasus per grup (badge My cases) */
+        get: operations["count_cases_v1_cases_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cases/{case_id}": {
         parameters: {
             query?: never;
@@ -1063,6 +1080,19 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[CaseCountsOut] */
+        ApiResponse_CaseCountsOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["CaseCountsOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[CaseDetailOut] */
         ApiResponse_CaseDetailOut_: {
             /**
@@ -1873,6 +1903,35 @@ export interface components {
              * @description UPDATE_EVACUATION
              */
             evacuation_status?: ("NOT_STARTED" | "AWAITING_CLINICAL_DECISION" | "REQUESTED" | "ASSET_ASSIGNED" | "EN_ROUTE" | "PATIENT_PICKED_UP" | "ARRIVED_AT_HOSPITAL" | "HANDOVER_COMPLETED") | null;
+        };
+        /**
+         * CaseCountsOut
+         * @description Totals of the same set `GET /cases` lists; `all` = editable + pending + locked.
+         */
+        CaseCountsOut: {
+            /**
+             * All
+             * @example 57
+             */
+            all: number;
+            /**
+             * Editable
+             * @description Draft / Pending Information
+             * @example 3
+             */
+            editable: number;
+            /**
+             * Pending
+             * @description Sedang diproses
+             * @example 12
+             */
+            pending: number;
+            /**
+             * Locked
+             * @description Resolved / Closed
+             * @example 42
+             */
+            locked: number;
         };
         /** CaseCreateIn */
         CaseCreateIn: {
@@ -4064,6 +4123,8 @@ export interface operations {
                 status?: ("NEW" | "ASSIGNED" | "PENDING_INFORMATION" | "ESCALATED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED")[] | null;
                 /** @description No. kasus, nama pasien, atau lokasi */
                 q?: string | null;
+                /** @description Grup chip My cases; sama dengan GET /cases/counts */
+                group?: ("EDITABLE" | "PENDING" | "LOCKED") | null;
                 /** @description next_cursor dari halaman sebelumnya */
                 cursor?: string | null;
                 limit?: number;
@@ -4143,6 +4204,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_CaseDetailOut_"];
+                };
+            };
+        };
+    };
+    count_cases_v1_cases_counts_get: {
+        parameters: {
+            query?: {
+                /** @description No. kasus, nama pasien, atau lokasi */
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CaseCountsOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

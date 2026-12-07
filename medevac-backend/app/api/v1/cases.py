@@ -678,20 +678,43 @@ def create_draft(p: SiteMedic, db: DbDep) -> ApiResponse[CaseDetailOut]:
     return ok(_detail(db, p, svc.create_draft(db, p)))
 
 
+CaseGroup = Literal["EDITABLE", "PENDING", "LOCKED"]
+SearchQ = Annotated[
+    str | None, Query(max_length=40, description="No. kasus, nama pasien, atau lokasi")
+]
+
+
+class CaseCountsOut(BaseModel):
+    """Totals of the same set `GET /cases` lists; `all` = editable + pending + locked."""
+
+    all: int = Field(examples=[57])
+    editable: int = Field(examples=[3], description="Draft / Pending Information")
+    pending: int = Field(examples=[12], description="Sedang diproses")
+    locked: int = Field(examples=[42], description="Resolved / Closed")
+
+
+@router.get("/cases/counts", summary="Jumlah kasus per grup (badge My cases)")
+def count_cases(p: CaseReader, db: DbDep, q: SearchQ = None) -> ApiResponse[CaseCountsOut]:
+    assert p.scope is not None
+    counts = repo.count_cases(db, p.scope, q)
+    return ok(CaseCountsOut(**{k.lower(): v for k, v in counts.items()}))
+
+
 @router.get("/cases", summary="Antrean kasus dalam cakupan (+ draft milik sendiri)")
 def list_cases(
     p: CaseReader,
     db: DbDep,
     status: Annotated[list[CaseStatus] | None, Query()] = None,
-    q: Annotated[
-        str | None, Query(max_length=40, description="No. kasus, nama pasien, atau lokasi")
+    q: SearchQ = None,
+    group: Annotated[
+        CaseGroup | None, Query(description="Grup chip My cases; sama dengan GET /cases/counts")
     ] = None,
     cursor: Cursor = None,
     limit: Limit = 50,
 ) -> ApiResponse[list[CaseOut]]:
     assert p.scope is not None
     rows, meta = page_of(
-        repo.list_cases(db, p.scope, list(status or []), q, _decode_cursor(cursor), limit),
+        repo.list_cases(db, p.scope, list(status or []), q, _decode_cursor(cursor), limit, group),
         "created_at",
         limit,
     )
