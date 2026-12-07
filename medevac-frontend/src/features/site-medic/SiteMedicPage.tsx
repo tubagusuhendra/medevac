@@ -8,6 +8,7 @@ import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
 import { LocationMap } from '../../components/LocationMap'
 import { PRIORITY } from '../../components/tokens'
+import { confirm } from '../../lib/confirm'
 import { useIsPhone } from '../../lib/useIsPhone'
 import { pushToast } from '../../lib/toast'
 import { fromApi } from '../cases/adapter'
@@ -382,7 +383,10 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
         {!detail.submitted_at && (
           <button
             type="button"
-            onClick={() => window.confirm('Hapus draft ini?') && del.mutate(detail.id, { onSuccess: () => (pushToast('Case dihapus.'), onDeleted()) })}
+            onClick={async () =>
+              (await confirm({ title: 'Hapus draft ini?', message: 'Draft yang belum dikirim akan dihapus beserta isinya.', confirmLabel: 'Hapus draft', danger: true })) &&
+              del.mutate(detail.id, { onSuccess: () => (pushToast('Case dihapus.'), onDeleted()) })
+            }
             disabled={del.isPending}
             className={`${btn} border border-red-text/40 bg-white text-red-text`}
           >
