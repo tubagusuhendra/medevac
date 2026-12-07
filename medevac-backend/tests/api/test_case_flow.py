@@ -324,3 +324,34 @@ def test_geo_coordinates_validated_on_merged_section(
     _data(_patch(client, medic, cid, **FILLED))
     _data(_act(client, medic, cid, action="SUBMIT_ASSESSMENT"))
     assert _data(client.get(f"/v1/cases/{cid}", headers=auth(db, "VIEWER")))["geo"] is None
+
+
+def test_geo_check_flags_location_far_from_vessel(
+    client: TestClient, db: Session, medic: H, alarm: H
+) -> None:
+    from app.core.config import settings
+
+    cid = _submitted(client, medic)
+    _data(_act(client, alarm, cid, action="CLAIM"))
+    pos = {"lat": "-5.400000", "lon": "112.700000", "measured_at": "2026-01-01T00:00:00Z"}
+    pos["time_source"] = "REPORTED"
+    assert client.post(f"/v1/cases/{cid}/position", json=pos, headers=alarm).status_code == 201
+    # Geo of a submitted case is locked for the Site Medic; set it the way a resubmit would.
+    db.execute(
+        text("UPDATE cases SET geo = geo || CAST(:g AS jsonb) WHERE id = :c"),
+        {"g": '{"lat": -5.5, "lng": 112.7, "source": "IP_LOCATION"}', "c": cid},
+    )
+    check = _data(client.get(f"/v1/cases/{cid}", headers=alarm))["geo_check"]
+    # 0.1 degree of latitude ~ 11.1 km.
+    assert check["distance_km"] == pytest.approx(11.1, abs=0.1)
+    assert check["mismatch"] is (11.1 > settings.geo_mismatch_km)
+    assert check["threshold_km"] == settings.geo_mismatch_km and check["source"] == "IP_LOCATION"
+    assert _data(client.get(f"/v1/cases/{cid}", headers=auth(db, "VIEWER")))["geo_check"] is None
+
+
+def test_distance_km_haversine() -> None:
+    from app.domain.geo import distance_km
+
+    assert distance_km(0, 0, 0, 0) == 0
+    assert distance_km(0, 0, 0, 1) == pytest.approx(111.2, abs=0.1)  # 1 degree at the equator
+    assert distance_km(-6.2, 106.8, -7.25, 112.75) == pytest.approx(665, abs=5)  # Jakarta-Surabaya

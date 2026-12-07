@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
 import type { CaseDetail } from '../cases/api'
 
+vi.mock('../../components/LocationMap', () => ({ LocationMap: () => null }))
+
 const RID = '01a22bd7-96c9-7d50-ae68-058daff6b8a9'
 const alarm = {
   access_token: 'tok',
@@ -194,5 +196,19 @@ describe('Alarm Center console (§6.3)', () => {
     await openCase()
     await userEvent.click(await screen.findByRole('tab', { name: 'Final Report' }))
     expect(await screen.findByText('Final Report hanya tersedia setelah case Resolved atau Closed.')).toBeInTheDocument()
+  })
+
+  it('flags a case location far from the vessel, with a weak-source hint for IP', async () => {
+    current = submitted({
+      operational_status: 'ASSIGNED',
+      geo: { lat: -5.5, lng: 112.7, source: 'IP_LOCATION' },
+      geo_check: { distance_km: 11.1, threshold_km: 5, mismatch: true, source: 'IP_LOCATION' },
+    })
+    render(<App />)
+    await openCase()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Assessment' }))
+    const flag = await screen.findByText(/dari posisi kapal terakhir \(ambang 5 km\)/)
+    expect(flag).toHaveTextContent('11.1 km')
+    expect(flag).toHaveTextContent('Sumber lokasi kurang andal (IP/manual)')
   })
 })

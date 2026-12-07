@@ -73,6 +73,17 @@ Catatan PATCH merge per key: GEO-20/21 divalidasi pada **hasil merge** `geo`, bu
 | GEO-31 | Viewer: `geo` sudah `null` (CLAUDE.md aturan 3) → peta tidak dirender. Tambah test bahwa Viewer tidak menerima koordinat. |
 | GEO-32 | Koordinat tidak ditulis ke log aplikasi. Request tile mengirim koordinat tile (zoom/x/y) ke OSMF; ini diterima (lihat K2). |
 
+### 3.5 Cek lokasi terhadap posisi kapal
+
+| ID | Requirement |
+| --- | --- |
+| GEO-50 | `GET /cases/{id}` mengembalikan `geo_check` = jarak (haversine, km) antara koordinat `geo` dan snapshot posisi kapal terakhir (`case_position_snapshots`, termasuk input manual Alarm Center), `threshold_km`, `mismatch`, `source`. `null` bila salah satu posisi belum ada atau untuk Viewer. Dihitung saat dibaca, tidak disimpan. |
+| GEO-51 | Ambang dari env `GEO_MISMATCH_KM` (default deploy `5`). |
+| GEO-52 | Alarm Center (tab Assessment dan Evacuation): `mismatch` = banner kuning "Lokasi laporan berjarak N km dari posisi kapal terakhir"; sumber `IP_LOCATION`/`MANUAL` menambah "Sumber lokasi kurang andal (IP/manual); konfirmasi ke Site Medic." Hanya penanda, **tidak memblokir** aksi apa pun. |
+| GEO-53 | Setelah P0.06 (`vessel_positions`), `latest_position()` mengisi snapshot dari alat kapal; GEO-50 otomatis memakai data itu. Kode sumber `VESSEL_GPS` ditambah saat itu (K4). |
+
+Batasan sumber: browser tidak memberi tahu apakah fix berasal dari GPS, WiFi, atau IP. `MOBILE_GPS` vs `BROWSER_GPS` ditentukan dari ukuran layar (`useIsPhone`); kepercayaan fix dibaca dari `accuracy_m`. `source` adalah klaim klien; GEO-50 adalah cek silang dari server.
+
 ## 4. Non-fungsional
 
 | ID | Requirement |
