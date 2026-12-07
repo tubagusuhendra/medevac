@@ -4,6 +4,7 @@ Disusun 5 Des 2026 dari sisa pekerjaan di `STATUS.md`, `TECHNICAL.md`, dan `REQU
 ID baru memakai awalan `P1.xx`. Status: **Siap** = bisa dikerjakan sekarang, **K** = tertahan keputusan (lihat bagian A).
 
 Urutan yang disarankan: P1.01 → P1.02 → P1.03 → P1.06 → P1.09, sambil keputusan di bagian A dikumpulkan.
+Sebelum go-live produksi wajib: P1.14 (isi master produksi) dan P1.15 (backup lengkap).
 
 ---
 
@@ -21,6 +22,11 @@ Jawaban dicatat di `REQUIREMENTS.md` §14, lalu tiket terkait dibuka.
 | Q6 | Hapus kasus hanya untuk draft yang belum pernah dikirim? | Tim operasi | Ya (`TODO(SOP)` di kode) | — |
 | Q7 | Lampiran: batas ukuran per jenis, tipe file yang diizinkan, lama penyimpanan (retensi), siapa boleh mengunduh | Pertamina + PJ Klinik | Lihat P1.02 §Default | P1.02 (default bisa dipakai dulu) |
 | Q8 | Snapshot vital manual di Alarm Center dan Doctor: dihapus juga seperti di Site Medic? | Produk | Tetap tampil (read-only) | P1.13 |
+| Q9 | Export/import master: Admin Sistem saja, atau juga PJ Klinik (jadwal dokter, RS rujukan)? | Pertamina | Admin Sistem saja | P1.14 |
+| Q10 | Format file export/import: `.xlsx` (dependency `openpyxl`) atau CSV dalam ZIP? | Tim operasi | `.xlsx` | P1.14 |
+| Q11 | Data awal produksi: dari template tim operasi atau ekspor staging yang sudah divalidasi? | Tim operasi + Pertamina | Template | P1.14 |
+| Q12 | Pengguna baru dari impor: reset password oleh Admin, atau undangan email/SMS? | Pertamina | Reset oleh Admin | P1.14 |
+| Q13 | Impor di produksi perlu persetujuan orang kedua (four-eyes)? | Pertamina | Tidak; pratinjau + audit | P1.14 |
 
 ---
 
@@ -159,6 +165,21 @@ CLAUDE.md aturan 10: catatan yang sudah dikirim tidak boleh diubah; koreksi lewa
 ### P1.13 Snapshot vital di Alarm Center dan Doctor — K (Q8)
 
 - Bila diputuskan ikut web: hapus kartu snapshot vital manual di AC tab Assessment dan Doctor tab Vital Sign & EKG; sisakan `DeviceTodo`.
+
+### P1.14 Export / import master data — Siap (default Q9–Q13) · **wajib sebelum go-live produksi**
+
+Spec: `docs/specs/DATA_EXPORT_IMPORT.md` (requirement EXP-xx, IMP-xx, IE-xx).
+- Export master (kapal + kontak, RS rujukan + kontak, operator + aset evakuasi, kode operasional, pengguna + cakupan role, profil + jadwal dokter, perangkat + penempatan) ke `.xlsx` per sheet, plus template kosong. Kunci alami, bukan UUID. Audit `EXPORT_MASTER`.
+- Import dua langkah: validasi/pratinjau (Baru/Diubah/Tetap/Error per baris) → terapkan dalam satu transaksi. Upsert, **tidak pernah menghapus**, satu error = tidak ada yang diterapkan. Audit `IMPORT_MASTER` + per baris.
+- Tidak termasuk: kasus/event/audit/RME/lampiran (append-only, tidak bisa diimpor), password/token (tidak pernah diekspor).
+- Selesai bila: round-trip export → import = 0 perubahan, transaksi gagal di tengah = DB tidak berubah, non-Admin 403, tidak ada kolom rahasia di file, file berbahaya (makro, zip bomb, formula) ditolak, layar `/admin/data-transfer` + OpenAPI dengan contoh.
+
+### P1.15 Backup dan restore lengkap (DB + lampiran) — Siap · **wajib sebelum go-live produksi**
+
+`deploy/backup.sh` sekarang hanya `pg_dump`; file lampiran di MinIO belum ikut, jadi restore menghasilkan metadata lampiran tanpa file.
+- Backup bucket MinIO (`mc mirror` ke folder/remote terpisah) satu jadwal dengan `pg_dump`, plus retensi.
+- Prosedur restore lengkap (DB + bucket) di `deploy/README.md`, diuji di mesin lain (UAT 10, ADM-15).
+- Status backup terakhir di layar Admin (ADM-15) menyusul.
 
 ---
 

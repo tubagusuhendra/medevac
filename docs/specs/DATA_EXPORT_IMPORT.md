@@ -1,0 +1,127 @@
+# Spec — Export / Import data (master data dan migrasi lingkungan)
+
+Status: **DRAFT, menunggu review** · Tiket: P1.14 (`docs/NEXT_TICKETS.md`) · Requirement induk: ADM-02..11, ADM-15, RPT-01.
+
+## 1. Tujuan dan batas
+
+Produksi butuh cara memindahkan dan memelihara **master data** tanpa SQL manual:
+- **Go-live:** isi master produksi (kapal, kontak, RS rujukan, aset evakuasi, kode operasional, pengguna + cakupan,
+  jadwal dokter, perangkat) dari file yang disiapkan tim operasi, atau dari staging yang sudah divalidasi.
+- **Pemeliharaan:** ubah banyak baris sekaligus (mis. 40 RS rujukan, jadwal dokter sebulan) lewat spreadsheet.
+- **Arsip/serah terima:** ambil salinan master saat ini dalam format yang bisa dibaca manusia.
+
+**Di luar fitur ini (sengaja):**
+
+| Data | Kenapa tidak lewat export/import aplikasi | Jalannya |
+| --- | --- | --- |
+| Kasus, event, work log, audit, catatan klinis, lampiran | Event dan audit **append-only** (CLAUDE.md aturan 8); impor kasus bisa memalsukan riwayat medis dan jejak audit | Tidak bisa diimpor. Backup/restore utuh: `pg_dump` + mirror bucket MinIO (`deploy/backup.sh`, P1.15) |
+| Laporan kasus untuk dibaca (Excel/PDF) | Sudah ada jalurnya, dengan redaksi per role | `POST /reports/export` (RPT-01, P1.05), tercatat audit `EXPORT_REPORT` |
+| Password, hash password, refresh token, kunci JWT, kredensial MinIO | Rahasia (CLAUDE.md aturan 5, 6) | Tidak pernah diekspor/diimpor. Pengguna baru mengatur password lewat reset (ADM-05) |
+| Data kasus sintetis staging → produksi | Aturan 13: produksi data nyata, staging data sintetis | Dilarang. Hanya master yang dipindah |
+
+## 2. Entitas yang didukung
+
+Kunci alami (natural key) dipakai untuk mencocokkan baris antar-lingkungan; **UUID tidak dipakai** (beda di tiap
+lingkungan). Urutan = urutan impor (induk dulu).
+
+| # | Sheet | Tabel | Kunci alami | Kolom | Catatan |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `ref_codes` | `ref_codes` | `code_group` + `code` | label, sort_order, active | Kode dipakai di data kasus: kode yang sudah ada **tidak bisa dihapus**, hanya `active=false` |
+| 2 | `vessels` | `vessels` | `code` | name, timezone, active | `timezone` divalidasi IANA (`Asia/Jakarta`) |
+| 3 | `vessel_contacts` | `vessel_contacts` | `vessel_code` + `phone` | label, active | Telepon dinormalisasi E.164 (`+62…`) |
+| 4 | `referral_facilities` | `referral_facilities` | `code` | name, facility_type, address, city, lat, lon, phone, emergency_phone, email, has_emergency, has_helipad, capabilities (dipisah `;`), active | `facility_type`, `capabilities` dicek ke `ref_codes` |
+| 5 | `referral_contacts` | `referral_facility_contacts` | `facility_code` + `phone` | name, role, active | |
+| 6 | `asset_operators` | `asset_operators` | `code` | name, active | |
+| 7 | `operator_contacts` | `asset_operator_contacts` | `operator_code` + `phone` | name, role, active | |
+| 8 | `transport_assets` | `transport_assets` | `registration` | operator_code, mode, home_base, medical_level, capacity, range_nm, night_capable, active | |
+| 9 | `users` | `users` | `username` | full_name, phone, is_active | **Tanpa password.** User baru dibuat tanpa password yang bisa dipakai login sampai reset (lihat IMP-12) |
+| 10 | `user_scopes` | `user_role_scopes` | `username` + `role_code` + `vessel_code` + `starts_at` | ends_at | `vessel_code` kosong = semua kapal. Tumpang tindih ditolak DB (migrasi `011`) |
+| 11 | `doctor_profiles` | `doctor_profiles` | `username` | specialty | User harus ada (sheet 9) dan punya scope `DOCTOR` |
+| 12 | `duty_shifts` | `duty_shifts` | `username` + `starts_at` + `duty_type` | ends_at, vessel_code | Waktu ISO 8601 dengan zona (`2027-01-05T08:00+07:00`), disimpan UTC |
+| 13 | `devices` | `devices` | `vendor` + `external_id` | model, type | |
+| 14 | `device_assignments` | `device_assignments` | `vendor` + `external_id` + `installed_at` | vessel_code, removed_at | `verified_at` **tidak** diimpor (hanya dari konfirmasi Site Medic, BP-01). Tumpang tindih ditolak DB |
+
+Menyusul saat tabelnya ada: `form_templates` (P1.08, berversi, impor selalu sebagai `DRAFT`), `sla_rules` (P1.04),
+ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diisi server.
+
+## 3. Requirement fungsional
+
+### 3.1 Export
+
+| ID | Requirement |
+| --- | --- |
+| EXP-01 | Admin Sistem mengunduh master data sebagai satu workbook `.xlsx`: satu sheet per entitas (§2) + sheet `_manifest`. Bisa pilih sebagian entitas. |
+| EXP-02 | `_manifest`: `schema_version` (mis. `1`), `exported_at` (UTC), `exported_by` (username), lingkungan (host dari `PUBLIC_URL`), versi aplikasi (git SHA bila tersedia), jumlah baris per sheet. |
+| EXP-03 | Kolom memakai kunci alami (§2), bukan UUID. Header baris 1 = nama kolom stabil (bahasa Inggris, sama dengan template). |
+| EXP-04 | **Template kosong**: unduhan workbook dengan header saja + sheet `_help` (arti kolom, nilai yang diizinkan dari `ref_codes`, format tanggal/telepon). |
+| EXP-05 | Perlindungan formula/CSV injection: sel teks yang diawali `=`, `+`, `-`, `@`, tab, CR diberi awalan `'` saat ekspor (OWASP CSV Injection). |
+| EXP-06 | Setiap ekspor tercatat audit `EXPORT_MASTER` (entitas, jumlah baris, checksum SHA-256 file). Nama file: `medevac-master-<env>-<YYYYMMDD-HHMM>.xlsx`. |
+| EXP-07 | Tidak ada kolom rahasia di file mana pun (password, hash, token, `token_version`). Ditest. |
+
+### 3.2 Import
+
+| ID | Requirement |
+| --- | --- |
+| IMP-01 | Admin Sistem mengunggah workbook dengan format yang sama dengan export/template (round-trip: export → edit → import). |
+| IMP-02 | **Dua langkah wajib**: (1) *validasi/dry-run* menghasilkan pratinjau, (2) *terapkan* memakai `import_id` dari langkah 1. Tidak ada impor langsung tanpa pratinjau. |
+| IMP-03 | Pratinjau per sheet: jumlah **Baru / Diubah / Tetap / Error**, dan per baris yang berubah: nilai lama → baru. Baris error: nomor baris Excel, kolom, pesan Indonesia. |
+| IMP-04 | Bila ada **satu error** di sheet mana pun, tombol Terapkan nonaktif. Tidak ada impor sebagian. |
+| IMP-05 | Terapkan berjalan dalam **satu transaksi** sesuai urutan §2: semua berhasil atau tidak ada yang berubah. Constraint DB (unique, exclusion, FK) tetap jadi penjaga terakhir; pelanggaran dipetakan ke error baris, bukan 500. |
+| IMP-06 | Mode **upsert** per kunci alami: baris baru dibuat, baris yang ada diubah. Sheet yang tidak ada di file = tidak disentuh. |
+| IMP-07 | **Tidak pernah menghapus.** Baris yang ada di DB tapi tidak ada di file tetap ada; untuk menonaktifkan, isi `active=false` / `is_active=false` / `ends_at`. |
+| IMP-08 | Kunci alami tidak bisa diubah lewat impor (kode, registrasi, username). Mengubah kode = buat baris baru + nonaktifkan yang lama. |
+| IMP-09 | Referensi antar-sheet diselesaikan lewat kunci alami, baik ke baris yang ada di DB maupun yang baru di file yang sama (mis. kapal baru + kontaknya dalam satu impor). |
+| IMP-10 | Validasi sama dengan endpoint master yang ada (schema Pydantic `XxxIn` yang sama, bukan aturan kedua): wajib/panjang/rentang lat-lon/E.164/IANA timezone/kode di `ref_codes`/duplikat kunci di dalam file. |
+| IMP-11 | `_manifest.schema_version` harus didukung; versi lain ditolak dengan pesan jelas. Kolom tak dikenal ditolak (sama seperti `extra=forbid`). |
+| IMP-12 | User baru dari impor dibuat **nonaktif untuk login** sampai Admin melakukan reset password (ADM-05); hasil impor menampilkan daftar user yang perlu di-reset. Impor tidak pernah menerima kolom password. |
+| IMP-13 | Mengubah `user_scopes` atau menonaktifkan user lewat impor menaikkan `token_version` user itu (sesi lama berakhir), sama seperti lewat layar. |
+| IMP-14 | Hasil terapkan tercatat audit `IMPORT_MASTER` (import_id, checksum file, jumlah baru/diubah per sheet, pelaku) + satu audit per baris yang berubah dengan nilai lama → baru (sama seperti edit lewat layar). |
+| IMP-15 | Pratinjau kedaluwarsa setelah 30 menit atau bila master berubah sejak validasi (versi/`updated_at` dicek ulang saat terapkan) → minta validasi ulang. |
+| IMP-16 | Impor yang sama diterapkan dua kali = baris "Tetap" semua (idempoten), tidak ada audit perubahan palsu. |
+
+### 3.3 Akses dan UI
+
+| ID | Requirement |
+| --- | --- |
+| IE-01 | Hanya role **Admin Sistem** (`ADMIN`), dicek di backend. Role lain 403 `FORBIDDEN_ROLE`. Admin tetap tidak bisa membaca isi RME (master tidak berisi RME). |
+| IE-02 | Layar `/admin/data-transfer` (menu Admin): kartu Export (pilih entitas, unduh, unduh template) dan kartu Import (unggah → pratinjau tabel per sheet → Terapkan, dengan konfirmasi "N baris akan berubah"). |
+| IE-03 | Riwayat impor/ekspor: tanggal, pelaku, file (nama + checksum), ringkasan jumlah. Dari audit, hanya baca. |
+| IE-04 | Error API memakai `AppError` dengan kode stabil: `IMPORT_INVALID_FILE`, `IMPORT_SCHEMA_VERSION`, `IMPORT_HAS_ERRORS`, `IMPORT_EXPIRED`, `IMPORT_CONFLICT` (master berubah sejak validasi). |
+
+## 4. Non-fungsional
+
+| ID | Requirement |
+| --- | --- |
+| IE-10 | Batas file 5 MB dan 20.000 baris total (config `IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS`); lebih besar → 422. Validasi + terapkan 10.000 baris < 30 detik. |
+| IE-11 | Parser tahan file berbahaya: hanya `.xlsx` (cek isi, bukan ekstensi), tolak makro/`.xlsm`, batas ukuran setelah unzip (zip bomb), formula dibaca sebagai teks (tidak dievaluasi). |
+| IE-12 | File unggahan tidak disimpan permanen: pratinjau disimpan di DB (`data_imports`: id, checksum, ringkasan, payload hasil parse, expires_at) lalu dihapus setelah terapkan/kedaluwarsa. File asli tidak disimpan. |
+| IE-13 | Tidak ada isi baris di log aplikasi (nomor telepon, nama = data pribadi). Log hanya import_id, jumlah, durasi. |
+| IE-14 | Test integrasi: round-trip (export → import tanpa perubahan = 0 berubah), error tiap aturan validasi, transaksi gagal di tengah = tidak ada yang berubah, user non-Admin 403, file berbahaya ditolak, tidak ada kolom rahasia di export. |
+
+## 5. Rancangan teknis singkat (untuk diskusi, bukan final)
+
+- Library: `openpyxl` (baca/tulis `.xlsx`, mode `read_only`, tanpa evaluasi formula). **Dependency baru**; alternatif
+  tanpa dependency = CSV dalam ZIP (stdlib `csv` + `zipfile`), tapi Excel sering merusak CSV (nomor telepon `+62…`
+  jadi angka, nol di depan hilang, encoding). Keputusan di Q10.
+- API: `GET /v1/admin/data/export?entities=…`, `GET /v1/admin/data/template`, `POST /v1/admin/data/imports`
+  (multipart → pratinjau + `import_id`), `POST /v1/admin/data/imports/{id}/apply`, `GET /v1/admin/data/imports`.
+- Satu modul `services/data_transfer.py`: daftar entitas (§2) sebagai tabel deklaratif (sheet, model, kunci alami,
+  kolom, schema `XxxIn` yang sudah ada). Tidak ada kerangka generik di luar itu.
+- Migrasi baru: tabel `data_imports` (IE-12).
+
+## 6. Keputusan yang dibutuhkan
+
+| # | Pertanyaan | Pihak | Default sementara |
+| --- | --- | --- | --- |
+| Q9 | Siapa boleh export/import master: Admin Sistem saja, atau juga PJ Klinik (jadwal dokter, RS rujukan)? | Pertamina | Admin Sistem saja |
+| Q10 | Format file: `.xlsx` (perlu dependency `openpyxl`) atau CSV dalam ZIP? | Tim operasi | `.xlsx` |
+| Q11 | Data awal produksi: dari file tim operasi (template) atau ekspor dari staging yang sudah divalidasi? | Tim operasi + Pertamina | Template; staging hanya untuk uji coba format |
+| Q12 | Pengguna baru dari impor: Admin reset satu per satu, atau undangan email/SMS dengan tautan atur password? | Pertamina | Reset oleh Admin (ADM-05) |
+| Q13 | Perlu persetujuan kedua (four-eyes) sebelum impor diterapkan di produksi? | Pertamina | Tidak; cukup pratinjau + audit |
+
+## 7. Rencana kerja (setelah spec disetujui)
+
+1. BE: migrasi `data_imports` → `services/data_transfer.py` (export + template) → test round-trip + EXP-07.
+2. BE: import validasi/pratinjau → terapkan dalam satu transaksi + audit → test IMP/IE-14.
+3. FE: `make gen-client` → layar `/admin/data-transfer` (export, template, unggah, pratinjau, terapkan, riwayat).
+4. Docs: `TECHNICAL.md` (endpoint, kode error, config), `deploy/README.md` (alur isi master produksi saat go-live).
