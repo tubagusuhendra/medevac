@@ -3,7 +3,7 @@
 Disusun 5 Des 2026 dari sisa pekerjaan di `STATUS.md`, `TECHNICAL.md`, dan `REQUIREMENTS.md` §14.
 ID baru memakai awalan `P1.xx`. Status: **Siap** = bisa dikerjakan sekarang, **K** = tertahan keputusan (lihat bagian A).
 
-Urutan yang disarankan: P1.01 → P1.02 → P1.03 → P1.06 → P1.09, sambil keputusan di bagian A dikumpulkan.
+Urutan terbaru (7 Des) ada di `docs/STATUS.md` "Implementasi berikutnya". P1.02 dan P1.17 selesai.
 Sebelum go-live produksi wajib: P1.14 (isi master produksi), P1.15 (backup lengkap), P1.16 (export laporan), P1.17 (pagination laporan).
 
 ---
@@ -182,7 +182,7 @@ Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-xx).
 - Export `.xlsx` per laporan (Case, Evacuation, Referral, KPI) berisi semua baris sesuai filter + pencarian (maks 50.000), redaksi Viewer di query backend, audit `EXPORT_REPORT` dicatat backend saat file dibuat.
 - Selesai bila: file Viewer tidak punya kolom identitas pasien, isi file = total di layar, audit berisi filter + jumlah + checksum.
 
-### P1.17 Pagination dan pencarian Reports — dikerjakan di `feat/my-cases-paging`
+### P1.17 Pagination dan pencarian Reports — **Selesai** (`feat/my-cases-paging`, `006615d`)
 
 - Bug: laporan ikut menghitung draft belum dikirim + draft terhapus; tabel dipotong diam-diam di 1000 kasus; evakuasi/rujukan disaring setelah potongan.
 - Cursor paging + total per tabel + "Muat lebih banyak", pencarian (no. case, nama pasien, site; Viewer hanya no. case), filter evakuasi/rujukan di SQL.
