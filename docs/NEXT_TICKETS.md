@@ -169,11 +169,11 @@ CLAUDE.md aturan 10: catatan yang sudah dikirim tidak boleh diubah; koreksi lewa
 ### P1.14 Export / import master data — Siap (Q9–Q13 diputuskan) · **wajib sebelum go-live produksi**
 
 Spec: `docs/specs/DATA_EXPORT_IMPORT.md` (requirement EXP-xx, IMP-xx, IE-xx).
-- Export master (kapal + kontak, RS rujukan + kontak, operator + aset evakuasi, kode operasional, pengguna + cakupan role, profil + jadwal dokter, perangkat + penempatan) ke `.xlsx` per sheet, plus template kosong. Kunci alami, bukan UUID. Audit `EXPORT_MASTER`.
+- **Per menu**: tombol Export dan Import (+ Unduh template) di header setiap layar master (Kode operasional, Kapal, RS rujukan, Operator aset, Aset evakuasi, Perangkat, Pengguna, Jadwal dokter). Satu file `.xlsx` = satu menu beserta sheet anaknya (mis. kapal + kontak). Kunci alami, bukan UUID. Audit `EXPORT_MASTER`.
 - Import dua langkah: validasi/pratinjau (Baru/Diubah/Tetap/Error per baris) → terapkan dalam satu transaksi. Upsert, **tidak pernah menghapus**, satu error = tidak ada yang diterapkan. Audit `IMPORT_MASTER` + per baris.
 - Pengguna baru: password default dari `IMPORT_DEFAULT_PASSWORD` + `must_change_password`; sebelum ganti, semua endpoint lain 403 `PASSWORD_CHANGE_REQUIRED`. Termasuk endpoint ganti password sendiri `POST /v1/auth/password` dan layar "Ganti password".
 - Tidak termasuk: kasus/event/audit/RME/lampiran (append-only, tidak bisa diimpor), password/token (tidak pernah diekspor).
-- Selesai bila: round-trip export → import = 0 perubahan, transaksi gagal di tengah = DB tidak berubah, non-Admin 403, tidak ada kolom rahasia di file, file berbahaya (makro, zip bomb, formula) ditolak, layar `/admin/data-transfer` + OpenAPI dengan contoh.
+- Selesai bila: round-trip export → import = 0 perubahan, transaksi gagal di tengah = DB tidak berubah, non-Admin 403, tidak ada kolom rahasia di file, file berbahaya (makro, zip bomb, formula) ditolak, tombol Export/Import + dialog pratinjau di semua menu master (`ResourceScreen`) + OpenAPI dengan contoh.
 
 ### P1.15 Backup dan restore lengkap (DB + lampiran) — Siap · **wajib sebelum go-live produksi**
 

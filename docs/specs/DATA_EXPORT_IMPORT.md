@@ -44,25 +44,44 @@ lingkungan). Urutan = urutan impor (induk dulu).
 Menyusul saat tabelnya ada: `form_templates` (P1.08, berversi, impor selalu sebagai `DRAFT`), `sla_rules` (P1.04),
 ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diisi server.
 
+### 2.1 Pembagian per menu
+
+Export/import ada di **masing-masing menu** master (keputusan produk). Satu file = satu menu; sheet anak ikut file
+induknya karena di layar juga diedit bersama.
+
+| Menu (layar) | Slug | Sheet dalam file | Bergantung pada (harus sudah ada di DB) |
+| --- | --- | --- | --- |
+| Kode operasional | `ref-codes` | `ref_codes` | — |
+| Kapal | `vessels` | `vessels`, `vessel_contacts` | — |
+| RS rujukan | `referral-facilities` | `referral_facilities`, `referral_contacts` | Kode operasional (jenis, kemampuan) |
+| Operator aset | `asset-operators` | `asset_operators`, `operator_contacts` | — |
+| Aset evakuasi | `transport-assets` | `transport_assets` | Operator aset |
+| Perangkat | `devices` | `devices`, `device_assignments` | Kapal |
+| Pengguna | `users` | `users`, `user_scopes`, `doctor_profiles` | Kapal |
+| Jadwal dokter | `duty-shifts` | `duty_shifts` | Pengguna (dokter), Kapal |
+
+Urutan isi master produksi saat go-live: Kode operasional → Kapal → RS rujukan → Operator aset → Aset evakuasi →
+Perangkat → Pengguna → Jadwal dokter.
+
 ## 3. Requirement fungsional
 
 ### 3.1 Export
 
 | ID | Requirement |
 | --- | --- |
-| EXP-01 | Admin Sistem mengunduh master data sebagai satu workbook `.xlsx`: satu sheet per entitas (§2) + sheet `_manifest`. Bisa pilih sebagian entitas. |
-| EXP-02 | `_manifest`: `schema_version` (mis. `1`), `exported_at` (UTC), `exported_by` (username), lingkungan (host dari `PUBLIC_URL`), versi aplikasi (git SHA bila tersedia), jumlah baris per sheet. |
+| EXP-01 | Export **per menu**: tombol Export di setiap layar master mengunduh `.xlsx` untuk entitas menu itu saja, beserta sheet anaknya (§3.4), + sheet `_manifest`. Isi = semua baris entitas itu (bukan hanya yang tampil di halaman/filter), termasuk yang nonaktif. |
+| EXP-02 | `_manifest`: `menu` (slug), `schema_version` (mis. `1`), `exported_at` (UTC), `exported_by` (username), lingkungan (host dari `PUBLIC_URL`), versi aplikasi (git SHA bila tersedia), jumlah baris per sheet. |
 | EXP-03 | Kolom memakai kunci alami (§2), bukan UUID. Header baris 1 = nama kolom stabil (bahasa Inggris, sama dengan template). |
-| EXP-04 | **Template dari aplikasi** = satu-satunya format yang diterima (Q11): workbook dengan header saja + sheet `_help` (arti kolom, wajib/opsional, nilai yang diizinkan dari `ref_codes` saat diunduh, format tanggal/telepon, contoh satu baris). Data awal produksi diisi tim operasi di template ini. |
+| EXP-04 | **Template per menu dari aplikasi** = satu-satunya format yang diterima (Q11): workbook menu itu dengan header saja + sheet `_help` (arti kolom, wajib/opsional, nilai yang diizinkan dari `ref_codes` saat diunduh, format tanggal/telepon, contoh satu baris). Data awal produksi diisi tim operasi di template ini. |
 | EXP-05 | Perlindungan formula/CSV injection: sel teks yang diawali `=`, `+`, `-`, `@`, tab, CR diberi awalan `'` saat ekspor (OWASP CSV Injection). |
-| EXP-06 | Setiap ekspor tercatat audit `EXPORT_MASTER` (entitas, jumlah baris, checksum SHA-256 file). Nama file: `medevac-master-<env>-<YYYYMMDD-HHMM>.xlsx`. |
+| EXP-06 | Setiap ekspor tercatat audit `EXPORT_MASTER` (menu, jumlah baris per sheet, checksum SHA-256 file). Nama file: `medevac-<menu>-<env>-<YYYYMMDD-HHMM>.xlsx`, mis. `medevac-vessels-prod-20270105-0830.xlsx`. |
 | EXP-07 | Tidak ada kolom rahasia di file mana pun (password, hash, token, `token_version`). Ditest. |
 
 ### 3.2 Import
 
 | ID | Requirement |
 | --- | --- |
-| IMP-01 | Admin Sistem mengunggah workbook dengan format yang sama dengan export/template (round-trip: export → edit → import). |
+| IMP-01 | Import **per menu**: tombol Import di setiap layar master menerima workbook menu itu saja (export/template menu yang sama; round-trip export → edit → import). File menu lain (dikenali dari `_manifest.menu`) ditolak `IMPORT_WRONG_MENU`. |
 | IMP-02 | **Dua langkah wajib**: (1) *validasi/dry-run* menghasilkan pratinjau, (2) *terapkan* memakai `import_id` dari langkah 1. Tidak ada impor langsung tanpa pratinjau. |
 | IMP-03 | Pratinjau per sheet: jumlah **Baru / Diubah / Tetap / Error**, dan per baris yang berubah: nilai lama → baru. Baris error: nomor baris Excel, kolom, pesan Indonesia. |
 | IMP-04 | Bila ada **satu error** di sheet mana pun, tombol Terapkan nonaktif. Tidak ada impor sebagian. |
@@ -70,7 +89,7 @@ ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diis
 | IMP-06 | Mode **upsert** per kunci alami: baris baru dibuat, baris yang ada diubah. Sheet yang tidak ada di file = tidak disentuh. |
 | IMP-07 | **Tidak pernah menghapus.** Baris yang ada di DB tapi tidak ada di file tetap ada; untuk menonaktifkan, isi `active=false` / `is_active=false` / `ends_at`. |
 | IMP-08 | Kunci alami tidak bisa diubah lewat impor (kode, registrasi, username). Mengubah kode = buat baris baru + nonaktifkan yang lama. |
-| IMP-09 | Referensi antar-sheet diselesaikan lewat kunci alami, baik ke baris yang ada di DB maupun yang baru di file yang sama (mis. kapal baru + kontaknya dalam satu impor). |
+| IMP-09 | Referensi diselesaikan lewat kunci alami: ke sheet lain di file yang sama (mis. kapal baru + kontaknya) atau ke data menu lain yang **sudah ada di DB** (mis. aset → operator, jadwal → dokter). Referensi ke data yang belum ada → error baris "Operator `HELI-01` belum ada; impor menu Operator aset dulu". |
 | IMP-10 | Validasi sama dengan endpoint master yang ada (schema Pydantic `XxxIn` yang sama, bukan aturan kedua): wajib/panjang/rentang lat-lon/E.164/IANA timezone/kode di `ref_codes`/duplikat kunci di dalam file. |
 | IMP-11 | `_manifest.schema_version` harus didukung; versi lain ditolak dengan pesan jelas. Kolom tak dikenal ditolak (sama seperti `extra=forbid`). |
 | IMP-12 | User baru dari impor mendapat **password default** dari config `IMPORT_DEFAULT_PASSWORD` (env, tanpa default di kode, min. 12 karakter; tidak pernah ditulis ke file, log, atau respons API) dan ditandai `must_change_password = true`. Impor tidak pernah menerima kolom password. User yang sudah ada tidak diubah password-nya. Hasil impor menampilkan daftar user baru agar Admin membagikan password default lewat kanal terpisah. |
@@ -86,9 +105,9 @@ ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diis
 | ID | Requirement |
 | --- | --- |
 | IE-01 | Hanya role **Admin Sistem** (`ADMIN`), dicek di backend. Role lain 403 `FORBIDDEN_ROLE`. Admin tetap tidak bisa membaca isi RME (master tidak berisi RME). |
-| IE-02 | Layar `/admin/data-transfer` (menu Admin): kartu Export (pilih entitas, unduh, unduh template) dan kartu Import (unggah → pratinjau tabel per sheet → Terapkan, dengan konfirmasi "N baris akan berubah"). |
-| IE-03 | Riwayat impor/ekspor: tanggal, pelaku, file (nama + checksum), ringkasan jumlah. Dari audit, hanya baca. |
-| IE-04 | Error API memakai `AppError` dengan kode stabil: `IMPORT_INVALID_FILE`, `IMPORT_SCHEMA_VERSION`, `IMPORT_HAS_ERRORS`, `IMPORT_EXPIRED`, `IMPORT_CONFLICT` (master berubah sejak validasi), `PASSWORD_CHANGE_REQUIRED`, `PASSWORD_REUSED`. |
+| IE-02 | Di header setiap layar master (sebelah "+ Tambah"): tombol **Export** dan menu **Import** (Unduh template · Unggah file). Unggah membuka panel/dialog pratinjau di layar yang sama (tabel per sheet: Baru/Diubah/Tetap/Error, nilai lama → baru) → **Terapkan** dengan konfirmasi "N baris akan berubah" → list menu itu dimuat ulang. Tombol hanya tampil untuk Admin Sistem (tetap dicek di backend). |
+| IE-03 | Riwayat impor/ekspor per menu: tanggal, pelaku, file (nama + checksum), ringkasan jumlah. Dari audit, hanya baca, di bawah menu Import ("Riwayat"). |
+| IE-04 | Error API memakai `AppError` dengan kode stabil: `IMPORT_INVALID_FILE`, `IMPORT_SCHEMA_VERSION`, `IMPORT_HAS_ERRORS`, `IMPORT_EXPIRED`, `IMPORT_CONFLICT` (master berubah sejak validasi), `IMPORT_WRONG_MENU`, `PASSWORD_CHANGE_REQUIRED`, `PASSWORD_REUSED`. |
 
 ## 4. Non-fungsional
 
@@ -104,8 +123,13 @@ ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diis
 
 - Library: `openpyxl` (baca/tulis `.xlsx`, mode `read_only`, tanpa evaluasi formula). Dependency baru (Q10).
   Kolom telepon dan kode ditulis sebagai teks (format `@`) agar Excel tidak mengubah `+62…` jadi angka.
-- API: `GET /v1/admin/data/export?entities=…`, `GET /v1/admin/data/template`, `POST /v1/admin/data/imports`
-  (multipart → pratinjau + `import_id`), `POST /v1/admin/data/imports/{id}/apply`, `GET /v1/admin/data/imports`.
+- API per menu (`{menu}` = slug layar yang sudah ada: `vessels`, `devices`, `duty-shifts`, `referral-facilities`,
+  `asset-operators`, `transport-assets`, `ref-codes`, `users`):
+  `GET /v1/admin/data/{menu}/export`, `GET /v1/admin/data/{menu}/template`,
+  `POST /v1/admin/data/{menu}/imports` (multipart → pratinjau + `import_id`),
+  `POST /v1/admin/data/{menu}/imports/{import_id}/apply`, `GET /v1/admin/data/{menu}/imports` (riwayat).
+- FE: satu komponen tombol Export/Import di `ResourceScreen` (`features/master/MasterPage.tsx`), dipakai otomatis
+  oleh semua tab master dan layar Users; tidak ada layar terpisah.
 - Satu modul `services/data_transfer.py`: daftar entitas (§2) sebagai tabel deklaratif (sheet, model, kunci alami,
   kolom, schema `XxxIn` yang sudah ada). Tidak ada kerangka generik di luar itu.
 - Migrasi baru: tabel `data_imports` (IE-12) dan kolom `users.must_change_password boolean NOT NULL DEFAULT false` (IMP-12).
@@ -126,5 +150,5 @@ ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diis
 1. BE: migrasi (`data_imports`, `must_change_password`) → ganti password sendiri + blokir `PASSWORD_CHANGE_REQUIRED` (IMP-12a/b) → test.
 2. BE: `services/data_transfer.py` (export + template) → test round-trip + EXP-07.
 3. BE: import validasi/pratinjau → terapkan dalam satu transaksi + audit → test IMP/IE-14.
-4. FE: `make gen-client` → layar `/admin/data-transfer` (export, template, unggah, pratinjau, terapkan, riwayat) + layar "Ganti password" (wajib saat login pertama, juga dari menu profil).
+4. FE: `make gen-client` → tombol Export/Import + dialog pratinjau di `ResourceScreen` (semua menu master + Users) + layar "Ganti password" (wajib saat login pertama, juga dari menu profil).
 5. Docs: `TECHNICAL.md` (endpoint, kode error, config), `deploy/README.md` (alur isi master produksi saat go-live).
