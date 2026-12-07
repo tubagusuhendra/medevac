@@ -302,3 +302,25 @@ def test_work_log_is_append_only(client: TestClient, db: Session, medic: H) -> N
         with pytest.raises(Exception, match="append-only"):
             with db.begin_nested():
                 db.execute(text(f"{sql} WHERE case_id = :c"), {"c": cid})  # noqa: S608
+
+
+def test_geo_coordinates_validated_on_merged_section(
+    client: TestClient, db: Session, medic: H
+) -> None:
+    cid = _data(client.post("/v1/cases/drafts", headers=medic))["id"]
+    fix = {"source": "BROWSER_GPS", "measured_at": "2026-01-01T00:00:00Z"}
+    # GEO-20: half a coordinate is rejected, completing it in a later PATCH is fine.
+    assert err(_patch(client, medic, cid, geo={"lat": -5.4, **fix})) == (422, "VALIDATION_ERROR")
+    _data(_patch(client, medic, cid, geo={"lat": -5.4, "lng": 112.7, **fix}))
+    geo = _data(_patch(client, medic, cid, geo={"lng": 112.8}))["geo"]
+    assert (geo["lat"], geo["lng"]) == (-5.4, 112.8)
+    # GEO-21: coordinates need source + time.
+    bare = client.post("/v1/cases/drafts", headers=medic).json()["data"]["id"]
+    assert err(_patch(client, medic, bare, geo={"lat": 1, "lng": 1})) == (422, "VALIDATION_ERROR")
+    # GEO-22: a fix in the future is rejected.
+    future = {"measured_at": "2999-01-01T00:00:00Z"}
+    assert err(_patch(client, medic, cid, geo=future)) == (422, "VALIDATION_ERROR")
+    # GEO-31: Viewer never receives the coordinates.
+    _data(_patch(client, medic, cid, **FILLED))
+    _data(_act(client, medic, cid, action="SUBMIT_ASSESSMENT"))
+    assert _data(client.get(f"/v1/cases/{cid}", headers=auth(db, "VIEWER")))["geo"] is None

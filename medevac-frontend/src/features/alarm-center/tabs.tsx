@@ -5,6 +5,7 @@ import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
 import { KvCard } from '../../components/KvCard'
+import { LocationMap } from '../../components/LocationMap'
 import { PRIORITY } from '../../components/tokens'
 import { pushToast } from '../../lib/toast'
 import { roleLabel } from '../auth/labels'
@@ -170,6 +171,12 @@ export function AssessmentView({ detail: d }: { detail: CaseDetail }) {
           <Attachments caseId={d.id} editable={canUpload} />
         </section>
       </Grid>
+      <section className={card} aria-labelledby="assessment-map-title">
+        <h3 id="assessment-map-title" className="mb-3 font-semibold">
+          Peta Lokasi
+        </h3>
+        <LocationMap lat={g.lat ?? null} lng={g.lng ?? null} accuracyM={g.accuracy_m} />
+      </section>
     </div>
   )
 }
@@ -454,9 +461,7 @@ function Evacuation({ detail: d, state: c }: Props) {
         <h3 id="map-title" className="mb-3 font-semibold">
           Peta Lokasi Pasien
         </h3>
-        <div className="flex h-48 items-center justify-center rounded-lg bg-page text-sm text-label">
-          {d.geo?.lat != null && d.geo?.lng != null ? `${d.geo.lat}, ${d.geo.lng}` : 'Koordinat belum tersedia.'}
-        </div>
+        <LocationMap lat={d.geo?.lat ?? null} lng={d.geo?.lng ?? null} accuracyM={d.geo?.accuracy_m} />
       </section>
     </Grid>
   )

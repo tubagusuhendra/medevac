@@ -6,7 +6,9 @@ import { CaseHeader } from '../../components/CaseHeader'
 import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
+import { LocationMap } from '../../components/LocationMap'
 import { PRIORITY } from '../../components/tokens'
+import { useIsPhone } from '../../lib/useIsPhone'
 import { pushToast } from '../../lib/toast'
 import { fromApi } from '../cases/adapter'
 import { useCase, useCaseAction, useCases, useCreateDraft, useDeleteDraft, useRefCodes, useUpdateCase, type CaseDetail, type CaseOut, type CaseUpdateIn } from '../cases/api'
@@ -72,6 +74,16 @@ const card = 'rounded-[14px] border border-card-line bg-white p-4'
 const btn = 'h-10 rounded-lg px-4 text-sm font-semibold disabled:opacity-50'
 const btnPrimary = `${btn} bg-primary text-white hover:bg-primary-hover`
 const btnGhost = `${btn} border border-input-line bg-white text-text hover:border-primary`
+
+/** Below this the fix is flagged, not rejected. TODO(SOP): confirm threshold with ops (spec K3). */
+const LOW_ACCURACY_M = 100
+const GEO_TIMEOUT_MS = 15_000
+const GEO_ERRORS: Record<number, string> = {
+  1: 'Izin lokasi ditolak. Aktifkan izin lokasi di browser atau isi manual.',
+  2: 'Lokasi tidak tersedia. Isi manual.',
+  3: 'Lokasi tidak didapat dalam 15 detik. Coba lagi atau isi manual.',
+}
+const GPS_SOURCES = ['BROWSER_GPS', 'MOBILE_GPS']
 
 type Chip = 'All' | 'Editable' | 'Pending' | 'Locked'
 const isLocked = (c: CaseOut) => c.operational_status === 'RESOLVED' || c.operational_status === 'CLOSED'
@@ -152,6 +164,8 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
   // is reset to what was sent, so it is clean and follows the server again.
   useEffect(() => reset(toForm(detail), { keepDirtyValues: true }), [detail, reset])
 
+  const phone = useIsPhone()
+  const [locating, setLocating] = useState(false)
   const c = fromApi(detail)
   const ro = !editableBySiteMedic(c)
   const opts = (q: typeof companies) => (q.data ?? []).map((r) => ({ value: r.code, label: r.label }))
@@ -199,23 +213,53 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
     save(() => act.mutate({ caseId: detail.id, body: { action: 'SUBMIT_ASSESSMENT' } }, { onSuccess: () => pushToast('Update dikirim ke Alarm Center.') }))
   }
 
+  const dirty = { shouldDirty: true }
   function locate() {
     if (!navigator.geolocation) return pushToast('Browser tidak mendukung lokasi.')
+    setLocating(true)
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setValue('geo.lat', pos.coords.latitude.toFixed(6))
-        setValue('geo.lng', pos.coords.longitude.toFixed(6))
-        setValue('geo.accuracy_m', String(Math.round(pos.coords.accuracy)))
-        setValue('geo.source', 'BROWSER_GPS')
-        setValue('geo.measured_at', local(new Date(pos.timestamp).toISOString()))
+        setLocating(false)
+        setValue('geo.lat', pos.coords.latitude.toFixed(6), dirty)
+        setValue('geo.lng', pos.coords.longitude.toFixed(6), dirty)
+        setValue('geo.accuracy_m', String(Math.round(pos.coords.accuracy)), dirty)
+        setValue('geo.source', phone ? 'MOBILE_GPS' : 'BROWSER_GPS', dirty)
+        setValue('geo.measured_at', local(new Date(pos.timestamp).toISOString()), dirty)
       },
-      () => pushToast('Lokasi tidak bisa diambil. Isi manual.'),
+      (e) => {
+        setLocating(false)
+        pushToast(GEO_ERRORS[e.code] ?? 'Lokasi tidak bisa diambil. Isi manual.')
+      },
+      { enableHighAccuracy: true, timeout: GEO_TIMEOUT_MS, maximumAge: 0 },
     )
   }
+  /** A point typed, clicked or dragged by hand: no GPS accuracy, time = now (GEO-06, GEO-11). */
+  function setManual(lat?: number, lng?: number) {
+    if (lat != null && lng != null) {
+      setValue('geo.lat', lat.toFixed(6), dirty)
+      setValue('geo.lng', lng.toFixed(6), dirty)
+    }
+    setValue('geo.source', 'MANUAL', dirty)
+    setValue('geo.accuracy_m', '', dirty)
+    setValue('geo.measured_at', local(new Date().toISOString()), dirty)
+  }
+  // GEO-07: typing a coordinate makes it a manual one.
+  useEffect(() => {
+    const sub = watch((_, { name, type }) => {
+      if (type !== 'change' || (name !== 'geo.lat' && name !== 'geo.lng') || getValues('geo.source') === 'MANUAL') return
+      setValue('geo.source', 'MANUAL', { shouldDirty: true })
+      setValue('geo.accuracy_m', '', { shouldDirty: true })
+      setValue('geo.measured_at', local(new Date().toISOString()), { shouldDirty: true })
+    })
+    return () => sub.unsubscribe()
+  }, [watch, getValues, setValue])
 
   const status = displayStatus(c)
   const name = watch('patient.name')
   const site = watch('geo.site_name')
+  const [gLat, gLng, gAcc, gSource] = watch(['geo.lat', 'geo.lng', 'geo.accuracy_m', 'geo.source'])
+  const numOrNull = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? null : Number(v))
+  const acc = numOrNull(gAcc)
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4 pb-24">
@@ -263,15 +307,31 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
       <Section title="GPS Location">
         <FormGrid fields={geo} register={register} disabled={ro} columns={3} idPrefix="sm" />
         <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" onClick={locate} disabled={ro} className={btnGhost}>
-            Ambil Lokasi Saat Ini
+          <button type="button" onClick={locate} disabled={ro || locating} className={btnGhost}>
+            {locating ? 'Mengambil lokasi…' : 'Ambil Lokasi Saat Ini'}
           </button>
-          <button type="button" onClick={() => setValue('geo.source', 'MANUAL')} disabled={ro} className={btnGhost}>
+          <button
+            type="button"
+            onClick={() => {
+              setManual()
+              document.getElementById('sm-geo-lat')?.focus()
+            }}
+            disabled={ro}
+            className={btnGhost}
+          >
             Input Manual
           </button>
-          <button type="button" onClick={locate} disabled={ro} className={btnGhost}>
+          <button type="button" onClick={locate} disabled={ro || locating || !GPS_SOURCES.includes(gSource)} className={btnGhost}>
             Refresh
           </button>
+        </div>
+        {acc != null && acc > LOW_ACCURACY_M && (
+          <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            Akurasi rendah (±{acc} m). Periksa titik di peta atau isi manual.
+          </p>
+        )}
+        <div className="mt-3">
+          <LocationMap lat={numOrNull(gLat)} lng={numOrNull(gLng)} accuracyM={acc} onPick={ro ? undefined : setManual} />
         </div>
         <p className="mt-2 text-xs text-label">Lokasi dari browser/IP bisa kurang akurat; sumber lokasi ikut dicatat.</p>
       </Section>
