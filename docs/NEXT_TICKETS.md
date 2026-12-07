@@ -22,11 +22,11 @@ Jawaban dicatat di `REQUIREMENTS.md` §14, lalu tiket terkait dibuka.
 | Q6 | Hapus kasus hanya untuk draft yang belum pernah dikirim? | Tim operasi | Ya (`TODO(SOP)` di kode) | — |
 | Q7 | Lampiran: batas ukuran per jenis, tipe file yang diizinkan, lama penyimpanan (retensi), siapa boleh mengunduh | Pertamina + PJ Klinik | Lihat P1.02 §Default | P1.02 (default bisa dipakai dulu) |
 | Q8 | Snapshot vital manual di Alarm Center dan Doctor: dihapus juga seperti di Site Medic? | Produk | Tetap tampil (read-only) | P1.13 |
-| Q9 | Export/import master: Admin Sistem saja, atau juga PJ Klinik (jadwal dokter, RS rujukan)? | Pertamina | Admin Sistem saja | P1.14 |
-| Q10 | Format file export/import: `.xlsx` (dependency `openpyxl`) atau CSV dalam ZIP? | Tim operasi | `.xlsx` | P1.14 |
-| Q11 | Data awal produksi: dari template tim operasi atau ekspor staging yang sudah divalidasi? | Tim operasi + Pertamina | Template | P1.14 |
-| Q12 | Pengguna baru dari impor: reset password oleh Admin, atau undangan email/SMS? | Pertamina | Reset oleh Admin | P1.14 |
-| Q13 | Impor di produksi perlu persetujuan orang kedua (four-eyes)? | Pertamina | Tidak; pratinjau + audit | P1.14 |
+| Q9 | Export/import master: siapa? | Pertamina | **Diputuskan: Admin Sistem saja** | P1.14 |
+| Q10 | Format file export/import | Tim operasi | **Diputuskan: `.xlsx`** | P1.14 |
+| Q11 | Data awal produksi | Tim operasi + Pertamina | **Diputuskan: template unduhan aplikasi** | P1.14 |
+| Q12 | Password pengguna baru dari impor | Pertamina | **Diputuskan: password default (config), wajib ganti sendiri saat login pertama** | P1.14 |
+| Q13 | Persetujuan orang kedua sebelum impor | Pertamina | **Diputuskan: tidak perlu** | P1.14 |
 
 ---
 
@@ -166,11 +166,12 @@ CLAUDE.md aturan 10: catatan yang sudah dikirim tidak boleh diubah; koreksi lewa
 
 - Bila diputuskan ikut web: hapus kartu snapshot vital manual di AC tab Assessment dan Doctor tab Vital Sign & EKG; sisakan `DeviceTodo`.
 
-### P1.14 Export / import master data — Siap (default Q9–Q13) · **wajib sebelum go-live produksi**
+### P1.14 Export / import master data — Siap (Q9–Q13 diputuskan) · **wajib sebelum go-live produksi**
 
 Spec: `docs/specs/DATA_EXPORT_IMPORT.md` (requirement EXP-xx, IMP-xx, IE-xx).
 - Export master (kapal + kontak, RS rujukan + kontak, operator + aset evakuasi, kode operasional, pengguna + cakupan role, profil + jadwal dokter, perangkat + penempatan) ke `.xlsx` per sheet, plus template kosong. Kunci alami, bukan UUID. Audit `EXPORT_MASTER`.
 - Import dua langkah: validasi/pratinjau (Baru/Diubah/Tetap/Error per baris) → terapkan dalam satu transaksi. Upsert, **tidak pernah menghapus**, satu error = tidak ada yang diterapkan. Audit `IMPORT_MASTER` + per baris.
+- Pengguna baru: password default dari `IMPORT_DEFAULT_PASSWORD` + `must_change_password`; sebelum ganti, semua endpoint lain 403 `PASSWORD_CHANGE_REQUIRED`. Termasuk endpoint ganti password sendiri `POST /v1/auth/password` dan layar "Ganti password".
 - Tidak termasuk: kasus/event/audit/RME/lampiran (append-only, tidak bisa diimpor), password/token (tidak pernah diekspor).
 - Selesai bila: round-trip export → import = 0 perubahan, transaksi gagal di tengah = DB tidak berubah, non-Admin 403, tidak ada kolom rahasia di file, file berbahaya (makro, zip bomb, formula) ditolak, layar `/admin/data-transfer` + OpenAPI dengan contoh.
 

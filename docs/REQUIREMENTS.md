@@ -353,7 +353,7 @@ Guard dari `[RT]`: CLAIM hanya bila belum ada PIC; MARK_READY hanya PIC, tidak a
 | ADM-13 | API key integrasi (perangkat/gateway) dikelola Admin; disimpan hash. | WEB, USULAN | S2+ |
 | ADM-14 | Jejak audit: filter pelaku, aksi, entitas, waktu, `request_id`; hanya baca. | RT, TECH | S1 (API) |
 | ADM-15 | Konfigurasi dan backup: status backup terakhir dan uji restore (UAT 10). | RT | S2+ |
-| ADM-17 | Export/import master data (Excel): export + template, import dua langkah (pratinjau → terapkan satu transaksi), upsert tanpa hapus, tanpa data kasus/RME/rahasia, audit. Detail EXP/IMP/IE di `docs/specs/DATA_EXPORT_IMPORT.md`. | USULAN | Sebelum go-live (P1.14) |
+| ADM-17 | Export/import master data (`.xlsx`, Admin Sistem saja): template unduhan aplikasi, export, import dua langkah (pratinjau → terapkan satu transaksi), upsert tanpa hapus, tanpa data kasus/RME/rahasia, audit; user baru pakai password default lalu wajib ganti sendiri. Detail EXP/IMP/IE di `docs/specs/DATA_EXPORT_IMPORT.md`. | USULAN | Sebelum go-live (P1.14) |
 | ADM-16 | Admin tidak bisa membaca isi RME di semua endpoint (403). | RT | S1 |
 
 ---

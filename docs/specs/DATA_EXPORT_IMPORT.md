@@ -1,6 +1,6 @@
 # Spec — Export / Import data (master data dan migrasi lingkungan)
 
-Status: **DRAFT, menunggu review** · Tiket: P1.14 (`docs/NEXT_TICKETS.md`) · Requirement induk: ADM-02..11, ADM-15, RPT-01.
+Status: **DISETUJUI** (keputusan Q9–Q13 di §6) · Tiket: P1.14 (`docs/NEXT_TICKETS.md`) · Requirement induk: ADM-02..11, ADM-15, RPT-01.
 
 ## 1. Tujuan dan batas
 
@@ -16,7 +16,7 @@ Produksi butuh cara memindahkan dan memelihara **master data** tanpa SQL manual:
 | --- | --- | --- |
 | Kasus, event, work log, audit, catatan klinis, lampiran | Event dan audit **append-only** (CLAUDE.md aturan 8); impor kasus bisa memalsukan riwayat medis dan jejak audit | Tidak bisa diimpor. Backup/restore utuh: `pg_dump` + mirror bucket MinIO (`deploy/backup.sh`, P1.15) |
 | Laporan kasus untuk dibaca (Excel/PDF) | Sudah ada jalurnya, dengan redaksi per role | `POST /reports/export` (RPT-01, P1.05), tercatat audit `EXPORT_REPORT` |
-| Password, hash password, refresh token, kunci JWT, kredensial MinIO | Rahasia (CLAUDE.md aturan 5, 6) | Tidak pernah diekspor/diimpor. Pengguna baru mengatur password lewat reset (ADM-05) |
+| Password, hash password, refresh token, kunci JWT, kredensial MinIO | Rahasia (CLAUDE.md aturan 5, 6) | Tidak pernah diekspor/diimpor. Pengguna baru memakai password default dari config lalu wajib menggantinya sendiri (IMP-12) |
 | Data kasus sintetis staging → produksi | Aturan 13: produksi data nyata, staging data sintetis | Dilarang. Hanya master yang dipindah |
 
 ## 2. Entitas yang didukung
@@ -34,7 +34,7 @@ lingkungan). Urutan = urutan impor (induk dulu).
 | 6 | `asset_operators` | `asset_operators` | `code` | name, active | |
 | 7 | `operator_contacts` | `asset_operator_contacts` | `operator_code` + `phone` | name, role, active | |
 | 8 | `transport_assets` | `transport_assets` | `registration` | operator_code, mode, home_base, medical_level, capacity, range_nm, night_capable, active | |
-| 9 | `users` | `users` | `username` | full_name, phone, is_active | **Tanpa password.** User baru dibuat tanpa password yang bisa dipakai login sampai reset (lihat IMP-12) |
+| 9 | `users` | `users` | `username` | full_name, phone, is_active | **Tanpa kolom password.** User baru mendapat password default dari config dan wajib menggantinya saat login pertama (IMP-12) |
 | 10 | `user_scopes` | `user_role_scopes` | `username` + `role_code` + `vessel_code` + `starts_at` | ends_at | `vessel_code` kosong = semua kapal. Tumpang tindih ditolak DB (migrasi `011`) |
 | 11 | `doctor_profiles` | `doctor_profiles` | `username` | specialty | User harus ada (sheet 9) dan punya scope `DOCTOR` |
 | 12 | `duty_shifts` | `duty_shifts` | `username` + `starts_at` + `duty_type` | ends_at, vessel_code | Waktu ISO 8601 dengan zona (`2027-01-05T08:00+07:00`), disimpan UTC |
@@ -53,7 +53,7 @@ ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diis
 | EXP-01 | Admin Sistem mengunduh master data sebagai satu workbook `.xlsx`: satu sheet per entitas (§2) + sheet `_manifest`. Bisa pilih sebagian entitas. |
 | EXP-02 | `_manifest`: `schema_version` (mis. `1`), `exported_at` (UTC), `exported_by` (username), lingkungan (host dari `PUBLIC_URL`), versi aplikasi (git SHA bila tersedia), jumlah baris per sheet. |
 | EXP-03 | Kolom memakai kunci alami (§2), bukan UUID. Header baris 1 = nama kolom stabil (bahasa Inggris, sama dengan template). |
-| EXP-04 | **Template kosong**: unduhan workbook dengan header saja + sheet `_help` (arti kolom, nilai yang diizinkan dari `ref_codes`, format tanggal/telepon). |
+| EXP-04 | **Template dari aplikasi** = satu-satunya format yang diterima (Q11): workbook dengan header saja + sheet `_help` (arti kolom, wajib/opsional, nilai yang diizinkan dari `ref_codes` saat diunduh, format tanggal/telepon, contoh satu baris). Data awal produksi diisi tim operasi di template ini. |
 | EXP-05 | Perlindungan formula/CSV injection: sel teks yang diawali `=`, `+`, `-`, `@`, tab, CR diberi awalan `'` saat ekspor (OWASP CSV Injection). |
 | EXP-06 | Setiap ekspor tercatat audit `EXPORT_MASTER` (entitas, jumlah baris, checksum SHA-256 file). Nama file: `medevac-master-<env>-<YYYYMMDD-HHMM>.xlsx`. |
 | EXP-07 | Tidak ada kolom rahasia di file mana pun (password, hash, token, `token_version`). Ditest. |
@@ -73,7 +73,9 @@ ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diis
 | IMP-09 | Referensi antar-sheet diselesaikan lewat kunci alami, baik ke baris yang ada di DB maupun yang baru di file yang sama (mis. kapal baru + kontaknya dalam satu impor). |
 | IMP-10 | Validasi sama dengan endpoint master yang ada (schema Pydantic `XxxIn` yang sama, bukan aturan kedua): wajib/panjang/rentang lat-lon/E.164/IANA timezone/kode di `ref_codes`/duplikat kunci di dalam file. |
 | IMP-11 | `_manifest.schema_version` harus didukung; versi lain ditolak dengan pesan jelas. Kolom tak dikenal ditolak (sama seperti `extra=forbid`). |
-| IMP-12 | User baru dari impor dibuat **nonaktif untuk login** sampai Admin melakukan reset password (ADM-05); hasil impor menampilkan daftar user yang perlu di-reset. Impor tidak pernah menerima kolom password. |
+| IMP-12 | User baru dari impor mendapat **password default** dari config `IMPORT_DEFAULT_PASSWORD` (env, tanpa default di kode, min. 12 karakter; tidak pernah ditulis ke file, log, atau respons API) dan ditandai `must_change_password = true`. Impor tidak pernah menerima kolom password. User yang sudah ada tidak diubah password-nya. Hasil impor menampilkan daftar user baru agar Admin membagikan password default lewat kanal terpisah. |
+| IMP-12a | Login dengan `must_change_password = true` berhasil tetapi sesi hanya boleh: ganti password sendiri, logout, dan baca profil sendiri. Endpoint lain dibalas 403 `PASSWORD_CHANGE_REQUIRED`. FE langsung membuka layar "Ganti password". |
+| IMP-12b | Endpoint baru ganti password sendiri (`POST /v1/auth/password`: password lama + baru): password baru wajib beda dari yang lama dan dari `IMPORT_DEFAULT_PASSWORD`, aturan panjang sama dengan reset Admin. Sukses → `must_change_password = false`, `token_version` naik (sesi lain berakhir), audit `USER_PASSWORD_CHANGE`. Juga dipakai user biasa kapan saja. |
 | IMP-13 | Mengubah `user_scopes` atau menonaktifkan user lewat impor menaikkan `token_version` user itu (sesi lama berakhir), sama seperti lewat layar. |
 | IMP-14 | Hasil terapkan tercatat audit `IMPORT_MASTER` (import_id, checksum file, jumlah baru/diubah per sheet, pelaku) + satu audit per baris yang berubah dengan nilai lama → baru (sama seperti edit lewat layar). |
 | IMP-15 | Pratinjau kedaluwarsa setelah 30 menit atau bila master berubah sejak validasi (versi/`updated_at` dicek ulang saat terapkan) → minta validasi ulang. |
@@ -86,7 +88,7 @@ ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diis
 | IE-01 | Hanya role **Admin Sistem** (`ADMIN`), dicek di backend. Role lain 403 `FORBIDDEN_ROLE`. Admin tetap tidak bisa membaca isi RME (master tidak berisi RME). |
 | IE-02 | Layar `/admin/data-transfer` (menu Admin): kartu Export (pilih entitas, unduh, unduh template) dan kartu Import (unggah → pratinjau tabel per sheet → Terapkan, dengan konfirmasi "N baris akan berubah"). |
 | IE-03 | Riwayat impor/ekspor: tanggal, pelaku, file (nama + checksum), ringkasan jumlah. Dari audit, hanya baca. |
-| IE-04 | Error API memakai `AppError` dengan kode stabil: `IMPORT_INVALID_FILE`, `IMPORT_SCHEMA_VERSION`, `IMPORT_HAS_ERRORS`, `IMPORT_EXPIRED`, `IMPORT_CONFLICT` (master berubah sejak validasi). |
+| IE-04 | Error API memakai `AppError` dengan kode stabil: `IMPORT_INVALID_FILE`, `IMPORT_SCHEMA_VERSION`, `IMPORT_HAS_ERRORS`, `IMPORT_EXPIRED`, `IMPORT_CONFLICT` (master berubah sejak validasi), `PASSWORD_CHANGE_REQUIRED`, `PASSWORD_REUSED`. |
 
 ## 4. Non-fungsional
 
@@ -100,28 +102,29 @@ ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diis
 
 ## 5. Rancangan teknis singkat (untuk diskusi, bukan final)
 
-- Library: `openpyxl` (baca/tulis `.xlsx`, mode `read_only`, tanpa evaluasi formula). **Dependency baru**; alternatif
-  tanpa dependency = CSV dalam ZIP (stdlib `csv` + `zipfile`), tapi Excel sering merusak CSV (nomor telepon `+62…`
-  jadi angka, nol di depan hilang, encoding). Keputusan di Q10.
+- Library: `openpyxl` (baca/tulis `.xlsx`, mode `read_only`, tanpa evaluasi formula). Dependency baru (Q10).
+  Kolom telepon dan kode ditulis sebagai teks (format `@`) agar Excel tidak mengubah `+62…` jadi angka.
 - API: `GET /v1/admin/data/export?entities=…`, `GET /v1/admin/data/template`, `POST /v1/admin/data/imports`
   (multipart → pratinjau + `import_id`), `POST /v1/admin/data/imports/{id}/apply`, `GET /v1/admin/data/imports`.
 - Satu modul `services/data_transfer.py`: daftar entitas (§2) sebagai tabel deklaratif (sheet, model, kunci alami,
   kolom, schema `XxxIn` yang sudah ada). Tidak ada kerangka generik di luar itu.
-- Migrasi baru: tabel `data_imports` (IE-12).
+- Migrasi baru: tabel `data_imports` (IE-12) dan kolom `users.must_change_password boolean NOT NULL DEFAULT false` (IMP-12).
+- Config baru: `IMPORT_DEFAULT_PASSWORD`, `IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS` (di `.env.example`, compose, CI).
 
 ## 6. Keputusan yang dibutuhkan
 
-| # | Pertanyaan | Pihak | Default sementara |
-| --- | --- | --- | --- |
-| Q9 | Siapa boleh export/import master: Admin Sistem saja, atau juga PJ Klinik (jadwal dokter, RS rujukan)? | Pertamina | Admin Sistem saja |
-| Q10 | Format file: `.xlsx` (perlu dependency `openpyxl`) atau CSV dalam ZIP? | Tim operasi | `.xlsx` |
-| Q11 | Data awal produksi: dari file tim operasi (template) atau ekspor dari staging yang sudah divalidasi? | Tim operasi + Pertamina | Template; staging hanya untuk uji coba format |
-| Q12 | Pengguna baru dari impor: Admin reset satu per satu, atau undangan email/SMS dengan tautan atur password? | Pertamina | Reset oleh Admin (ADM-05) |
-| Q13 | Perlu persetujuan kedua (four-eyes) sebelum impor diterapkan di produksi? | Pertamina | Tidak; cukup pratinjau + audit |
+| # | Pertanyaan | Keputusan |
+| --- | --- | --- |
+| Q9 | Siapa boleh export/import master? | **Diputuskan: Admin Sistem saja** |
+| Q10 | Format file? | **Diputuskan: `.xlsx`** (dependency `openpyxl`) |
+| Q11 | Sumber data awal produksi? | **Diputuskan: template yang diunduh dari aplikasi** (EXP-04) diisi tim operasi; format template ditentukan aplikasi |
+| Q12 | Password pengguna baru dari impor? | **Diputuskan: password default dulu, lalu diganti sendiri oleh user** (IMP-12, 12a, 12b) |
+| Q13 | Persetujuan orang kedua sebelum impor? | **Diputuskan: tidak perlu**; cukup pratinjau + audit |
 
 ## 7. Rencana kerja (setelah spec disetujui)
 
-1. BE: migrasi `data_imports` → `services/data_transfer.py` (export + template) → test round-trip + EXP-07.
-2. BE: import validasi/pratinjau → terapkan dalam satu transaksi + audit → test IMP/IE-14.
-3. FE: `make gen-client` → layar `/admin/data-transfer` (export, template, unggah, pratinjau, terapkan, riwayat).
-4. Docs: `TECHNICAL.md` (endpoint, kode error, config), `deploy/README.md` (alur isi master produksi saat go-live).
+1. BE: migrasi (`data_imports`, `must_change_password`) → ganti password sendiri + blokir `PASSWORD_CHANGE_REQUIRED` (IMP-12a/b) → test.
+2. BE: `services/data_transfer.py` (export + template) → test round-trip + EXP-07.
+3. BE: import validasi/pratinjau → terapkan dalam satu transaksi + audit → test IMP/IE-14.
+4. FE: `make gen-client` → layar `/admin/data-transfer` (export, template, unggah, pratinjau, terapkan, riwayat) + layar "Ganti password" (wajib saat login pertama, juga dari menu profil).
+5. Docs: `TECHNICAL.md` (endpoint, kode error, config), `deploy/README.md` (alur isi master produksi saat go-live).
