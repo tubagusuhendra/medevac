@@ -1,6 +1,6 @@
-# Spec — Export / Import data (master data dan migrasi lingkungan)
+# Spec — Export / Import data (master data) dan Export laporan
 
-Status: **DISETUJUI** (keputusan Q9–Q13 di §6) · Tiket: P1.14 (`docs/NEXT_TICKETS.md`) · Requirement induk: ADM-02..11, ADM-15, RPT-01.
+Status: **DISETUJUI** (keputusan Q9–Q13 di §7) · Tiket: P1.14 master, P1.16 laporan (`docs/NEXT_TICKETS.md`) · Requirement induk: ADM-02..11, ADM-15, RPT-01.
 
 ## 1. Tujuan dan batas
 
@@ -15,7 +15,7 @@ Produksi butuh cara memindahkan dan memelihara **master data** tanpa SQL manual:
 | Data | Kenapa tidak lewat export/import aplikasi | Jalannya |
 | --- | --- | --- |
 | Kasus, event, work log, audit, catatan klinis, lampiran | Event dan audit **append-only** (CLAUDE.md aturan 8); impor kasus bisa memalsukan riwayat medis dan jejak audit | Tidak bisa diimpor. Backup/restore utuh: `pg_dump` + mirror bucket MinIO (`deploy/backup.sh`, P1.15) |
-| Laporan kasus untuk dibaca (Excel/PDF) | Sudah ada jalurnya, dengan redaksi per role | `POST /reports/export` (RPT-01, P1.05), tercatat audit `EXPORT_REPORT` |
+| Laporan kasus untuk dibaca (Excel/PDF) | Bukan master; isinya hasil query dengan redaksi per role | Export laporan §6 (hanya export, tidak ada import) |
 | Password, hash password, refresh token, kunci JWT, kredensial MinIO | Rahasia (CLAUDE.md aturan 5, 6) | Tidak pernah diekspor/diimpor. Pengguna baru memakai password default dari config lalu wajib menggantinya sendiri (IMP-12) |
 | Data kasus sintetis staging → produksi | Aturan 13: produksi data nyata, staging data sintetis | Dilarang. Hanya master yang dipindah |
 
@@ -135,7 +135,41 @@ Perangkat → Pengguna → Jadwal dokter.
 - Migrasi baru: tabel `data_imports` (IE-12) dan kolom `users.must_change_password boolean NOT NULL DEFAULT false` (IMP-12).
 - Config baru: `IMPORT_DEFAULT_PASSWORD`, `IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS` (di `.env.example`, compose, CI).
 
-## 6. Keputusan yang dibutuhkan
+## 6. Export laporan (Reports)
+
+### 6.1 Kondisi sekarang (dicek di kode, 7 Des 2026)
+
+| Bagian | Keadaan | Masalah |
+| --- | --- | --- |
+| `GET /v1/reports/cases`, `/evacuations`, `/referrals` (`api/v1/reports.py`, `repositories/reports.py`) | Satu query `ORDER BY created_at DESC LIMIT 1000`, **tanpa pagination** | Lebih dari 1000 kasus dalam periode → baris lama **hilang tanpa pemberitahuan** |
+| Evacuation & Referral | Disaring di Python **setelah** `LIMIT 1000` | Evakuasi/rujukan di luar 1000 kasus terbaru tidak muncul walau ada |
+| Filter kasus laporan | Hanya cakupan kapal + periode + prioritas | **Draft Site Medic yang belum dikirim dan draft yang dihapus (`deleted_at`) ikut terhitung** di tabel dan KPI (beda dengan `GET /cases`) |
+| Tombol Export Excel | Hanya mencatat audit (`POST /reports/export`) | **Tidak ada file yang diunduh** |
+| Tombol Export PDF / Print | Audit + `window.print()` | Mencetak halaman, terpotong pada baris yang sudah dimuat |
+
+### 6.2 Requirement
+
+| ID | Requirement |
+| --- | --- |
+| RX-01 | Export file per laporan dari layar Reports: Case Report (RPT-03), Evacuation Report (RPT-04), Hospital Referral (RPT-08), Ringkasan KPI (RPT-02); SLA Report (RPT-05/06) menyusul P1.04/P1.05. Format **`.xlsx`** (sama dengan master, Q10). PDF tetap lewat Print browser. |
+| RX-02 | Isi file = **semua baris** sesuai filter yang aktif di layar (periode, kapal, prioritas), bukan hanya halaman yang tampil. Batas keras 50.000 baris (config `REPORT_EXPORT_MAX_ROWS`); di atasnya → 422 `EXPORT_TOO_LARGE` "Persempit periode". |
+| RX-03 | Redaksi sama dengan tabel di layar dan dikerjakan di **query backend** (RPT-09): Viewer tanpa nama pasien, NIP, dan isi klinis; kolomnya tidak ada di file (bukan dikosongkan). Ditest per role. |
+| RX-04 | Sheet `_filter` di file: filter yang dipakai, waktu ekspor (UTC + WIB), pelaku, role, jumlah baris. Header kolom bahasa Indonesia sesuai label layar; kode status ditulis dengan label UI (`TECHNICAL.md` §5). Waktu ditulis WIB (`Asia/Jakarta`) dengan format tanggal Excel, bukan teks. |
+| RX-05 | Audit `EXPORT_REPORT` dicatat **oleh backend saat file dibuat** (laporan, format, filter, jumlah baris, checksum), bukan oleh panggilan terpisah dari FE. `POST /reports/export` tetap untuk Print. |
+| RX-06 | Perlindungan formula injection sama dengan EXP-05. File dikirim `Content-Disposition: attachment`, `Cache-Control: no-store`; tidak disimpan di server. |
+| RX-07 | Nama file: `medevac-<laporan>-<since>_<until>-<YYYYMMDD-HHMM>.xlsx`. |
+| RX-08 | Hak akses = hak baca laporan (Alarm Center, Viewer; cakupan kapal). Role lain 403. |
+
+### 6.3 Pagination tabel laporan (perbaikan bersama RX)
+
+| ID | Requirement |
+| --- | --- |
+| RP-01 | `GET /reports/cases`, `/evacuations`, `/referrals` pakai cursor yang sama dengan `GET /cases` (`created_at` + `id`, `limit` default 50, maks 100, `meta.next_cursor`). `LIMIT 1000` diam-diam dihapus. |
+| RP-02 | Filter evakuasi/rujukan dipindah ke SQL (`evacuation_status <> 'NOT_STARTED'`, `evacuation->>'hospital' IS NOT NULL`) sebelum paging, agar tidak ada baris hilang. |
+| RP-03 | Laporan hanya memuat kasus yang **sudah dikirim** dan **tidak dihapus** (`submitted_at IS NOT NULL AND deleted_at IS NULL`), di tabel, KPI, dan export. |
+| RP-04 | Tiap tabel menampilkan total baris sesuai filter (query count yang sama, seperti `GET /cases/counts`) dan tombol "Muat lebih banyak". |
+
+## 7. Keputusan yang dibutuhkan
 
 | # | Pertanyaan | Keputusan |
 | --- | --- | --- |
@@ -145,10 +179,11 @@ Perangkat → Pengguna → Jadwal dokter.
 | Q12 | Password pengguna baru dari impor? | **Diputuskan: password default dulu, lalu diganti sendiri oleh user** (IMP-12, 12a, 12b) |
 | Q13 | Persetujuan orang kedua sebelum impor? | **Diputuskan: tidak perlu**; cukup pratinjau + audit |
 
-## 7. Rencana kerja (setelah spec disetujui)
+## 8. Rencana kerja (setelah spec disetujui)
 
 1. BE: migrasi (`data_imports`, `must_change_password`) → ganti password sendiri + blokir `PASSWORD_CHANGE_REQUIRED` (IMP-12a/b) → test.
 2. BE: `services/data_transfer.py` (export + template) → test round-trip + EXP-07.
 3. BE: import validasi/pratinjau → terapkan dalam satu transaksi + audit → test IMP/IE-14.
 4. FE: `make gen-client` → tombol Export/Import + dialog pratinjau di `ResourceScreen` (semua menu master + Users) + layar "Ganti password" (wajib saat login pertama, juga dari menu profil).
-5. Docs: `TECHNICAL.md` (endpoint, kode error, config), `deploy/README.md` (alur isi master produksi saat go-live).
+5. Laporan (P1.16): RP-03 (bug draft di laporan) → RP-01/02 pagination + count → RX export `.xlsx` per laporan → FE tombol Export Excel mengunduh file + "Muat lebih banyak".
+6. Docs: `TECHNICAL.md` (endpoint, kode error, config), `deploy/README.md` (alur isi master produksi saat go-live).
