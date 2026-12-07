@@ -470,7 +470,7 @@ function Evacuation({ detail: d, state: c }: Props) {
 }
 
 /** GEO-50: case location vs the vessel's last position. A flag for the operator, never a block. */
-function GeoCheck({ detail: d }: Props) {
+function GeoCheck({ detail: d }: { detail: CaseDetail }) {
   const g = d.geo_check
   if (!g) return null
   const weak = g.source === 'IP_LOCATION' || g.source === 'MANUAL'

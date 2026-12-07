@@ -227,6 +227,14 @@ describe('GPS Location (SM-29, docs/specs/GPS_LOCATION.md)', () => {
     expect(await screen.findByText(msg)).toBeInTheDocument()
   })
 
+  it('plain HTTP: explains geolocation needs HTTPS, does not call the API', async () => {
+    const get = stubGeo((ok) => ok(fix(8)))
+    vi.stubGlobal('isSecureContext', false)
+    await userEvent.click(await open())
+    expect(get).not.toHaveBeenCalled()
+    expect(screen.getAllByText(/hanya tersedia lewat HTTPS/).length).toBeGreaterThan(0)
+  })
+
   it('a point picked on the map or typed is MANUAL without accuracy', async () => {
     stubGeo((ok) => ok(fix(8)))
     await userEvent.click(await open())

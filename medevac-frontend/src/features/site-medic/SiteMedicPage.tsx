@@ -84,6 +84,7 @@ const GEO_ERRORS: Record<number, string> = {
   3: 'Lokasi tidak didapat dalam 15 detik. Coba lagi atau isi manual.',
 }
 const GPS_SOURCES = ['BROWSER_GPS', 'MOBILE_GPS']
+const INSECURE_MSG = 'Ambil lokasi otomatis hanya tersedia lewat HTTPS. Isi koordinat manual atau klik titik di peta.'
 
 type Chip = 'All' | 'Editable' | 'Pending' | 'Locked'
 const isLocked = (c: CaseOut) => c.operational_status === 'RESOLVED' || c.operational_status === 'CLOSED'
@@ -165,6 +166,8 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
   useEffect(() => reset(toForm(detail), { keepDirtyValues: true }), [detail, reset])
 
   const phone = useIsPhone()
+  // Browsers only expose geolocation on HTTPS or localhost; on plain HTTP the map + manual input still work.
+  const insecure = window.isSecureContext === false
   const [locating, setLocating] = useState(false)
   const c = fromApi(detail)
   const ro = !editableBySiteMedic(c)
@@ -215,6 +218,7 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
 
   const dirty = { shouldDirty: true }
   function locate() {
+    if (insecure) return pushToast(INSECURE_MSG)
     if (!navigator.geolocation) return pushToast('Browser tidak mendukung lokasi.')
     setLocating(true)
     navigator.geolocation.getCurrentPosition(
@@ -333,7 +337,9 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
         <div className="mt-3">
           <LocationMap lat={numOrNull(gLat)} lng={numOrNull(gLng)} accuracyM={acc} onPick={ro ? undefined : setManual} />
         </div>
-        <p className="mt-2 text-xs text-label">Lokasi dari browser/IP bisa kurang akurat; sumber lokasi ikut dicatat.</p>
+        <p className="mt-2 text-xs text-label">
+          {insecure ? INSECURE_MSG : 'Lokasi dari browser/IP bisa kurang akurat; sumber lokasi ikut dicatat.'}
+        </p>
       </Section>
 
       <Section title="Field Situation">
