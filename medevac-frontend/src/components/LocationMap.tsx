@@ -89,7 +89,7 @@ export function LocationMap({ lat, lng, accuracyM, onPick, height = 'h-60 max-md
       <div ref={box} role="region" aria-label="Peta lokasi" className={`${height} z-0 w-full rounded-lg bg-slate-200`} />
       {tilesFailed && <p className="mt-1 text-xs text-amber-700">Peta tidak dapat dimuat (koneksi). Koordinat tetap tersimpan.</p>}
       <a href={osmLink(lat, lng)} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-xs text-primary underline">
-        Buka di OpenStreetMap
+        Buka di Map
       </a>
     </div>
   )

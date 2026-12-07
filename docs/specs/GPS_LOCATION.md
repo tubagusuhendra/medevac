@@ -50,7 +50,7 @@ ID baru `GEO-xx` (turunan SM-29). Bila disetujui, dipindah ke REQUIREMENTS §4.3
 | GEO-12 | Atribusi "© OpenStreetMap contributors" (link ke `https://www.openstreetmap.org/copyright`) selalu terlihat di pojok kanan bawah, tidak tertutup UI. | Wajib (policy OSMF) |
 | GEO-13 | Tile gagal dimuat → peta tetap menampilkan marker di latar abu-abu + teks "Peta tidak dapat dimuat (koneksi). Koordinat tetap tersimpan." Tidak memblokir simpan/submit. | Wajib |
 | GEO-14 | Dipakai di: SM bagian GPS Location (tinggi 240 px), AC tab Assessment (di bawah KvCard GPS), AC tab Evacuation "Peta Lokasi Pasien" (ganti placeholder teks), Doctor tab yang menampilkan GPS (read-only). Bingkai ponsel: lebar penuh, tinggi 200 px. | Wajib |
-| GEO-15 | Link "Buka di OpenStreetMap" (`https://www.openstreetmap.org/?mlat=..&mlon=..#map=15/..`, `target=_blank rel=noopener`). | Bagus |
+| GEO-15 | Link "Buka di Map" (`https://www.openstreetmap.org/?mlat=..&mlon=..#map=15/..`, `target=_blank rel=noopener`). | Bagus |
 | GEO-16 | Tidak ada prefetch/unduh area tile, tidak ada mode offline tile. | Wajib (policy OSMF) |
 
 ### 3.3 Validasi backend (`GeoSection`)
