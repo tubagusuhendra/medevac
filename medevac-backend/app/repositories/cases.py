@@ -8,7 +8,7 @@ from sqlalchemy import ColumnElement, Select, select, true, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.core.request_id import request_id_ctx
-from app.models.access import UserRoleScope, Vessel
+from app.models.access import UserRoleScope
 from app.models.cases import (
     Case,
     CaseEvent,
@@ -17,7 +17,6 @@ from app.models.cases import (
     MedevacRequest,
     OutboxEvent,
     RefCode,
-    VesselContact,
 )
 
 ACTIVE_ASSIGNMENT = ("ASSIGNED", "ACCEPTED", "IN_CONSULTATION")
@@ -31,26 +30,6 @@ def in_scope(
     """Same rule as `Principal.can_see_vessel`: NULL scope vessel = all vessels. Rows with
     an unknown vessel (NULL) are therefore visible only to all-vessel scopes."""
     return true() if scope.vessel_id is None else col == scope.vessel_id
-
-
-def list_vessels(db: Session, scope: UserRoleScope, phone: str | None) -> list[Vessel]:
-    q = select(Vessel).where(in_scope(Vessel.id, scope)).order_by(Vessel.code)
-    if phone:
-        q = q.where(
-            Vessel.id.in_(
-                select(VesselContact.vessel_id).where(
-                    VesselContact.phone == phone, VesselContact.active
-                )
-            )
-        )
-    return list(db.scalars(q))
-
-
-def list_ref_codes(db: Session, group: str | None) -> list[RefCode]:
-    q = select(RefCode).where(RefCode.active).order_by(RefCode.code_group, RefCode.sort_order)
-    if group:
-        q = q.where(RefCode.code_group == group)
-    return list(db.scalars(q))
 
 
 def is_ref_code(db: Session, group: str, code: str) -> bool:
@@ -116,6 +95,10 @@ def list_case_events(db: Session, case_id: uuid.UUID) -> list[CaseEvent]:
             .order_by(CaseEvent.event_at, CaseEvent.entered_at)
         )
     )
+
+
+def get_cases(db: Session, ids: list[uuid.UUID]) -> list[Case]:
+    return list(db.scalars(select(Case).where(Case.id.in_(ids)))) if ids else []
 
 
 def has_active_assignment(db: Session, case_id: uuid.UUID) -> bool:

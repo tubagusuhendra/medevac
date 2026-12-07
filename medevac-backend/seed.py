@@ -30,6 +30,17 @@ REF_CODES = [
     ("MEASURE", "TEMP", "Suhu (°C)", 5),
     ("MEASURE", "RR", "Laju napas (x/mnt)", 6),
     ("MEASURE", "PAIN", "Skala nyeri (0-10)", 7),
+    # TODO(SOP): referral facility types and capabilities to be confirmed by PJ Klinik.
+    ("FACILITY_TYPE", "GENERAL_A", "RS Umum Kelas A", 1),
+    ("FACILITY_TYPE", "GENERAL_B", "RS Umum Kelas B", 2),
+    ("FACILITY_TYPE", "GENERAL_C", "RS Umum Kelas C", 3),
+    ("FACILITY_TYPE", "SPECIALTY", "RS Khusus", 4),
+    ("FACILITY_TYPE", "CLINIC", "Klinik", 5),
+    ("FACILITY_CAPABILITY", "ICU", "ICU", 1),
+    ("FACILITY_CAPABILITY", "TRAUMA", "Trauma", 2),
+    ("FACILITY_CAPABILITY", "ORTHO_SURGERY", "Bedah ortopedi", 3),
+    ("FACILITY_CAPABILITY", "HYPERBARIC", "Hiperbarik", 4),
+    ("FACILITY_CAPABILITY", "BURNS", "Luka bakar", 5),
 ]
 
 # username, full name, role, vessel index (None = all vessels)
@@ -83,9 +94,13 @@ def seed(conn: Connection, password: str) -> None:
         ins(conn, "duty_shifts", doctor_id=user_ids[username], starts_at=shift_start,
             ends_at=shift_start + timedelta(days=7), duty_type=duty)  # fmt: skip
 
-    for i in (1, 2):
+    for i, (city, caps) in enumerate(
+        [("Balikpapan", ["ICU", "TRAUMA"]), ("Balikpapan", ["ICU", "TRAUMA", "ORTHO_SURGERY"]),
+         ("Samarinda", ["HYPERBARIC"])], start=1,
+    ):  # fmt: skip
         rs = ins(conn, "referral_facilities", code=f"RS-00{i}", name=f"[RS Rujukan {i}]",
-                 facility_type="RS_UMUM", has_emergency=True, has_helipad=i == 1)  # fmt: skip
+                 facility_type="GENERAL_B", city=city, has_emergency=True, has_helipad=i == 2,
+                 capabilities=caps, active=i != 3)  # fmt: skip
         ins(
             conn, "referral_facility_contacts", facility_id=rs, name="[IGD]", phone=f"+62-000-90{i}"
         )

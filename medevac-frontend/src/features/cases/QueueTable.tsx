@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useCaseAction, useOpenCase, usePriorities, useVessels, type CaseOut, type IntakeOut } from './api'
-import { CHANNEL_LABEL, PRIORITY_CLASS, STATUS_LABEL, elapsed } from './labels'
+import { ASSIGNMENT_LABEL, CHANNEL_LABEL, PRIORITY_CLASS, STATUS_LABEL, elapsed } from './labels'
 
 const control = 'h-9 rounded-md border border-line bg-white px-3 text-sm'
 const btn = 'h-9 rounded-md px-3 text-sm font-semibold whitespace-nowrap disabled:opacity-60'
@@ -55,6 +55,7 @@ function IntakeRow({ row: r, now, onError }: RowProps<IntakeOut>) {
       <td className={cell}>{none}</td>
       <td className={cell}>Laporan masuk</td>
       <td className={`${cell} pic-col`}>{none}</td>
+      <td className={cell}>{none}</td>
       <td className={`${cell} text-right font-semibold text-warn tabular-nums`}>{elapsed(r.reported_at, now)}</td>
       <td className={last}>
         <button
@@ -118,8 +119,18 @@ function CaseRow({ row: c, now, onError, priority, selected, onSelect }: CaseRow
       </td>
       <td className={cell}>{STATUS_LABEL[s]}</td>
       <td className={`${cell} pic-col`}>{c.pic?.full_name ?? none}</td>
+      <td className={cell}>
+        {c.doctor ? (
+          <>
+            {c.doctor.full_name}
+            <span className="block text-xs text-muted">{ASSIGNMENT_LABEL[c.doctor.status]}</span>
+          </>
+        ) : (
+          none
+        )}
+      </td>
       <td className={`${cell} text-right tabular-nums ${waiting ? 'font-semibold text-warn' : ''}`}>
-        {c.reported_at ? elapsed(c.reported_at, now) : '—'}
+        {c.reported_at ? elapsed(c.reported_at, now, c.closed_at) : '—'}
       </td>
       <td className={last}>
         {s === 'AWAITING_PIC' && (
@@ -164,6 +175,7 @@ export function QueueTable({
   const head = 'px-2 py-2.5 font-semibold'
   return (
     // With the side panel open the PIC column is shown in the panel instead, until the screen is wide.
+    // The doctor column stays: Alarm Center scans it for cases still waiting on a doctor.
     <table
       className={`w-full min-w-160 border-collapse text-sm ${narrow ? 'max-2xl:[&_.pic-col]:hidden' : ''}`}
     >
@@ -175,6 +187,7 @@ export function QueueTable({
           <th scope="col" className={head}>Prioritas</th>
           <th scope="col" className={head}>Status</th>
           <th scope="col" className={`${head} pic-col`}>PIC</th>
+          <th scope="col" className={head}>Dokter</th>
           <th scope="col" className={`${head} text-right`}>Durasi</th>
           <th scope="col" className={`${head} pr-5`}>
             <span className="sr-only">Aksi</span>

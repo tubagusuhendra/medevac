@@ -57,7 +57,8 @@ CREATE TABLE vessels (
   timezone text NOT NULL,
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by uuid REFERENCES users(id)
 );
 
 CREATE TABLE vessel_contacts (               -- columns inferred (used for vessel suggestion by phone)
@@ -69,6 +70,7 @@ CREATE TABLE vessel_contacts (               -- columns inferred (used for vesse
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX ix_vessel_contacts_phone ON vessel_contacts (phone);
+CREATE INDEX ix_vessel_contacts_vessel ON vessel_contacts (vessel_id);
 
 CREATE TABLE user_role_scopes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
