@@ -331,7 +331,7 @@ Guard dari `[RT]`: CLAIM hanya bila belum ada PIC; MARK_READY hanya PIC, tidak a
 | RPT-07 | Keterlambatan dan tindak lanjut: Kasus, Tahap, Lewat target, Penyebab, PIC koreksi, Tenggat (`sla_reviews`). | MK | S2+ |
 | RPT-08 | Hospital Referral: Case #, Patient, Hospital, Contact, Referral Status, Handover Time. | WEB | S2+ |
 | RPT-09 | Laporan = query terpisah per role (bukan kolom disembunyikan di UI). Viewer: tanpa identitas pasien dan isi klinis (kolom Patient/NIP tidak dikirim). | RT | S2+ |
-| RPT-10 | Export `.xlsx` per laporan (semua baris sesuai filter, maks 50.000), redaksi per role di backend, audit oleh backend; tabel laporan berpaginasi dengan total; laporan hanya kasus terkirim dan tidak terhapus. Detail RX/RP di `docs/specs/DATA_EXPORT_IMPORT.md` §6. | USULAN | Sebelum go-live (P1.16) |
+| RPT-10 | Export `.xlsx` per laporan (semua baris sesuai filter + pencarian, maks 50.000), redaksi per role di backend, audit oleh backend. Detail RX di `docs/specs/DATA_EXPORT_IMPORT.md` §6. | USULAN | Sebelum go-live (P1.16) |
 
 ---
 

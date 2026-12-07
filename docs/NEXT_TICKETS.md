@@ -4,7 +4,7 @@ Disusun 5 Des 2026 dari sisa pekerjaan di `STATUS.md`, `TECHNICAL.md`, dan `REQU
 ID baru memakai awalan `P1.xx`. Status: **Siap** = bisa dikerjakan sekarang, **K** = tertahan keputusan (lihat bagian A).
 
 Urutan yang disarankan: P1.01 → P1.02 → P1.03 → P1.06 → P1.09, sambil keputusan di bagian A dikumpulkan.
-Sebelum go-live produksi wajib: P1.14 (isi master produksi), P1.15 (backup lengkap), P1.16 (export + pagination laporan).
+Sebelum go-live produksi wajib: P1.14 (isi master produksi), P1.15 (backup lengkap), P1.16 (export laporan), P1.17 (pagination laporan).
 
 ---
 
@@ -129,7 +129,7 @@ CLAUDE.md aturan 10: catatan yang sudah dikirim tidak boleh diubah; koreksi lewa
 
 - Backend mencatat waktu per tahap kasus (dari `case_events`): response, review, decision, evakuasi, handover.
 - `/v1/reports`: rata-rata waktu per tahap, SLA Report (Tercapai/Terlambat/Tidak Berlaku), 6 KPI yang masih kosong.
-- Export Excel dan pagination: dipindah ke P1.16.
+- Export Excel: P1.16. Pagination dan pencarian: P1.17.
 
 ### P1.06 Audit Trail IP dan Device — Siap
 
@@ -175,13 +175,17 @@ Spec: `docs/specs/DATA_EXPORT_IMPORT.md` (requirement EXP-xx, IMP-xx, IE-xx).
 - Tidak termasuk: kasus/event/audit/RME/lampiran (append-only, tidak bisa diimpor), password/token (tidak pernah diekspor).
 - Selesai bila: round-trip export → import = 0 perubahan, transaksi gagal di tengah = DB tidak berubah, non-Admin 403, tidak ada kolom rahasia di file, file berbahaya (makro, zip bomb, formula) ditolak, tombol Export/Import + dialog pratinjau di semua menu master (`ResourceScreen`) + OpenAPI dengan contoh.
 
-### P1.16 Export laporan + pagination Reports — Siap · **wajib sebelum go-live produksi**
+### P1.16 Export laporan — Siap setelah P1.17 · **wajib sebelum go-live produksi**
 
-Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-xx, RP-xx).
-- **Bug sekarang:** laporan ikut menghitung draft Site Medic yang belum dikirim dan draft terhapus; tabel dipotong diam-diam di 1000 kasus (evakuasi/rujukan disaring setelah potongan); tombol Export Excel hanya mencatat audit tanpa file.
-- Pagination cursor + total per tabel (seperti My cases), filter evakuasi/rujukan di SQL.
-- Export `.xlsx` per laporan (Case, Evacuation, Referral, KPI) berisi semua baris sesuai filter (maks 50.000), redaksi Viewer di query backend, audit `EXPORT_REPORT` dicatat backend saat file dibuat.
-- Selesai bila: draft/terhapus tidak muncul di laporan dan KPI (test), >1000 kasus tetap lengkap lewat paging dan export, file Viewer tidak punya kolom identitas pasien, audit berisi filter + jumlah + checksum.
+Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-xx).
+- Sekarang tombol Export Excel di Reports hanya mencatat audit, tanpa file.
+- Export `.xlsx` per laporan (Case, Evacuation, Referral, KPI) berisi semua baris sesuai filter + pencarian (maks 50.000), redaksi Viewer di query backend, audit `EXPORT_REPORT` dicatat backend saat file dibuat.
+- Selesai bila: file Viewer tidak punya kolom identitas pasien, isi file = total di layar, audit berisi filter + jumlah + checksum.
+
+### P1.17 Pagination dan pencarian Reports — dikerjakan di `feat/my-cases-paging`
+
+- Bug: laporan ikut menghitung draft belum dikirim + draft terhapus; tabel dipotong diam-diam di 1000 kasus; evakuasi/rujukan disaring setelah potongan.
+- Cursor paging + total per tabel + "Muat lebih banyak", pencarian (no. case, nama pasien, site; Viewer hanya no. case), filter evakuasi/rujukan di SQL.
 
 ### P1.15 Backup dan restore lengkap (DB + lampiran) — Siap · **wajib sebelum go-live produksi**
 

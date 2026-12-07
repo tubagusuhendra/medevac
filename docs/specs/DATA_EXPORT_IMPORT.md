@@ -152,7 +152,7 @@ Perangkat → Pengguna → Jadwal dokter.
 | ID | Requirement |
 | --- | --- |
 | RX-01 | Export file per laporan dari layar Reports: Case Report (RPT-03), Evacuation Report (RPT-04), Hospital Referral (RPT-08), Ringkasan KPI (RPT-02); SLA Report (RPT-05/06) menyusul P1.04/P1.05. Format **`.xlsx`** (sama dengan master, Q10). PDF tetap lewat Print browser. |
-| RX-02 | Isi file = **semua baris** sesuai filter yang aktif di layar (periode, kapal, prioritas), bukan hanya halaman yang tampil. Batas keras 50.000 baris (config `REPORT_EXPORT_MAX_ROWS`); di atasnya → 422 `EXPORT_TOO_LARGE` "Persempit periode". |
+| RX-02 | Isi file = **semua baris** sesuai filter dan pencarian yang aktif di layar (periode, kapal, prioritas, kata cari), bukan hanya halaman yang tampil. Batas keras 50.000 baris (config `REPORT_EXPORT_MAX_ROWS`); di atasnya → 422 `EXPORT_TOO_LARGE` "Persempit periode". |
 | RX-03 | Redaksi sama dengan tabel di layar dan dikerjakan di **query backend** (RPT-09): Viewer tanpa nama pasien, NIP, dan isi klinis; kolomnya tidak ada di file (bukan dikosongkan). Ditest per role. |
 | RX-04 | Sheet `_filter` di file: filter yang dipakai, waktu ekspor (UTC + WIB), pelaku, role, jumlah baris. Header kolom bahasa Indonesia sesuai label layar; kode status ditulis dengan label UI (`TECHNICAL.md` §5). Waktu ditulis WIB (`Asia/Jakarta`) dengan format tanggal Excel, bukan teks. |
 | RX-05 | Audit `EXPORT_REPORT` dicatat **oleh backend saat file dibuat** (laporan, format, filter, jumlah baris, checksum), bukan oleh panggilan terpisah dari FE. `POST /reports/export` tetap untuk Print. |
@@ -160,14 +160,11 @@ Perangkat → Pengguna → Jadwal dokter.
 | RX-07 | Nama file: `medevac-<laporan>-<since>_<until>-<YYYYMMDD-HHMM>.xlsx`. |
 | RX-08 | Hak akses = hak baca laporan (Alarm Center, Viewer; cakupan kapal). Role lain 403. |
 
-### 6.3 Pagination tabel laporan (perbaikan bersama RX)
+### 6.3 Prasyarat
 
-| ID | Requirement |
-| --- | --- |
-| RP-01 | `GET /reports/cases`, `/evacuations`, `/referrals` pakai cursor yang sama dengan `GET /cases` (`created_at` + `id`, `limit` default 50, maks 100, `meta.next_cursor`). `LIMIT 1000` diam-diam dihapus. |
-| RP-02 | Filter evakuasi/rujukan dipindah ke SQL (`evacuation_status <> 'NOT_STARTED'`, `evacuation->>'hospital' IS NOT NULL`) sebelum paging, agar tidak ada baris hilang. |
-| RP-03 | Laporan hanya memuat kasus yang **sudah dikirim** dan **tidak dihapus** (`submitted_at IS NOT NULL AND deleted_at IS NULL`), di tabel, KPI, dan export. |
-| RP-04 | Tiap tabel menampilkan total baris sesuai filter (query count yang sama, seperti `GET /cases/counts`) dan tombol "Muat lebih banyak". |
+Pagination, pencarian, dan perbaikan filter laporan (draft/terhapus tidak ikut, filter evakuasi/rujukan di SQL)
+dikerjakan terpisah di branch `feat/my-cases-paging` (tiket P1.17). Export memakai query yang sama dengan tabel
+(filter + pencarian), hanya tanpa batas halaman.
 
 ## 7. Keputusan yang dibutuhkan
 
@@ -185,5 +182,5 @@ Perangkat → Pengguna → Jadwal dokter.
 2. BE: `services/data_transfer.py` (export + template) → test round-trip + EXP-07.
 3. BE: import validasi/pratinjau → terapkan dalam satu transaksi + audit → test IMP/IE-14.
 4. FE: `make gen-client` → tombol Export/Import + dialog pratinjau di `ResourceScreen` (semua menu master + Users) + layar "Ganti password" (wajib saat login pertama, juga dari menu profil).
-5. Laporan (P1.16): RP-03 (bug draft di laporan) → RP-01/02 pagination + count → RX export `.xlsx` per laporan → FE tombol Export Excel mengunduh file + "Muat lebih banyak".
+5. Laporan (P1.16, setelah P1.17 di-merge): RX export `.xlsx` per laporan → FE tombol Export Excel mengunduh file.
 6. Docs: `TECHNICAL.md` (endpoint, kode error, config), `deploy/README.md` (alur isi master produksi saat go-live).
