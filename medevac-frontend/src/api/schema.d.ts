@@ -166,7 +166,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Antrean kasus dalam cakupan (+ draft milik sendiri) */
+        /**
+         * Antrean kasus dalam cakupan (+ draft milik sendiri)
+         * @description `meta.counts` = all/editable/pending/locked for the same status + q (chip badges);
+         *     `meta.total` = rows of this list (= counts of the chosen group).
+         */
         get: operations["list_cases_v1_cases_get"];
         put?: never;
         /** Buka kasus dari laporan masuk (Alarm Center) */
@@ -188,23 +192,6 @@ export interface paths {
         put?: never;
         /** New Emergency Case: draft Site Medic (A1) */
         post: operations["create_draft_v1_cases_drafts_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/cases/counts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Jumlah kasus per grup (badge My cases) */
-        get: operations["count_cases_v1_cases_counts_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1080,19 +1067,6 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
-        /** ApiResponse[CaseCountsOut] */
-        ApiResponse_CaseCountsOut_: {
-            /**
-             * Success
-             * @default true
-             */
-            success: boolean;
-            /** Request Id */
-            request_id: string;
-            data?: components["schemas"]["CaseCountsOut"] | null;
-            meta?: components["schemas"]["PageMeta"] | null;
-            error?: components["schemas"]["ErrorBody"] | null;
-        };
         /** ApiResponse[CaseDetailOut] */
         ApiResponse_CaseDetailOut_: {
             /**
@@ -1903,35 +1877,6 @@ export interface components {
              * @description UPDATE_EVACUATION
              */
             evacuation_status?: ("NOT_STARTED" | "AWAITING_CLINICAL_DECISION" | "REQUESTED" | "ASSET_ASSIGNED" | "EN_ROUTE" | "PATIENT_PICKED_UP" | "ARRIVED_AT_HOSPITAL" | "HANDOVER_COMPLETED") | null;
-        };
-        /**
-         * CaseCountsOut
-         * @description Totals of the same set `GET /cases` lists; `all` = editable + pending + locked.
-         */
-        CaseCountsOut: {
-            /**
-             * All
-             * @example 57
-             */
-            all: number;
-            /**
-             * Editable
-             * @description Draft / Pending Information
-             * @example 3
-             */
-            editable: number;
-            /**
-             * Pending
-             * @description Sedang diproses
-             * @example 12
-             */
-            pending: number;
-            /**
-             * Locked
-             * @description Resolved / Closed
-             * @example 42
-             */
-            locked: number;
         };
         /** CaseCreateIn */
         CaseCreateIn: {
@@ -3082,12 +3027,28 @@ export interface components {
             /** Contacts */
             contacts: components["schemas"]["ContactOut"][];
         };
-        /** PageMeta */
+        /**
+         * PageMeta
+         * @description Cursor pagination for every list. `total`/`counts` are filled on the first page only
+         *     (request without `cursor`), so polling later pages costs no extra count query.
+         */
         PageMeta: {
             /** Next Cursor */
             next_cursor?: string | null;
             /** Limit */
             limit: number;
+            /**
+             * Total
+             * @description Baris sesuai filter, semua halaman
+             */
+            total?: number | null;
+            /**
+             * Counts
+             * @description Jumlah per grup/chip untuk filter yang sama, tanpa filter grup
+             */
+            counts?: {
+                [key: string]: number;
+            } | null;
         };
         /** PasswordIn */
         PasswordIn: {
@@ -4123,7 +4084,7 @@ export interface operations {
                 status?: ("NEW" | "ASSIGNED" | "PENDING_INFORMATION" | "ESCALATED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED")[] | null;
                 /** @description No. kasus, nama pasien, atau lokasi */
                 q?: string | null;
-                /** @description Grup chip My cases; sama dengan GET /cases/counts */
+                /** @description Grup chip My cases; jumlahnya ada di meta.counts (halaman pertama) */
                 group?: ("EDITABLE" | "PENDING" | "LOCKED") | null;
                 /** @description next_cursor dari halaman sebelumnya */
                 cursor?: string | null;
@@ -4204,38 +4165,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_CaseDetailOut_"];
-                };
-            };
-        };
-    };
-    count_cases_v1_cases_counts_get: {
-        parameters: {
-            query?: {
-                /** @description No. kasus, nama pasien, atau lokasi */
-                q?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponse_CaseCountsOut_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5584,6 +5513,11 @@ export interface operations {
                 since?: string | null;
                 until?: string | null;
                 priority_code?: ("P1" | "P2" | "P3" | "P4") | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -5617,6 +5551,11 @@ export interface operations {
                 vessel_id?: string | null;
                 since?: string | null;
                 until?: string | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -5650,6 +5589,11 @@ export interface operations {
                 vessel_id?: string | null;
                 since?: string | null;
                 until?: string | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;

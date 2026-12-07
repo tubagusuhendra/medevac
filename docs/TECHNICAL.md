@@ -94,7 +94,7 @@ Semua endpoint JSON (kecuali `/health`, `/.well-known/jwks.json`, unduhan file) 
 | `success` | bool | `true` bila 2xx |
 | `request_id` | string | Sama dengan header `X-Request-ID` |
 | `data` | object/array/null | Payload; `null` bila error |
-| `meta` | object/null | Pagination: `next_cursor`, `limit` |
+| `meta` | object/null | Pagination: `next_cursor`, `limit`; halaman pertama (tanpa `cursor`) juga `total` (baris sesuai filter) dan, bila list punya grup/chip, `counts` (jumlah per grup, mis. My cases `all/editable/pending/locked`). Tidak ada endpoint `/counts` terpisah |
 | `error` | object/null | `code`, `message`, `details[]` (`field`, `message`) |
 
 Contoh error:

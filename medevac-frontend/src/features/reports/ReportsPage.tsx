@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
-import { api, unwrap } from '../../api/client'
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
+import { api, unwrap, unwrapPage, type Page } from '../../api/client'
 import { DataTable } from '../../components/DataTable'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { PRIORITY, STATUS, type DisplayStatus, type Priority } from '../../components/tokens'
@@ -18,6 +18,44 @@ function useReport<T>(path: string, params: Record<string, string | undefined>) 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- one tiny generic fetcher for 5 endpoints, not worth a schema import each
     queryFn: () => unwrap((api.GET as any)(path, { params: { query: params } })) as Promise<T>,
   })
+}
+
+const PAGE_SIZE = 50
+
+/** One report table, cursor-paged; `total` = rows matching the filter on the server (all pages). */
+function useReportPages<T>(path: string, params: Record<string, string | undefined>) {
+  const query = useInfiniteQuery({
+    queryKey: ['reports', path, params],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same tiny generic fetcher as useReport
+      unwrapPage((api.GET as any)(path, { params: { query: { ...params, limit: PAGE_SIZE, cursor: pageParam } } })) as Promise<Page<T>>,
+    getNextPageParam: (last) => last.next,
+    placeholderData: keepPreviousData,
+  })
+  const rows = useMemo(() => query.data?.pages.flatMap((p) => p.rows) ?? [], [query.data])
+  return { ...query, rows, total: query.data?.pages[0]?.total }
+}
+
+type Pages = { rows: unknown[]; total: number | undefined; hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown }
+
+/** Section title with "shown of total" and the load-more button under the table. */
+function ReportSection({ title, q, data, children }: { title: string; q: string; data: Pages; children: ReactNode }) {
+  return (
+    <section className={card}>
+      <h2 className="mb-3 flex items-center gap-2 font-semibold">
+        {title}
+        <span className="rounded-full bg-chip px-2 text-xs">{data.total ?? '…'}</span>
+        {q && <span className="text-xs font-normal text-label">hasil cari "{q}"</span>}
+      </h2>
+      {children}
+      {data.hasNextPage && (
+        <button type="button" onClick={() => data.fetchNextPage()} disabled={data.isFetchingNextPage} className={`${btn} mt-3`}>
+          {data.isFetchingNextPage ? 'Memuat…' : `Muat lebih banyak (${data.rows.length} dari ${data.total ?? '?'})`}
+        </button>
+      )}
+    </section>
+  )
 }
 
 type Summary = { total: number; new: number; pending_information: number; escalated: number; resolved: number; closed: number; critical_p1: number; evacuations_running: number }
@@ -40,12 +78,15 @@ export function ReportsPage() {
   const vessels = useVessels()
   const [vesselId, setVesselId] = useState('')
   const [priority, setPriority] = useState('')
+  const [search, setSearch] = useState('')
+  const q = useDeferredValue(search.trim())
   const params = { vessel_id: vesselId || undefined }
+  const tableParams = { ...params, q: q || undefined }
 
   const summary = useReport<Summary>('/v1/reports/summary', params)
-  const cases = useReport<CaseRow[]>('/v1/reports/cases', { ...params, priority_code: priority || undefined })
-  const evac = useReport<EvacRow[]>('/v1/reports/evacuations', params)
-  const refer = useReport<RefRow[]>('/v1/reports/referrals', params)
+  const cases = useReportPages<CaseRow>('/v1/reports/cases', { ...tableParams, priority_code: priority || undefined })
+  const evac = useReportPages<EvacRow>('/v1/reports/evacuations', tableParams)
+  const refer = useReportPages<RefRow>('/v1/reports/referrals', tableParams)
 
   const kpi: [string, number | undefined][] = [
     ['Total', summary.data?.total],
@@ -95,6 +136,15 @@ export function ReportsPage() {
             </option>
           ))}
         </select>
+        <input
+          type="search"
+          aria-label="Cari laporan"
+          placeholder="Cari nomor case, nama, site…"
+          maxLength={40}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="h-10 min-w-60 flex-1 rounded-lg border border-input-line bg-white px-3 text-sm"
+        />
       </div>
       <ErrorNotice error={summary.error ?? cases.error ?? evac.error ?? refer.error} />
 
@@ -107,11 +157,10 @@ export function ReportsPage() {
         ))}
       </div>
 
-      <section className={card}>
-        <h2 className="mb-3 font-semibold">Case Report</h2>
+      <ReportSection title="Case Report" q={q} data={cases}>
         <DataTable
           caption="Case Report"
-          rows={cases.data ?? []}
+          rows={cases.rows}
           rowKey={(r) => r.case_no}
           columns={[
             { key: 'n', header: 'Case #', cell: (r) => r.case_no },
@@ -130,13 +179,12 @@ export function ReportsPage() {
             { key: 'cl', header: 'Closed', cell: (r) => (r.closed_at ? formatTime(r.closed_at) : '—') },
           ]}
         />
-      </section>
+      </ReportSection>
 
-      <section className={card}>
-        <h2 className="mb-3 font-semibold">Evacuation Report</h2>
+      <ReportSection title="Evacuation Report" q={q} data={evac}>
         <DataTable
           caption="Evacuation Report"
-          rows={evac.data ?? []}
+          rows={evac.rows}
           rowKey={(r) => r.case_no}
           columns={[
             { key: 'n', header: 'Case #', cell: (r) => r.case_no },
@@ -148,13 +196,12 @@ export function ReportsPage() {
             { key: 'ho', header: 'Handover', cell: (r) => (r.handover_at ? formatTime(r.handover_at) : '—') },
           ]}
         />
-      </section>
+      </ReportSection>
 
-      <section className={card}>
-        <h2 className="mb-3 font-semibold">Hospital Referral</h2>
+      <ReportSection title="Hospital Referral" q={q} data={refer}>
         <DataTable
           caption="Hospital Referral"
-          rows={refer.data ?? []}
+          rows={refer.rows}
           rowKey={(r) => r.case_no}
           columns={[
             { key: 'n', header: 'Case #', cell: (r) => r.case_no },
@@ -165,7 +212,7 @@ export function ReportsPage() {
             { key: 'ho', header: 'Handover Time', cell: (r) => (r.handover_at ? formatTime(r.handover_at) : '—') },
           ]}
         />
-      </section>
+      </ReportSection>
     </div>
   )
 }

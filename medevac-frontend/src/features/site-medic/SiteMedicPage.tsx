@@ -11,7 +11,7 @@ import { PRIORITY } from '../../components/tokens'
 import { useIsPhone } from '../../lib/useIsPhone'
 import { pushToast } from '../../lib/toast'
 import { fromApi } from '../cases/adapter'
-import { useCase, useCaseAction, useCaseCounts, useCases, type CaseCounts, type CaseGroup, useCreateDraft, useDeleteDraft, useRefCodes, useUpdateCase, type CaseDetail, type CaseOut, type CaseUpdateIn } from '../cases/api'
+import { useCase, useCaseAction, useCases, type CaseCounts, type CaseGroup, useCreateDraft, useDeleteDraft, useRefCodes, useUpdateCase, type CaseDetail, type CaseOut, type CaseUpdateIn } from '../cases/api'
 import { displayStatus, editableBySiteMedic } from '../cases/domain'
 import { STATUS_WEB, WORKFLOW_WEB, SEVERITY_WEB } from '../cases/adapter'
 import { formatTime } from '../cases/labels'
@@ -104,7 +104,7 @@ function MyCases({ selected, onSelect }: { selected: string | null; onSelect: (i
   // Server search (all pages); deferred so typing does not fire a request per key while React is busy.
   const q = useDeferredValue(search.trim())
   const cases = useCases('', q, CHIPS[chip].group)
-  const counts = useCaseCounts(q).data
+  const counts = cases.counts
   const rows = cases.rows
   return (
     <aside aria-labelledby="my-cases" className={`${card} flex flex-col gap-3 lg:w-70 lg:shrink-0`}>

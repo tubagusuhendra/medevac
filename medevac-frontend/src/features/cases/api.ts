@@ -15,7 +15,7 @@ export type WorkLogIn = components['schemas']['WorkLogIn']
 const POLL_MS = 10_000
 
 export type CaseGroup = 'EDITABLE' | 'PENDING' | 'LOCKED'
-export type CaseCounts = components['schemas']['CaseCountsOut']
+export type CaseCounts = { all: number; editable: number; pending: number; locked: number }
 
 export const keys = {
   cases: (status: CaseStatus | '', q: string, group?: CaseGroup) => ['cases', status, q, group ?? ''] as const,
@@ -46,23 +46,15 @@ export function useCases(status: CaseStatus | '', q: string, group?: CaseGroup) 
     placeholderData: keepPreviousData,
   })
   const rows = useMemo(() => dedupe(query.data?.pages.flatMap((p) => p.rows) ?? []), [query.data])
-  return { ...query, rows }
+  const first = query.data?.pages[0]
+  // Chip badges and list total from the first page's meta: same request, same snapshot as the rows.
+  return { ...query, rows, total: first?.total, counts: first?.counts as CaseCounts | undefined }
 }
 
 /** New cases arrive while paging, so a row can appear on two pages; keep the first occurrence. */
 function dedupe<T extends { id: string }>(rows: T[]): T[] {
   const seen = new Set<string>()
   return rows.filter((r) => !seen.has(r.id) && seen.add(r.id))
-}
-
-/** Totals per "My cases" chip, from the same server filter as `useCases(.., group)`. */
-export function useCaseCounts(q = '') {
-  return useQuery({
-    queryKey: ['cases', 'counts', q],
-    queryFn: () => unwrap(api.GET('/v1/cases/counts', { params: { query: { q: q || undefined } } })),
-    placeholderData: keepPreviousData,
-    refetchInterval: POLL_MS,
-  })
 }
 
 export function useCase(caseId: string | null) {

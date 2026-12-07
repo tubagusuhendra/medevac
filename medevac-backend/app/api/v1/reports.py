@@ -8,9 +8,10 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from app.api.v1.cases import Cursor, Limit, decode_cursor, page_of
 from app.auth.deps import DbDep, Principal, require_role
 from app.core.response import ApiResponse, ok
 from app.models.cases import Case
@@ -21,6 +22,10 @@ router = APIRouter(prefix="/v1/reports", tags=["reports"])
 
 Reader = Annotated[Principal, Depends(require_role("ALARM_CENTER", "VIEWER"))]
 Uuid = uuid.UUID
+SearchQ = Annotated[
+    str | None,
+    Query(max_length=40, description="No. kasus, nama pasien, atau site (Viewer: no. kasus saja)"),
+]
 
 
 class ReportFilter(BaseModel):
@@ -110,17 +115,25 @@ def get_cases_report(
     since: AwareDatetime | None = None,
     until: AwareDatetime | None = None,
     priority_code: Literal["P1", "P2", "P3", "P4"] | None = None,
+    q: SearchQ = None,
+    cursor: Cursor = None,
+    limit: Limit = 50,
 ) -> ApiResponse[list[CaseReportRow]]:
     assert p.scope is not None
     viewer = p.scope.role_code == "VIEWER"
-    rows = repo.cases(db, p.scope, vessel_id, since, until, priority_code, viewer)
+    rows, total = repo.cases(
+        db, p.scope, "cases", vessel_id, since, until, priority_code, q,
+        decode_cursor(cursor), limit,
+    )  # fmt: skip
+    page, meta = page_of(rows, "created_at", limit)
     doctor_ids = {
         uuid.UUID(c.review["assigned_doctor_id"])
-        for c in rows
+        for c in page
         if c.review.get("assigned_doctor_id")
     }
     names = access_repo.full_names(db, doctor_ids) if doctor_ids and not viewer else {}
-    return ok([_case_row(c, viewer, names) for c in rows])
+    meta.total = total
+    return ok([_case_row(c, viewer, names) for c in page], meta)
 
 
 class EvacuationReportRow(BaseModel):
@@ -140,11 +153,15 @@ class EvacuationReportRow(BaseModel):
 @router.get("/evacuations", summary="Tabel Evacuation Report (RPT-04)")
 def get_evacuations_report(
     p: Reader, db: DbDep, vessel_id: Uuid | None = None, since: AwareDatetime | None = None,
-    until: AwareDatetime | None = None,
+    until: AwareDatetime | None = None, q: SearchQ = None, cursor: Cursor = None,
+    limit: Limit = 50,
 ) -> ApiResponse[list[EvacuationReportRow]]:  # fmt: skip
     assert p.scope is not None
-    rows = repo.cases(db, p.scope, vessel_id, since, until, None, False)
-    rows = [c for c in rows if c.evacuation_status != "NOT_STARTED"]
+    rows, total = repo.cases(
+        db, p.scope, "evacuations", vessel_id, since, until, None, q, decode_cursor(cursor), limit
+    )
+    page, meta = page_of(rows, "created_at", limit)
+    meta.total = total
     return ok(
         [
             EvacuationReportRow(
@@ -156,8 +173,9 @@ def get_evacuations_report(
                 eta=c.evacuation.get("eta"),
                 handover_at=c.closed_at if c.evacuation_status == "HANDOVER_COMPLETED" else None,
             )
-            for c in rows
-        ]
+            for c in page
+        ],
+        meta,
     )
 
 
@@ -177,12 +195,16 @@ class HospitalReferralRow(BaseModel):
 @router.get("/referrals", summary="Tabel Hospital Referral (RPT-08)")
 def get_referrals_report(
     p: Reader, db: DbDep, vessel_id: Uuid | None = None, since: AwareDatetime | None = None,
-    until: AwareDatetime | None = None,
+    until: AwareDatetime | None = None, q: SearchQ = None, cursor: Cursor = None,
+    limit: Limit = 50,
 ) -> ApiResponse[list[HospitalReferralRow]]:  # fmt: skip
     assert p.scope is not None
     viewer = p.scope.role_code == "VIEWER"
-    rows = repo.cases(db, p.scope, vessel_id, since, until, None, viewer)
-    rows = [c for c in rows if c.evacuation.get("hospital")]
+    rows, total = repo.cases(
+        db, p.scope, "referrals", vessel_id, since, until, None, q, decode_cursor(cursor), limit
+    )
+    page, meta = page_of(rows, "created_at", limit)
+    meta.total = total
     return ok(
         [
             HospitalReferralRow(
@@ -193,8 +215,9 @@ def get_referrals_report(
                 evacuation_status=c.evacuation_status,
                 handover_at=c.closed_at if c.evacuation_status == "HANDOVER_COMPLETED" else None,
             )
-            for c in rows
-        ]
+            for c in page
+        ],
+        meta,
     )
 
 

@@ -4,15 +4,16 @@ Every query applies the caller's vessel scope (`in_scope`, same rule as the case
 never reads `patient`/`clinical` here either (CLAUDE.md rule 3); the service strips those fields.
 """
 
+import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from app.models.access import UserRoleScope
 from app.models.cases import Case
-from app.repositories.cases import in_scope
+from app.repositories.cases import in_scope, keyset_page, search_filter
 
 OPEN_STATUSES = ("NEW", "ASSIGNED", "PENDING_INFORMATION", "ESCALATED", "IN_PROGRESS")
 
@@ -20,7 +21,12 @@ OPEN_STATUSES = ("NEW", "ASSIGNED", "PENDING_INFORMATION", "ESCALATED", "IN_PROG
 def _scoped(
     scope: UserRoleScope, vessel_id: Any, since: datetime | None, until: datetime | None
 ) -> list[ColumnElement[bool]]:
-    conds = [in_scope(Case.vessel_id, scope)]
+    # Reports cover real cases only: submitted and not deleted (drafts are private to their author).
+    conds = [
+        in_scope(Case.vessel_id, scope),
+        Case.submitted_at.is_not(None),
+        Case.deleted_at.is_(None),
+    ]
     if vessel_id is not None:
         conds.append(Case.vessel_id == vessel_id)
     if since is not None:
@@ -66,21 +72,57 @@ def summary(
     return out
 
 
-def cases(
-    db: Session,
+Table = Literal["cases", "evacuations", "referrals"]
+
+
+def _table_conds(
     scope: UserRoleScope,
+    table: Table,
     vessel_id: Any,
     since: datetime | None,
     until: datetime | None,
     priority: str | None,
-    viewer: bool,
-) -> list[Case]:
+    q: str | None,
+) -> list[ColumnElement[bool]]:
+    """One filter for a report table, its count and (later) its export, so all three agree."""
     conds = _scoped(scope, vessel_id, since, until)
     if priority:
         conds.append(Case.priority_code == priority)
-    q = select(Case).where(*conds).order_by(Case.created_at.desc()).limit(1000)
-    rows = list(db.scalars(q))
-    if viewer:
+    if table == "evacuations":
+        conds.append(Case.evacuation_status != "NOT_STARTED")
+    elif table == "referrals":
+        conds.append(func.coalesce(Case.evacuation["hospital"].astext, "") != "")
+    if q:
+        conds.append(search_filter(scope, q))
+    return conds
+
+
+def cases(
+    db: Session,
+    scope: UserRoleScope,
+    table: Table,
+    vessel_id: Any,
+    since: datetime | None,
+    until: datetime | None,
+    priority: str | None,
+    q: str | None,
+    cursor: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+) -> tuple[list[Case], int | None]:
+    """One page (`limit + 1` rows, see `page_of`); total for the same filter on the first page."""
+    conds = _table_conds(scope, table, vessel_id, since, until, priority, q)
+    total = None
+    if cursor is None:
+        total = db.scalar(select(func.count()).select_from(Case).where(*conds)) or 0
+    rows = list(
+        db.scalars(
+            keyset_page(select(Case).where(*conds), Case.created_at, Case.id, cursor).limit(
+                limit + 1
+            )
+        )
+    )
+    if scope.role_code == "VIEWER":
         for c in rows:  # never carry patient identity or clinical content to the Viewer role
+            db.expunge(c)
             c.patient, c.clinical, c.geo, c.review = {}, {}, {}, {}
-    return rows
+    return rows, total

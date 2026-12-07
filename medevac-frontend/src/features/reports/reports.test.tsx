@@ -72,6 +72,26 @@ describe('Reports screen (§6.6)', () => {
     await waitFor(() => expect(sent('POST', '/v1/reports/export')).toEqual([{ method: 'POST', path: '/v1/reports/export', body: { report: 'cases', format: 'EXCEL' } }]))
   })
 
+  it('tables show the server total, load more with the cursor, and search goes to the server', async () => {
+    const row2 = { ...caseRow, case_no: 'MED-2026-000002' }
+    routes['GET /v1/reports/cases'] = (r) => {
+      const u = new URL(r.url).searchParams
+      if (u.get('q') === '000002') return json(200, { success: true, request_id: RID, data: [row2], meta: { next_cursor: null, limit: 50, total: 1 }, error: null })
+      if (u.get('cursor') === 'p2') return json(200, { success: true, request_id: RID, data: [row2], meta: { next_cursor: null, limit: 50, total: 2 }, error: null })
+      return json(200, { success: true, request_id: RID, data: [caseRow], meta: { next_cursor: 'p2', limit: 50, total: 2 }, error: null })
+    }
+    render(<App />)
+    await screen.findByRole('row', { name: /MED-2026-000001/ })
+    await userEvent.click(screen.getByRole('button', { name: 'Muat lebih banyak (1 dari 2)' }))
+    expect(await screen.findByRole('row', { name: /MED-2026-000002/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Muat lebih banyak/ })).not.toBeInTheDocument()
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Cari laporan' }), '000002')
+    await waitFor(() => expect(screen.queryByRole('row', { name: /MED-2026-000001/ })).not.toBeInTheDocument())
+    expect(screen.getAllByText('hasil cari "000002"')).toHaveLength(3) // one per table
+    expect(sent('GET', '/v1/reports/evacuations').length).toBeGreaterThan(1) // search applies to every table
+  })
+
   it('vessel filter is sent as a query param', async () => {
     render(<App />)
     await screen.findByText('Offshore Platform Alpha')

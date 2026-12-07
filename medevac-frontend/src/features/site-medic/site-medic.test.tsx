@@ -25,6 +25,8 @@ const medic = {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-request-id': RID } })
 const ok = (data: unknown, status = 200) => json(status, { success: true, request_id: RID, data, meta: { next_cursor: null, limit: 50 }, error: null })
+const page = (data: unknown[], meta: Record<string, unknown> = {}) =>
+  json(200, { success: true, request_id: RID, data, meta: { next_cursor: null, limit: 50, ...meta }, error: null })
 const fail = (status: number, code: string, message: string) =>
   json(status, { success: false, request_id: RID, data: null, meta: null, error: { code, message, details: [] } })
 
@@ -77,7 +79,6 @@ beforeEach(() => {
   routes = {
     'POST /v1/auth/refresh': () => ok(medic),
     'GET /v1/cases': () => ok([current]),
-    'GET /v1/cases/counts': () => ok({ all: 1, editable: 1, pending: 0, locked: 0 }),
     'GET /v1/cases/c1': () => ok(current),
     'GET /v1/cases/c1/work-logs': () => ok([]),
     'GET /v1/ref-codes': (r) => {
@@ -163,10 +164,10 @@ describe('Site Medic workspace (§6.2)', () => {
     expect(screen.getByText('Field intake · Editable · Existing case')).toBeInTheDocument()
   })
 
-  it('my cases chips: server filter by group, numbers from /cases/counts', async () => {
+  it('my cases chips: server filter by group, numbers from meta.counts', async () => {
     const closed = detail({ id: 'c2', case_no: 'MED-2026-000002', operational_status: 'CLOSED', workflow: 'CLOSED', submitted_at: new Date().toISOString(), patient_name: '[Tutup]' })
-    routes['GET /v1/cases'] = (r) => ok(new URL(r.url).searchParams.get('group') === 'LOCKED' ? [closed] : [current, closed])
-    routes['GET /v1/cases/counts'] = () => ok({ all: 2, editable: 1, pending: 0, locked: 1 })
+    const counts = { all: 2, editable: 1, pending: 0, locked: 1 }
+    routes['GET /v1/cases'] = (r) => (new URL(r.url).searchParams.get('group') === 'LOCKED' ? page([closed], { total: 1, counts }) : page([current, closed], { total: 2, counts }))
     render(<App />)
     const list = await screen.findByRole('complementary', { name: /My cases/ })
     expect(await within(list).findByText('MED-2026-000002')).toBeInTheDocument()
@@ -176,14 +177,14 @@ describe('Site Medic workspace (§6.2)', () => {
     expect(locked).toHaveAttribute('aria-pressed', 'true')
     await waitFor(() => expect(within(list).queryByText('MED-2026-000001')).not.toBeInTheDocument())
     expect(within(list).getByText('MED-2026-000002')).toBeInTheDocument()
-    expect(calls.some((c) => c.method === 'GET' && c.path === '/v1/cases')).toBe(true)
   })
 
   it('my cases: search by case number goes to the server, list and counts use the same q', async () => {
     const other = detail({ id: 'c4', case_no: 'MED-2026-000004', submitted_at: new Date().toISOString() })
-    routes['GET /v1/cases'] = (r) => ok(new URL(r.url).searchParams.get('q') === '000004' ? [other] : [current, other])
-    routes['GET /v1/cases/counts'] = (r) =>
-      ok(new URL(r.url).searchParams.get('q') === '000004' ? { all: 1, editable: 0, pending: 1, locked: 0 } : { all: 2, editable: 1, pending: 1, locked: 0 })
+    routes['GET /v1/cases'] = (r) =>
+      new URL(r.url).searchParams.get('q') === '000004'
+        ? page([other], { total: 1, counts: { all: 1, editable: 0, pending: 1, locked: 0 } })
+        : page([current, other], { total: 2, counts: { all: 2, editable: 1, pending: 1, locked: 0 } })
     render(<App />)
     const list = await screen.findByRole('complementary', { name: /My cases/ })
     expect(await within(list).findByText('MED-2026-000001')).toBeInTheDocument()
@@ -197,10 +198,7 @@ describe('Site Medic workspace (§6.2)', () => {
   it('my cases: "Muat lebih banyak" loads the next page with the cursor', async () => {
     const second = detail({ id: 'c3', case_no: 'MED-2026-000003', submitted_at: new Date().toISOString() })
     routes['GET /v1/cases'] = (r) =>
-      new URL(r.url).searchParams.get('cursor') === 'p2'
-        ? ok([second])
-        : json(200, { success: true, request_id: RID, data: [current], meta: { next_cursor: 'p2', limit: 50 }, error: null })
-    routes['GET /v1/cases/counts'] = () => ok({ all: 2, editable: 1, pending: 1, locked: 0 })
+      new URL(r.url).searchParams.get('cursor') === 'p2' ? page([second]) : page([current], { next_cursor: 'p2', total: 2, counts: { all: 2, editable: 1, pending: 1, locked: 0 } })
     render(<App />)
     const list = await screen.findByRole('complementary', { name: /My cases/ })
     const more = await within(list).findByRole('button', { name: 'Muat lebih banyak (1 dari 2)' })
