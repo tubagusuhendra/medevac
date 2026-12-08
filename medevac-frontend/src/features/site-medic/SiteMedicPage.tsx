@@ -171,7 +171,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** Site Medic workspace for one case (§6.2): header, meta, SAMPLE, vitals, GPS, field, work log, action bar. */
-function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: () => void }) {
+/** Also rendered inside the Alarm Center for a draft its own user created (ACS-02), same form and rules. */
+export function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: () => void }) {
   const companies = useRefCodes('COMPANY')
   const facilities = useRefCodes('SITE_FACILITY_TYPE')
   const sources = useRefCodes('LOCATION_SOURCE')

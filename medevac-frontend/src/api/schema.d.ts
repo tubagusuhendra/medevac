@@ -190,7 +190,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** New Emergency Case: draft Site Medic (A1) */
+        /** New Emergency Case: draft Site Medic (A1; Alarm Center yang juga Site Medic, ACS-01) */
         post: operations["create_draft_v1_cases_drafts_post"];
         delete?: never;
         options?: never;
@@ -2428,6 +2428,14 @@ export interface components {
              */
             duty_type: ("MAIN" | "BACKUP") | null;
         };
+        /** DraftCreateIn */
+        DraftCreateIn: {
+            /**
+             * Vessel Id
+             * @description Kapal kasus. Site Medic: kapal scope-nya. Alarm Center (juga Site Medic): default kapal scope aktif, boleh diganti ke kapal dalam cakupannya; scope semua kapal wajib isi
+             */
+            vessel_id?: string | null;
+        };
         /** ErrorBody */
         ErrorBody: {
             /** Code */
@@ -4156,7 +4164,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DraftCreateIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {
@@ -4165,6 +4177,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_CaseDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

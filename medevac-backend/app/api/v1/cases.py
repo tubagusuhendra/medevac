@@ -31,6 +31,8 @@ Uuid = uuid.UUID
 CASE_READERS = ("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK", "VIEWER")
 AlarmCenter = Annotated[Principal, Depends(require_role("ALARM_CENTER"))]
 SiteMedic = Annotated[Principal, Depends(require_role("SITE_MEDIC"))]
+# Alarm Center may also start a Site Medic case (ACS-01); the service checks the Site Medic role.
+DraftCreator = Annotated[Principal, Depends(require_role("SITE_MEDIC", "ALARM_CENTER"))]
 Reporter = Annotated[Principal, Depends(require_role("SITE_MEDIC", "ALARM_CENTER"))]
 CaseReader = Annotated[Principal, Depends(require_role(*CASE_READERS))]
 # Doctors read only the cases assigned to them (visible_case checks the assignment).
@@ -545,6 +547,15 @@ class PositionIn(BaseModel):
     time_source: Literal["REPORTED", "ESTIMATED"] | None = None
 
 
+class DraftCreateIn(BaseModel):
+    vessel_id: Uuid | None = Field(
+        None,
+        description="Kapal kasus. Site Medic: kapal scope-nya. Alarm Center (juga Site Medic): "
+        "default kapal scope aktif, boleh diganti ke kapal dalam cakupannya; "
+        "scope semua kapal wajib isi",
+    )
+
+
 class CaseCreateIn(BaseModel):
     intake_report_id: Uuid
     vessel_id: Uuid | None = Field(None, description="Diisi = VERIFY_VESSEL sekaligus")
@@ -673,9 +684,15 @@ def create_case(body: CaseCreateIn, p: AlarmCenter, db: DbDep) -> ApiResponse[Ca
     return ok(_case(case, p))
 
 
-@router.post("/cases/drafts", status_code=201, summary="New Emergency Case: draft Site Medic (A1)")
-def create_draft(p: SiteMedic, db: DbDep) -> ApiResponse[CaseDetailOut]:
-    return ok(_detail(db, p, svc.create_draft(db, p)))
+@router.post(
+    "/cases/drafts",
+    status_code=201,
+    summary="New Emergency Case: draft Site Medic (A1; Alarm Center yang juga Site Medic, ACS-01)",
+)
+def create_draft(
+    p: DraftCreator, db: DbDep, body: DraftCreateIn | None = None
+) -> ApiResponse[CaseDetailOut]:
+    return ok(_detail(db, p, svc.create_draft(db, p, body.vessel_id if body else None)))
 
 
 CaseGroup = Literal["EDITABLE", "PENDING", "LOCKED"]
@@ -770,7 +787,7 @@ def update_case(
     summary="Hapus draft yang belum pernah dikirim (A4, soft delete)",
     responses={422: {"description": "CASE_LOCKED"}},
 )
-def delete_draft(case_id: Uuid, p: SiteMedic, db: DbDep) -> ApiResponse[None]:
+def delete_draft(case_id: Uuid, p: DraftCreator, db: DbDep) -> ApiResponse[None]:
     svc.delete_draft(db, p, case_id)
     return ok(None)
 

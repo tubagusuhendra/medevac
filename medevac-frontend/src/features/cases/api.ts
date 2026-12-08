@@ -78,7 +78,7 @@ export function useCaseEvents(caseId: string | null) {
 export function useVessels() {
   return useQuery({
     queryKey: ['vessels'],
-    queryFn: () => unwrap(api.GET('/v1/vessels')),
+    queryFn: () => unwrap(api.GET('/v1/vessels', { params: { query: { status: 'active' } } })),
     staleTime: 5 * 60_000,
   })
 }
@@ -131,7 +131,8 @@ function useInvalidateCase() {
 export function useCreateDraft() {
   const invalidate = useInvalidateCase()
   return useMutation({
-    mutationFn: () => unwrap(api.POST('/v1/cases/drafts')),
+    // Alarm Center (that also holds the Site Medic role) may pick the vessel; Site Medic sends none.
+    mutationFn: (vesselId?: string) => unwrap(api.POST('/v1/cases/drafts', { body: vesselId ? { vessel_id: vesselId } : undefined })),
     onSettled: invalidate,
   })
 }

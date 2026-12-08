@@ -46,6 +46,23 @@ def auth(db: Session, role: str, vessel: uuid.UUID | None = None) -> H:
     return bearer(uid, sid, role)
 
 
+def dual_role(
+    db: Session | Any,
+    *,
+    ac_vessel: uuid.UUID | None,
+    sm_vessel: uuid.UUID | None,
+    name: str = "[Petugas Ganda]",
+) -> tuple[uuid.UUID, H, H]:
+    """One account holding Alarm Center (vessel `ac_vessel`, None = all) and Site Medic scopes."""
+    uid, ac_sid = scope_row(db, "ALARM_CENTER", ac_vessel, name)
+    sm_sid = db.execute(
+        text("INSERT INTO user_role_scopes (user_id, role_code, vessel_id, starts_at) "
+             "VALUES (:u, 'SITE_MEDIC', :v, :s) RETURNING id"),
+        {"u": uid, "v": sm_vessel, "s": datetime.now(UTC) - timedelta(days=1)},
+    ).scalar_one()  # fmt: skip
+    return uid, bearer(uid, ac_sid, "ALARM_CENTER"), bearer(uid, sm_sid, "SITE_MEDIC")
+
+
 def doctor(
     db: Session,
     *,
