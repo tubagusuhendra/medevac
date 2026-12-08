@@ -3,6 +3,7 @@ import { useForm, type UseFormRegister } from 'react-hook-form'
 import { useSearchParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { CaseHeader } from '../../components/CaseHeader'
+import { ResizableAside } from '../../components/ResizableAside'
 import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
@@ -108,7 +109,7 @@ function MyCases({ selected, onSelect }: { selected: string | null; onSelect: (i
   const counts = cases.counts
   const rows = cases.rows
   return (
-    <aside aria-labelledby="my-cases" className={`${card} flex flex-col gap-3 lg:w-70 lg:shrink-0`}>
+    <ResizableAside id="my-cases" label="My cases" defaultWidth={300} className={card}>
       <h2 id="my-cases" className="flex items-center gap-2 font-semibold">
         My cases <span className="rounded-full bg-chip px-2 text-xs">{counts?.all ?? '…'}</span>
       </h2>
@@ -138,12 +139,12 @@ function MyCases({ selected, onSelect }: { selected: string | null; onSelect: (i
               onClick={() => onSelect(c.id)}
               className={`w-full rounded-lg border border-l-4 border-card-line px-3 py-2 text-left ${PRIORITY[c.priority_code].edge} ${c.id === selected ? 'bg-[#EAF6F2]' : 'bg-white hover:bg-page'}`}
             >
-              <span className="flex items-center justify-between gap-2">
-                <span className="truncate font-semibold">{c.patient_name || 'Untitled patient'}</span>
-                <PriorityBadge priority={c.priority_code} />
+              <span className="flex items-start justify-between gap-2">
+                <span title={c.patient_name || undefined} className="line-clamp-2 min-w-0 text-[13px] leading-tight font-semibold break-words">{c.patient_name || 'Untitled patient'}</span>
+                <span className="shrink-0"><PriorityBadge priority={c.priority_code} /></span>
               </span>
-              <span className="block font-mono text-xs text-label">{c.case_no}</span>
-              <span className="mt-1 flex items-center justify-between gap-2 text-xs">
+              <span className="block font-mono text-[11px] text-label">{c.case_no}</span>
+              <span className="mt-1 flex items-center justify-between gap-2 text-[11px]">
                 <StatusBadge status={webStatus(c)} short />
                 <span className="text-label">{editable(c) ? 'Editable' : 'Locked'}</span>
               </span>
@@ -157,7 +158,7 @@ function MyCases({ selected, onSelect }: { selected: string | null; onSelect: (i
           {cases.isFetchingNextPage ? 'Memuat…' : `Muat lebih banyak (${rows.length} dari ${counts?.[CHIPS[chip].count] ?? '?'})`}
         </button>
       )}
-    </aside>
+    </ResizableAside>
   )
 }
 

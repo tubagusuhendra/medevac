@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { CaseHeader } from '../../components/CaseHeader'
+import { ResizableAside } from '../../components/ResizableAside'
 import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { PRIORITY, type SlaValue } from '../../components/tokens'
@@ -93,7 +94,7 @@ function CaseQueue({ selected, onOpen, onNew, now }: { selected: string | null; 
     .sort(SORTERS[sort](now))
 
   return (
-    <aside aria-labelledby="queue-title" className={`${card} flex flex-col gap-3 lg:w-80 lg:shrink-0`}>
+    <ResizableAside id="case-queue" label="Case queue" defaultWidth={340} className={card}>
       <h2 id="queue-title" className="flex items-center gap-2 font-semibold">
         Case queue <span className="rounded-full bg-chip px-2 text-xs">{base.length}</span>
       </h2>
@@ -157,14 +158,14 @@ function CaseQueue({ selected, onOpen, onNew, now }: { selected: string | null; 
                 onClick={() => onOpen(c)}
                 className={`w-full rounded-lg border border-l-4 px-3 py-2 text-left ${PRIORITY[c.priority_code].edge} ${c.id === selected ? 'border-[#5FB5A3] bg-[#EAF6F2]' : 'border-soft-line bg-white hover:bg-page'}`}
               >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="truncate font-semibold">{c.patient_name || 'Untitled patient'}</span>
-                  <span className="flex gap-1">
+                <span className="flex items-start justify-between gap-2">
+                  <span title={c.patient_name || undefined} className="line-clamp-2 min-w-0 text-[13px] leading-tight font-semibold break-words">{c.patient_name || 'Untitled patient'}</span>
+                  <span className="flex shrink-0 gap-1">
                     <PriorityBadge priority={c.priority_code} />
                     <StatusBadge status={displayStatus(view(c))} short />
                   </span>
                 </span>
-                <span className="mt-1 flex justify-between gap-2 text-xs text-label">
+                <span className="mt-1 flex justify-between gap-2 text-[11px] text-label">
                   <span className="truncate">
                     <span className="font-mono">{c.case_no}</span> · {c.site_name || '—'}
                   </span>
@@ -176,7 +177,7 @@ function CaseQueue({ selected, onOpen, onNew, now }: { selected: string | null; 
         })}
         {!cases.isPending && rows.length === 0 && <li className="text-sm text-label">Tidak ada case.</li>}
       </ul>
-    </aside>
+    </ResizableAside>
   )
 }
 
