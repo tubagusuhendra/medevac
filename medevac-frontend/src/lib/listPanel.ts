@@ -15,10 +15,23 @@ export const listPanelLayout = 'flex flex-col gap-6 min-[1360px]:flex-row min-[1
 
 /**
  * Right-hand side panel: sticks to the top while the list scrolls and scrolls on its own if taller
- * than the window. Width steps up on wide monitors so it never looks squeezed next to a big table.
+ * than the window. From 1360 px its width comes from <ResizableAside side="right"> (drag the left edge);
+ * below that it is full width, stacked under the list.
  */
 export const sidePanel =
-  'flex w-full max-w-2xl min-w-0 flex-col rounded-[14px] border border-card-line bg-white min-[1360px]:sticky min-[1360px]:top-24 min-[1360px]:max-h-[calc(100dvh-7.5rem)] min-[1360px]:overflow-y-auto min-[1360px]:w-96 min-[1360px]:shrink-0 2xl:w-110 min-[1920px]:w-120'
+  'w-full max-w-2xl min-w-0 flex-col rounded-[14px] border border-card-line bg-white min-[1360px]:max-w-none min-[1360px]:sticky min-[1360px]:top-24 min-[1360px]:max-h-[calc(100dvh-7.5rem)]'
+
+/** Same placement, without a box of its own: for a wrapper around a component that draws the box (the form). */
+export const sidePanelFrame =
+  'w-full max-w-2xl min-w-0 min-[1360px]:max-w-none min-[1360px]:sticky min-[1360px]:top-24 min-[1360px]:max-h-[calc(100dvh-7.5rem)] min-[1360px]:overflow-y-auto'
+
+/**
+ * Default and limits of the right-hand panel width (px); the old fixed steps were 384 / 440 / 480.
+ * `max` also leaves the list at least `LIST_MIN` px (menu 248 + paddings + list), so widening the form
+ * can never squeeze the table until columns are cut.
+ */
+export const SIDE_PANEL_WIDTH = { default: 440, min: 320, max: 720 } as const
+export const LIST_MIN = 640
 
 /** Selected-row highlight used by every list. */
 export const selectedRow = 'bg-info-bg shadow-[inset_3px_0_0_var(--color-action)]'

@@ -64,4 +64,47 @@ describe('ResizableAside', () => {
     setup()
     expect(width()).toBe(300)
   })
+
+  it('a right-hand panel grows when its handle is dragged to the left, with its own limits', () => {
+    render(
+      <ResizableAside id="r" label="Form uji" defaultWidth={440} min={320} max={720} side="right" breakpoint="1360" as="div">
+        isi
+      </ResizableAside>,
+    )
+    const h = screen.getByRole('separator', { name: 'Ubah lebar Form uji' })
+    const w = () => Number(h.getAttribute('aria-valuenow'))
+    h.setPointerCapture = () => undefined
+    expect(h).toHaveAttribute('aria-valuemin', '320')
+    fireEvent.pointerDown(h, { clientX: 900, pointerId: 1 })
+    fireEvent.pointerMove(h, { clientX: 800, pointerId: 1 }) // 100 px to the left -> 100 px wider
+    expect(w()).toBe(540)
+    fireEvent.pointerMove(h, { clientX: -9000, pointerId: 1 })
+    expect(w()).toBe(720)
+    fireEvent.pointerMove(h, { clientX: 9000, pointerId: 1 })
+    expect(w()).toBe(320)
+    fireEvent.pointerUp(h, { pointerId: 1 })
+    h.focus()
+    fireEvent.keyDown(h, { key: 'ArrowLeft' }) // towards the list = wider
+    expect(w()).toBe(336)
+    fireEvent.keyDown(h, { key: 'ArrowRight' })
+    expect(w()).toBe(320)
+  })
+
+  it('on a small window the width is capped so the page next to the panel keeps its space', () => {
+    const old = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { value: 1100, configurable: true })
+    localStorage.setItem('panel-width:c', '700') // saved on a big screen
+    render(
+      <ResizableAside id="c" label="Form kecil" defaultWidth={440} min={320} max={720} side="right" breakpoint="1360" reserve={800} as="div">
+        isi
+      </ResizableAside>,
+    )
+    const h = screen.getByRole('separator', { name: 'Ubah lebar Form kecil' })
+    expect(h).toHaveAttribute('aria-valuenow', '320') // 1100 - 800 = 300, never below min
+    Object.defineProperty(window, 'innerWidth', { value: 1500, configurable: true })
+    fireEvent(window, new Event('resize'))
+    expect(h).toHaveAttribute('aria-valuemax', '700')
+    expect(h).toHaveAttribute('aria-valuenow', '700') // the saved width comes back when there is room
+    Object.defineProperty(window, 'innerWidth', { value: old, configurable: true })
+  })
 })

@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { RowMenu } from '../../components/RowMenu'
-import { listPanelLayout, onRowClick, selectedRow, sidePanel } from '../../lib/listPanel'
+import { ResizableAside } from '../../components/ResizableAside'
+import { listPanelLayout, onRowClick, selectedRow, LIST_MIN, SIDE_PANEL_WIDTH, sidePanel, sidePanelFrame } from '../../lib/listPanel'
 import { useMasterList, useMasterWrites } from './api'
 import { ResourceForm } from './ResourceForm'
 import { assets, facilities, operators, refCodes, vessels } from './resources'
@@ -233,7 +234,7 @@ export function ResourceScreen<Row>({ def, title, intro, tabs }: { def: Resource
         </section>
 
         {item && !list.isPending && !formOpen && (
-          <p role="alert" className={`${sidePanel} p-3 text-sm text-muted`}>
+          <p role="alert" className={`${sidePanel} flex p-3 text-sm text-muted min-[1360px]:w-96`}>
             Data tidak ditemukan.{' '}
             <button type="button" className="underline" onClick={() => open(null)}>
               Tutup
@@ -241,15 +242,28 @@ export function ResourceScreen<Row>({ def, title, intro, tabs }: { def: Resource
           </p>
         )}
         {formOpen && (
-          <ResourceForm
-            className={sidePanel}
-            key={selected ? def.rowKey(selected) : 'new'}
-            def={def}
-            row={selected}
-            onSaved={(r) => item === 'new' && open(def.rowKey(r))}
-            onClose={() => open(null)}
-            onRemoved={() => (selected && writes.remove(selected), open(null))}
-          />
+          // One width for every master tab and Users: resizing one resizes them all (id is per screen kind).
+          <ResizableAside
+            as="div"
+            id="master-form"
+            label="Form data"
+            side="right"
+            breakpoint="1360"
+            defaultWidth={SIDE_PANEL_WIDTH.default}
+            min={SIDE_PANEL_WIDTH.min}
+            max={SIDE_PANEL_WIDTH.max}
+            reserve={248 + LIST_MIN + 96}
+            className={`${sidePanelFrame} gap-0`}
+          >
+            <ResourceForm
+              key={selected ? def.rowKey(selected) : 'new'}
+              def={def}
+              row={selected}
+              onSaved={(r) => item === 'new' && open(def.rowKey(r))}
+              onClose={() => open(null)}
+              onRemoved={() => (selected && writes.remove(selected), open(null))}
+            />
+          </ResizableAside>
         )}
       </div>
     </div>
