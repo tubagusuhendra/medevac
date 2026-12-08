@@ -237,6 +237,37 @@ describe('master data', () => {
     expect(sent('POST', '/v1/vessels')[0].body).toEqual({ code: 'vsl-007', name: '[Kapal 7]', timezone: 'Asia/Jakarta', active: true })
   })
 
+  it('deletes a future duty shift only after the modal is confirmed', async () => {
+    const future = new Date(Date.now() + 86_400_000).toISOString()
+    const shift = { id: 's1', doctor_id: 'd1', doctor_name: 'dr. [Uji]', vessel_id: null, vessel_name: null, starts_at: future, ends_at: future, duty_type: 'MAIN' }
+    routes['GET /v1/duty-shifts'] = () => ok([shift])
+    routes['GET /v1/users'] = () => ok([])
+    routes['DELETE /v1/duty-shifts/s1'] = () => ok(null)
+    window.history.pushState({}, '', '/master/duty-shifts?item=s1')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Hapus jadwal' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Hapus jadwal ini?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }))
+    expect(sent('DELETE', '/v1/duty-shifts/s1')).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Hapus jadwal' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Hapus jadwal' }))
+    await waitFor(() => expect(sent('DELETE', '/v1/duty-shifts/s1')).toHaveLength(1))
+  })
+
+  it('detaches a device from its vessel only after the modal is confirmed', async () => {
+    const device = { id: 'dv1', vendor: 'Contec', model: 'CMS8000', type: 'MONITOR', external_id: 'SN-1', vessel_id: 'v1', vessel_name: '[Kapal A]', installed_at: '2026-01-01T00:00:00Z', verified_at: null }
+    routes['GET /v1/devices'] = () => ok([device])
+    routes['POST /v1/devices/dv1/placement'] = (_r, body) => ok({ ...device, vessel_id: body?.vessel_id ?? null, vessel_name: null, installed_at: null })
+    window.history.pushState({}, '', '/master/devices?item=dv1')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Lepas dari kapal' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Lepas dari [Kapal A]?' })
+    expect(sent('POST', '/v1/devices/dv1/placement')).toHaveLength(0)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lepas' }))
+    await waitFor(() => expect(sent('POST', '/v1/devices/dv1/placement')).toHaveLength(1))
+    expect(sent('POST', '/v1/devices/dv1/placement')[0].body).toMatchObject({ vessel_id: null })
+  })
+
   it('redirects an unknown resource to the first one', async () => {
     window.history.pushState({}, '', '/master/nope')
     render(<App />)
