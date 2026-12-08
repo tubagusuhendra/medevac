@@ -1,3 +1,4 @@
+import { DisclaimerFooter } from '../../components/DisclaimerFooter'
 import { Logo } from '../../components/Logo'
 import type { ReactNode } from 'react'
 
@@ -18,9 +19,12 @@ export function AuthShell({ children }: { children: ReactNode }) {
           cakupan kapal; semua aksi tercatat atas nama Anda.
         </p>
       </aside>
-      <main className="flex flex-1 items-start justify-center px-6 py-10 md:items-center md:px-12">
-        <div className="w-full max-w-sm">{children}</div>
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <main className="flex flex-1 items-start justify-center px-6 py-10 md:items-center md:px-12">
+          <div className="w-full max-w-sm">{children}</div>
+        </main>
+        <DisclaimerFooter />
+      </div>
     </div>
   )
 }

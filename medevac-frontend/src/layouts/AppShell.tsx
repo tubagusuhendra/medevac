@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Logo } from '../components/Logo'
 import { NavIcon, type NavIconName } from '../components/NavIcon'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { DisclaimerFooter } from '../components/DisclaimerFooter'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { useAuth } from '../features/auth/AuthProvider'
 import { roleLabel } from '../features/auth/labels'
@@ -327,10 +328,8 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
           <ErrorBoundary key={pathname}>
             {children ?? <Outlet />}
           </ErrorBoundary>
-          <p className="mt-6 text-xs text-label">
-            MEDSA mencatat koordinasi kasus. Keputusan medis dan persetujuan evakuasi tetap oleh dokter dan pejabat berwenang.
-          </p>
         </main>
+        <DisclaimerFooter />
       </div>
     </div>
   )
