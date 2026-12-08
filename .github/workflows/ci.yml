@@ -77,7 +77,9 @@ jobs:
       - name: Build images and validate compose
         run: |
           bash deploy/setup.sh  # same script operators run: creates the key with container-readable permissions
-          printf 'POSTGRES_PASSWORD=ci\nPUBLIC_URL=http://localhost\nCOOKIE_SECURE=false\n' > .env
+          # Keep the .env setup.sh made (every variable from deploy/.env.example, random DB + MinIO passwords);
+          # overwriting it with a hand-written subset dropped MINIO_ROOT_USER/PASSWORD and failed interpolation.
+          sed -i 's|^PUBLIC_URL=.*|PUBLIC_URL=http://localhost|; s|^COOKIE_SECURE=.*|COOKIE_SECURE=false|' .env
           docker compose config -q
           docker compose build
       - name: Smoke test (migrate, start, login page, health through nginx)
