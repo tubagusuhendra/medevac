@@ -348,6 +348,28 @@ Tombol hanya tampil untuk Dokter dengan penugasan aktif dan Alarm Center. Role l
 - Tombol Akhiri sesi monitor menampilkan peringatan bila ada perekaman berjalan, karena perekaman ikut berhenti.
 - Tab Riwayat versi ringkas untuk kasus kapal sendiri.
 
+## Koneksi langsung Contec HL7 (MLLP)
+
+Keputusan client (Tb, 12 Des 2026), dasar `docs/device_recording.pdf`:
+
+- Monitor Contec adalah **client TCP**; di setting monitor diisi IP dan port **server kita**. Server tidak menarik data dari monitor.
+- **Satu port** listener untuk semua monitor.
+- IP monitor bisa berubah (dinamis); IP **didaftarkan di master device** dan bisa diganti Admin kapan saja.
+
+| ID | Requirement |
+| --- | --- |
+| HL7-01 | Service listener terpisah dari API (seperti `worker`), bind `HL7_LISTEN_HOST`:`HL7_LISTEN_PORT` dari config. |
+| HL7-02 | Framing MLLP: awal `0x0B`, akhir `0x1C 0x0D`; HL7 v2.4; frame > 4 MB ditolak dan koneksi ditutup. |
+| HL7-03 | Master device: kolom `ip_address` (unik di antara device aktif, boleh kosong), bisa diubah Admin; perubahan tercatat di audit. |
+| HL7-04 | Device dikenali dari IP sumber koneksi, dicocokkan ke `devices.ip_address` saat pesan diterima. IP tidak terdaftar: pesan tidak diproses, tercatat sebagai `PERANGKAT_TIDAK_DIKENAL` (MON-03), koneksi ditutup. |
+| HL7-05 | OBX dipetakan ke vital (HR, BP sistol/diastol, SpO₂, RR, suhu) lalu masuk pipeline `monitor_readings` yang sama dengan `POST /v1/ingest/monitor-readings`. |
+| HL7-06 | Dedup: `source_event_id` = device + `MSH-10` (Message Control ID). Kiriman ulang tidak membuat data ganda. |
+| HL7-07 | ACK `MSA\|AA\|<MSH-10>` dikirim **setelah** data tersimpan. Gagal simpan: ACK `AE` atau tanpa ACK supaya monitor kirim ulang. Pesan tidak valid: `AR`. |
+| HL7-08 | Log per koneksi dan pesan: IP sumber, device, `MSH-10`, status ingest. Isi pesan (data pasien) tidak ditulis ke log. |
+| HL7-09 | Keamanan: port HL7 tidak dibuka ke internet; hanya dari jaringan kapal/VPN (firewall). MLLP plaintext tanpa autentikasi; allowlist IP bukan pengganti firewall. |
+
+Shortcut IP dinamis: bila IP berubah sebelum Admin memperbarui master, data monitor ditolak (HL7-04), bukan salah masuk ke device lain. Bila dua monitor bergantian memakai IP yang sama, data bisa salah device; mitigasi menunggu ID unik dari pesan (pertanyaan terbuka 9).
+
 ## Kriteria penerimaan
 
 | No | Skenario | Hasil yang diharapkan |
@@ -365,6 +387,11 @@ Tombol hanya tampil untuk Dokter dengan penugasan aktif dan Alarm Center. Role l
 | VR-UAT-11 | Kiriman HL7 yang sama dikirim ulang | Tidak ada rekaman ganda |
 | VR-UAT-12 | Kiriman terlambat masuk setelah selesai, waktu ukur masih di rentang | Ikut terekam; ringkasan diperbarui |
 | VR-UAT-13 | Site Medic mengakhiri sesi monitor saat perekaman berjalan | STOPPED otomatis dengan alasan sesi diakhiri |
+| HL7-UAT-01 | Monitor dengan IP terdaftar mengirim ORU berisi SpO₂ dan NIBP | Tersimpan di `monitor_readings`, ACK `AA` dengan `MSH-10` yang sama |
+| HL7-UAT-02 | Kirim dari IP tidak terdaftar | Tidak tersimpan, status `PERANGKAT_TIDAK_DIKENAL`, koneksi ditutup |
+| HL7-UAT-03 | Admin ganti IP device, monitor kirim dari IP baru | Tersimpan ke device yang sama; IP lama ditolak |
+| HL7-UAT-04 | Pesan dengan `MSH-10` sama dikirim ulang | ACK `AA`, tidak ada data ganda |
+| HL7-UAT-05 | Dua monitor kirim bersamaan ke port yang sama | Keduanya tersimpan ke device masing-masing |
 | RA-UAT-01 | Dokter membuka tab Riwayat, filter 1 jam terakhir | Semua item 1 jam terakhir tampil berurutan, dengan waktu kejadian, waktu input, pelaku |
 | RA-UAT-02 | Catatan dikoreksi dengan addendum | Catatan asli tetap tampil, bertaut ke addendum |
 | RA-UAT-03 | Catatan Draft milik dokter lain | Tidak tampil kecuali untuk penulis dan PJ Klinik |
@@ -393,6 +420,9 @@ Estimasi hari kerja satu orang, urut dependensi.
 | VR-14 | Simulator Contec: skenario perekaman, offline, kiriman ulang, kiriman terlambat | Uji | VR-06 | 1 |
 | VR-15 | Uji integrasi dan UAT VR-UAT-01 s.d. RA-UAT-05 dengan bukti per ID | Uji | Semua | 2 |
 | VR-16 | Perbarui mockup, ERD di Rancangan Teknis, dan kontrak OpenAPI | Dokumen | — | 1 |
+| VR-17 | Migrasi `devices.ip_address` + form Admin master device (HL7-03) | Database, Backend, Frontend | — | 1 |
+| VR-18 | Listener MLLP: framing, lookup IP, parse OBX, dedup, ACK, log (HL7-01..08); simulator kirim HL7 asli | Backend | VR-17, sampel pesan Contec | 2 |
+| VR-19 | Deploy: buka port di firewall/VPN kapal, UAT HL7-UAT-01..05 dengan monitor uji | Infra, Uji | VR-18, jawaban jaringan | 1 |
 
 Total sekitar 22 hari kerja satu orang; backend dan frontend bisa paralel setelah VR-05 dan VR-07 selesai.
 
@@ -409,3 +439,5 @@ Pemetaan backlog: VR-01 s.d. VR-06, VR-13, VR-14 termasuk P0.05 (telemetri Conte
 | 5 | Apakah perekaman boleh diperpanjang tanpa berhenti | PJ Klinik | Belum; user memulai perekaman baru setelah selesai |
 | 6 | Apakah Site Medic juga boleh memulai perekaman, misalnya saat dokter belum menerima | PJ Klinik dan tim operasi | Tidak (hanya Dokter dan Alarm Center) |
 | 7 | Berapa lama `monitor_readings` mentah disimpan di luar RME | PJ Klinik dan Pertamina | Ikut kebijakan retensi yang belum ditetapkan |
+| 8 | Jalur jaringan monitor ke server: LAN kapal langsung, VPN, atau gateway di kapal? | Tb / vendor | Menunggu spek |
+| 9 | Sampel pesan Contec asli (OBX SpO₂/NIBP, isi `MSH-3`/`MSH-4`) untuk mapping kode vital dan ID unik monitor | Tb / vendor | Menunggu hasil Langkah 5 `device_recording.pdf` |

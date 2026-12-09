@@ -306,6 +306,7 @@ Guard dari `[RT]`: CLAIM hanya bila belum ada PIC; MARK_READY hanya PIC, tidak a
 | MON-04 | Data Contec masuk RME hanya setelah Site Medic mengonfirmasi pasien dan monitor. | RT | S2+ |
 | MON-05 | Simulator HL7 + GPS (kiriman ganda, terlambat, alat salah kapal, putus koneksi). | RT | S2+ |
 | MON-06 | Perekaman vital berdurasi (Dokter/Alarm Center), sesi monitor Site Medic, grafik vital, dan tab Riwayat assessment: VR-01..13, RA-01..06 di `docs/specs/VITAL_RECORDING.md`. Menggantikan placeholder "Grafik device = TODO" (§0.1) setelah dibangun. | USULAN (requirement 9 Des) | Belum dijadwalkan |
+| MON-07 | Koneksi langsung Contec HL7 (MLLP): monitor push ke satu port server; device dikenali dari IP yang didaftarkan (bisa diubah) di master device. Detail HL7-01..09 di `docs/specs/VITAL_RECORDING.md`. | Client (Tb, 12 Des) | S2+ |
 
 ---
 
