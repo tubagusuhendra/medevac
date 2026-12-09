@@ -7,11 +7,11 @@ monitor session. Role + vessel scope + assignment are checked in `vital_recordin
 import hashlib
 import hmac
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.auth.deps import DbDep, Principal, require_role
@@ -245,3 +245,83 @@ def ingest_monitor(body: MonitorMessageIn, db: DbDep) -> ApiResponse[IngestOut]:
         db, body.vendor, body.external_id, body.source_event_id, body.measured_at, values
     )
     return ok(IngestOut(stored=n))
+
+
+# ---------------------------------------------------------------- vitals series and history
+
+
+class ObservationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    measure_code: str = Field(examples=["SPO2"])
+    value: Decimal
+    unit: str | None
+    source_type: Literal["MANUAL", "DEVICE"]
+    measured_at: datetime = Field(description="Waktu ukur")
+    entered_at: datetime = Field(description="Waktu input")
+    recording_id: Uuid | None
+    bucket_start: datetime | None
+
+
+HistoryKind = Literal[
+    "ASSESSMENT", "DOCTOR_DECISION", "RECORDING", "MONITOR_SESSION", "CASE_EVENT", "WORK_LOG"
+]
+
+
+class HistoryItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    kind: HistoryKind
+    title: str = Field(description="Kode (event_type / entry_type); label di UI")
+    event_at: datetime = Field(description="Waktu kejadian")
+    entered_at: datetime = Field(description="Waktu input")
+    actor_name: str
+    role_code: str | None
+    status: str | None
+    detail: str | None
+    recording_id: Uuid | None
+    until: datetime | None = Field(description="Perekaman: akhir sebenarnya atau rencana")
+
+
+Since = Annotated[datetime | None, Query(alias="from", description="Mulai (inklusif)")]
+Until = Annotated[datetime | None, Query(alias="to", description="Sampai (eksklusif)")]
+
+
+@router.get(
+    "/cases/{case_id}/observations",
+    summary="Deret waktu vital kasus (grafik dan tabel, VR-07)",
+    responses=ERRORS,
+)
+def list_observations(
+    case_id: Uuid,
+    p: Reader,
+    db: DbDep,
+    since: Since = None,
+    until: Until = None,
+    recording_id: Annotated[Uuid | None, Query()] = None,
+) -> ApiResponse[list[ObservationOut]]:
+    now = datetime.now(UTC)
+    start, end = since or now - timedelta(hours=1), until or now + timedelta(minutes=1)
+    if start >= end:
+        raise AppError(422, "VALIDATION_ERROR", "Rentang waktu tidak valid")
+    rows = svc.observations(db, p, case_id, start, end, recording_id)
+    return ok([ObservationOut.model_validate(o) for o in rows])
+
+
+@router.get(
+    "/cases/{case_id}/history",
+    summary="Riwayat assessment: garis waktu gabungan, terbaru dulu (VR-08)",
+    responses=ERRORS,
+)
+def list_history(
+    case_id: Uuid,
+    p: Reader,
+    db: DbDep,
+    since: Since = None,
+    until: Until = None,
+    kinds: Annotated[list[HistoryKind] | None, Query(alias="kind")] = None,
+) -> ApiResponse[list[HistoryItemOut]]:
+    rows = svc.history(db, p, case_id, since, until, set(kinds) if kinds else None)
+    return ok([HistoryItemOut.model_validate(i) for i in rows])

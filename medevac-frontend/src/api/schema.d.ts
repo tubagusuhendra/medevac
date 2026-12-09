@@ -1082,6 +1082,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cases/{case_id}/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Deret waktu vital kasus (grafik dan tabel, VR-07) */
+        get: operations["list_observations_v1_cases__case_id__observations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Riwayat assessment: garis waktu gabungan, terbaru dulu (VR-08) */
+        get: operations["list_history_v1_cases__case_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1558,6 +1592,20 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[list[HistoryItemOut]] */
+        ApiResponse_list_HistoryItemOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["HistoryItemOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[list[HospitalReferralRow]] */
         ApiResponse_list_HospitalReferralRow__: {
             /**
@@ -1597,6 +1645,20 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["MyCaseOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[ObservationOut]] */
+        ApiResponse_list_ObservationOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["ObservationOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -2896,6 +2958,51 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HistoryItemOut */
+        HistoryItemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ASSESSMENT" | "DOCTOR_DECISION" | "RECORDING" | "MONITOR_SESSION" | "CASE_EVENT" | "WORK_LOG";
+            /**
+             * Title
+             * @description Kode (event_type / entry_type); label di UI
+             */
+            title: string;
+            /**
+             * Event At
+             * Format: date-time
+             * @description Waktu kejadian
+             */
+            event_at: string;
+            /**
+             * Entered At
+             * Format: date-time
+             * @description Waktu input
+             */
+            entered_at: string;
+            /** Actor Name */
+            actor_name: string;
+            /** Role Code */
+            role_code: string | null;
+            /** Status */
+            status: string | null;
+            /** Detail */
+            detail: string | null;
+            /** Recording Id */
+            recording_id: string | null;
+            /**
+             * Until
+             * @description Perekaman: akhir sebenarnya atau rencana
+             */
+            until: string | null;
+        };
         /**
          * HospitalReferralRow
          * @description RPT-08.
@@ -3188,6 +3295,44 @@ export interface components {
             site_name: string | null;
             /** Clinical Submitted */
             clinical_submitted: boolean;
+        };
+        /** ObservationOut */
+        ObservationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Measure Code
+             * @example SPO2
+             */
+            measure_code: string;
+            /** Value */
+            value: string;
+            /** Unit */
+            unit: string | null;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "MANUAL" | "DEVICE";
+            /**
+             * Measured At
+             * Format: date-time
+             * @description Waktu ukur
+             */
+            measured_at: string;
+            /**
+             * Entered At
+             * Format: date-time
+             * @description Waktu input
+             */
+            entered_at: string;
+            /** Recording Id */
+            recording_id: string | null;
+            /** Bucket Start */
+            bucket_start: string | null;
         };
         /** OnDutyOut */
         OnDutyOut: {
@@ -7070,6 +7215,118 @@ export interface operations {
                 content?: never;
             };
             /** @description DEVICE_UNKNOWN */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_observations_v1_cases__case_id__observations_get: {
+        parameters: {
+            query?: {
+                /** @description Mulai (inklusif) */
+                from?: string | null;
+                /** @description Sampai (eksklusif) */
+                to?: string | null;
+                recording_id?: string | null;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_ObservationOut__"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_history_v1_cases__case_id__history_get: {
+        parameters: {
+            query?: {
+                /** @description Mulai (inklusif) */
+                from?: string | null;
+                /** @description Sampai (eksklusif) */
+                to?: string | null;
+                kind?: ("ASSESSMENT" | "DOCTOR_DECISION" | "RECORDING" | "MONITOR_SESSION" | "CASE_EVENT" | "WORK_LOG")[] | null;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_HistoryItemOut__"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
             422: {
                 headers: {
                     [name: string]: unknown;

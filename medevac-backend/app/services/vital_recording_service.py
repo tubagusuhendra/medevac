@@ -534,3 +534,124 @@ def _measure_codes(db: Session) -> set[str]:
     return set(
         db.scalars(select(RefCode.code).where(RefCode.code_group == "MEASURE", RefCode.active))
     )
+
+
+# ---------------------------------------------------------------- reads: vitals and history
+
+
+def _read_audit(db: Session, p: Principal, action: str, case: Case) -> None:
+    """RA-06: every opening of clinical history / vitals is audited (ids only)."""
+    access_repo.add_audit(
+        db, action, actor_id=p.user.id, ctx_scope_id=p.scope.id if p.scope else None,
+        entity_type="case", entity_id=case.id, details={},
+    )  # fmt: skip
+    db.commit()
+
+
+def observations(
+    db: Session, p: Principal, case_id: uuid.UUID, start: datetime, end: datetime,
+    recording_id: uuid.UUID | None,
+) -> list[Observation]:  # fmt: skip
+    """Vital points of the case in [start, end), oldest first (VR-07). Read is audited."""
+    case = visible_case(db, p, case_id)
+    enc = encounter_of(db, case.id)
+    _read_audit(db, p, "VIEW_VITALS", case)
+    if enc is None:
+        return []
+    q = select(Observation).where(
+        Observation.encounter_id == enc.id,
+        Observation.measured_at >= start,
+        Observation.measured_at < end,
+    )
+    if recording_id is not None:
+        q = q.where(Observation.recording_id == recording_id)
+    # shortcut: capped instead of per-minute aggregation; 240 min x 6 measures = 1440 points max.
+    # Upgrade with granularity=1m (min/avg/max) when ranges longer than one recording are charted.
+    return list(
+        db.scalars(q.order_by(Observation.measured_at, Observation.measure_code).limit(5000))
+    )
+
+
+@dataclass(frozen=True)
+class HistoryItem:
+    """One row of the Riwayat timeline (RA-01/02). `kind` drives the icon and the filter."""
+
+    id: uuid.UUID
+    kind: str  # ASSESSMENT | DOCTOR_DECISION | RECORDING | MONITOR_SESSION | CASE_EVENT | WORK_LOG
+    title: str
+    event_at: datetime
+    entered_at: datetime
+    actor_name: str
+    role_code: str | None
+    status: str | None  # e.g. recording status; notes are SIGNED-only in phase 1
+    detail: str | None
+    recording_id: uuid.UUID | None = None
+    until: datetime | None = None  # recording: actual or planned end (chart range)
+
+
+EVENT_KIND = {
+    "SUBMIT_ASSESSMENT": "ASSESSMENT",
+    "SUBMIT_CLINICAL": "DOCTOR_DECISION",
+    "MONITOR_SESSION_STARTED": "MONITOR_SESSION",
+    "MONITOR_SESSION_ENDED": "MONITOR_SESSION",
+}
+# Recording start/stop/complete come from vital_recordings rows (one item each); skip the events.
+RECORDING_EVENTS = {
+    "VITAL_RECORDING_STARTED",
+    "VITAL_RECORDING_STOPPED",
+    "VITAL_RECORDING_COMPLETED",
+}
+WORK_LOG_KIND = {"ASSESSMENT_UPDATE": "ASSESSMENT", "CLINICAL_DECISION": "DOCTOR_DECISION"}
+
+
+def history(
+    db: Session, p: Principal, case_id: uuid.UUID, start: datetime | None, end: datetime | None,
+    kinds: set[str] | None,
+) -> list[HistoryItem]:  # fmt: skip
+    """Phase 1 (VITAL_RECORDING.md K-5): case events, work log and recordings in one timeline,
+    newest first. Read only; the opening is audited (RA-06). Clinical notes (DRAFT/SIGNED, RA-05)
+    join when the structured RME exists."""
+    case = visible_case(db, p, case_id)
+    _read_audit(db, p, "VIEW_HISTORY", case)
+    items: list[HistoryItem] = []
+    for e in cases_repo.list_case_events(db, case.id):
+        if e.event_type in RECORDING_EVENTS:
+            continue
+        items.append(HistoryItem(
+            id=e.id, kind=EVENT_KIND.get(e.event_type, "CASE_EVENT"), title=e.event_type,
+            event_at=e.event_at, entered_at=e.entered_at, actor_name=e.actor.full_name,
+            role_code=None, status=None, detail=e.reason,
+        ))  # fmt: skip
+    for w in cases_repo.list_work_logs(db, case.id):
+        items.append(HistoryItem(
+            id=w.id, kind=WORK_LOG_KIND.get(w.entry_type, "WORK_LOG"), title=w.entry_type,
+            event_at=w.event_at, entered_at=w.entered_at, actor_name=w.actor.full_name,
+            role_code=w.role_code, status=None, detail=w.notes,
+        ))  # fmt: skip
+    enc = encounter_of(db, case.id)
+    recs = (
+        db.scalars(select(VitalRecording).where(VitalRecording.encounter_id == enc.id)).all()
+        if enc
+        else []
+    )
+    for r in recs:
+        summary = (
+            f"{r.duration_minutes} menit · {r.points_recorded} titik · {r.gap_intervals} celah"
+        )
+        items.append(HistoryItem(
+            id=r.id, kind="RECORDING", title="VITAL_RECORDING", event_at=r.started_at,
+            entered_at=r.created_at, actor_name=r.starter.full_name, role_code=r.started_role,
+            status=r.status, detail=summary + (f" · {r.stop_reason}" if r.stop_reason else ""),
+            recording_id=r.id, until=r.ended_at or r.planned_end_at,
+        ))  # fmt: skip
+    out = [
+        i
+        for i in items
+        if (start is None or i.event_at >= start)
+        and (end is None or i.event_at < end)
+        and (not kinds or i.kind in kinds)
+    ]
+    out.sort(key=lambda i: (i.event_at, i.entered_at), reverse=True)
+    # shortcut: no cursor paging; one case has tens to a few hundred items. Add a keyset cursor on
+    # (event_at, id) when a case passes ~1000 items.
+    return out

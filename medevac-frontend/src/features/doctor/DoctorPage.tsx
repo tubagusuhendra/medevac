@@ -15,11 +15,13 @@ import { AssessmentView } from '../alarm-center/tabs'
 import { fromApi, SEVERITY_WEB, STATUS_WEB } from '../cases/adapter'
 import { useCase, useCaseAction, useRefCodes, useUpdateCase, type CaseDetail, type CaseUpdateIn } from '../cases/api'
 import { displayStatus } from '../cases/domain'
+import { HistoryTab } from '../cases/HistoryTab'
+import { VitalChart } from '../cases/VitalChart'
 import { VitalRecordingPanel } from '../cases/VitalRecordingPanel'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { useMyCases, type MyCase } from './api'
 
-const TABS = ['Patient Summary', 'Assessment', 'Vital Sign & EKG', 'Telemedicine', 'Clinical Decision', 'Medical Work Log'] as const
+const TABS = ['Patient Summary', 'Assessment', 'Vital Sign & EKG', 'Riwayat', 'Telemedicine', 'Clinical Decision', 'Medical Work Log'] as const
 type Tab = (typeof TABS)[number]
 
 const card = 'rounded-[14px] border border-card-line bg-white p-4'
@@ -132,6 +134,7 @@ function VitalSnapshot({ detail: d }: { detail: CaseDetail }) {
   return (
     <div className="flex flex-col gap-4">
       <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
+      <VitalChart caseId={d.id} openedAt={d.created_at} />
       <KvCard
         title="Snapshot vital sign"
         rows={[
@@ -256,7 +259,7 @@ function TabBody({ tab, detail }: { tab: Tab; detail: CaseDetail }) {
     case 'Patient Summary':
       return <PatientSummary detail={detail} />
     case 'Assessment':
-      return <AssessmentView detail={detail} />
+      return <AssessmentView detail={detail} vitals={false} />
     case 'Vital Sign & EKG':
       return <VitalSnapshot detail={detail} />
     case 'Telemedicine':
@@ -268,6 +271,8 @@ function TabBody({ tab, detail }: { tab: Tab; detail: CaseDetail }) {
       )
     case 'Clinical Decision':
       return <ClinicalDecision detail={detail} />
+    case 'Riwayat':
+      return <HistoryTab caseId={detail.id} openedAt={detail.created_at} />
     case 'Medical Work Log':
       return <WorkLogPanel caseId={detail.id} types={['CLINICAL_DECISION', 'ESCALATION']} disabled={detail.operational_status === 'CLOSED'} />
   }

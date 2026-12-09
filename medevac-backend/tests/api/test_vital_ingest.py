@@ -102,6 +102,12 @@ def recording(
     return rec, alarm
 
 
+def _case_of(db: Session, r: VitalRecording) -> Any:
+    return db.execute(
+        text("SELECT case_id FROM encounters WHERE id = :e"), {"e": r.encounter_id}
+    ).scalar()
+
+
 def _obs(db: Session, r: VitalRecording) -> list[Observation]:
     return list(
         db.scalars(
@@ -210,3 +216,57 @@ def test_recorded_vitals_cannot_be_edited_or_deleted(
     for sql in ("UPDATE observations SET value = 1", "DELETE FROM observations"):
         with pytest.raises(DBAPIError), db.begin_nested():
             db.execute(text(f"{sql} WHERE recording_id = :r"), {"r": r.id})
+
+
+# ---------------------------------------------------------------- reads: vitals and history
+
+
+def test_observations_series_and_access(
+    client: TestClient, db: Session, vessel: uuid.UUID, monitor: str,
+    recording: tuple[VitalRecording, H],
+) -> None:  # fmt: skip
+    r, alarm = recording
+    _send(client, monitor, r.started_at + timedelta(seconds=5), "a", HR=80, SPO2=96)
+    svc.run_recordings(db, datetime.now(UTC))
+    cid = _case_of(db, r)
+    rows = client.get(f"/v1/cases/{cid}/observations", headers=alarm).json()["data"]
+    assert [(o["measure_code"], o["value"]) for o in rows] == [("HR", "80"), ("SPO2", "96")]
+    assert rows[0]["recording_id"] == str(r.id) and rows[0]["source_type"] == "DEVICE"
+    before = {
+        "from": (r.started_at - timedelta(days=1)).isoformat(),
+        "to": r.started_at.isoformat(),
+    }
+    url = f"/v1/cases/{cid}/observations"
+    assert client.get(url, params=before, headers=alarm).json()["data"] == []
+    for role in ("ADMIN", "VIEWER"):
+        assert err(client.get(url, headers=auth(db, role, vessel))) == (403, "FORBIDDEN_ROLE")
+    audited = db.execute(
+        text("SELECT count(*) FROM audit_events WHERE action = 'VIEW_VITALS' AND entity_id = :c"),
+        {"c": cid},
+    ).scalar()
+    assert audited == 2  # the two allowed reads
+
+
+def test_history_merges_events_work_log_and_recordings(
+    client: TestClient, db: Session, vessel: uuid.UUID, recording: tuple[VitalRecording, H]
+) -> None:
+    r, alarm = recording
+    cid = _case_of(db, r)
+    items = client.get(f"/v1/cases/{cid}/history", headers=alarm).json()["data"]
+    kinds = [i["kind"] for i in items]
+    assert "RECORDING" in kinds and "MONITOR_SESSION" in kinds and "CASE_EVENT" in kinds
+    assert [i["event_at"] for i in items] == sorted((i["event_at"] for i in items), reverse=True)
+    rec = next(i for i in items if i["kind"] == "RECORDING")
+    assert rec["status"] == "RUNNING" and rec["detail"].startswith("10 menit")
+    only = client.get(f"/v1/cases/{cid}/history", params={"kind": "RECORDING"}, headers=alarm)
+    assert [i["kind"] for i in only.json()["data"]] == ["RECORDING"]
+    # Alarm Center reads the full history (K-3); Site Medic and PJ Klinik too; Viewer/Admin never.
+    url = f"/v1/cases/{cid}/history"
+    for role in ("SITE_MEDIC", "PJ_KLINIK"):
+        assert client.get(url, headers=auth(db, role, vessel)).status_code == 200
+    for role in ("ADMIN", "VIEWER"):
+        assert err(client.get(url, headers=auth(db, role, vessel))) == (403, "FORBIDDEN_ROLE")
+    assert db.execute(
+        text("SELECT count(*) FROM audit_events WHERE action = 'VIEW_HISTORY' AND entity_id = :c"),
+        {"c": cid},
+    ).scalar() == 4  # fmt: skip
