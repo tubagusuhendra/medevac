@@ -2,11 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ApiError } from './api/client'
+import { Toaster } from './components/Toaster'
 import { AuthProvider, useAuth } from './features/auth/AuthProvider'
 import { ContextPage } from './features/auth/ContextPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { CaseDetailPage } from './features/cases/CaseDetailPage'
 import { QueuePage } from './features/cases/QueuePage'
+import { QuickReportPage } from './features/quick-report/QuickReportPage'
 import { MyCasesPage } from './features/doctor/MyCasesPage'
 import { MasterPage } from './features/master/MasterPage'
 import { DesktopLayout } from './layouts/DesktopLayout'
@@ -15,8 +17,11 @@ import { DesktopLayout } from './layouts/DesktopLayout'
 const retry = (count: number, e: unknown) => count < 1 && !(e instanceof ApiError && e.status < 500)
 const newQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry } } })
 
-/** stage: 'session' = logged in (context may be empty); 'context' = role + vessel chosen. */
-function Guard({ stage, children }: { stage: 'session' | 'context'; children: ReactNode }) {
+/**
+ * stage: 'session' = logged in (context may be empty); 'context' = role + vessel chosen.
+ * `roles` limits a screen to those roles; anyone else is sent home. UI only: the API checks again.
+ */
+function Guard({ stage, roles, children }: { stage: 'session' | 'context'; roles?: string[]; children: ReactNode }) {
   const { status, session } = useAuth()
   if (status === 'loading') {
     return (
@@ -27,6 +32,7 @@ function Guard({ stage, children }: { stage: 'session' | 'context'; children: Re
   }
   if (status === 'anonymous') return <Navigate to="/login" replace />
   if (stage === 'context' && !session?.context) return <Navigate to="/select-context" replace />
+  if (roles && !roles.includes(session?.context?.role_code ?? '')) return <Navigate to="/" replace />
   return children
 }
 
@@ -34,6 +40,8 @@ function Home() {
   const { session } = useAuth()
   if (session?.context?.role_code === 'ALARM_CENTER') return <QueuePage />
   if (session?.context?.role_code === 'DOCTOR') return <MyCasesPage />
+  // Site Medic's home is the Lapor Cepat list (the layout follows the screen size, not the role).
+  if (session?.context?.role_code === 'SITE_MEDIC') return <Navigate to="/quick-reports" replace />
   return (
     <section className="rounded-lg border border-line-soft bg-white p-6">
       <h1 className="text-lg font-semibold">Halo, {session?.user.full_name}</h1>
@@ -49,6 +57,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthProvider>
+          <Toaster />
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route
@@ -56,6 +65,15 @@ export default function App() {
               element={
                 <Guard stage="session">
                   <ContextPage />
+                </Guard>
+              }
+            />
+            <Route path="/quick-report" element={<Navigate to="/quick-reports" replace />} />
+            <Route
+              path="/quick-reports"
+              element={
+                <Guard stage="context" roles={['SITE_MEDIC']}>
+                  <QuickReportPage />
                 </Guard>
               }
             />

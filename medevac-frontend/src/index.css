@@ -25,10 +25,21 @@
   --color-prio-yellow-bg: #fde7c8;
   --color-prio-green: #14532d;
   --color-prio-green-bg: #dcefe3;
+  --color-crit-line: #e9a3a3; /* patient condition chips (LaporCepat.html) */
+  --color-need-line: #e8b46a;
+  --color-notice-bg: #fff4e5; /* heads-up banner */
+  --color-notice-line: #f5c98b;
 }
 
 body {
   @apply bg-canvas text-ink font-sans antialiased;
+}
+
+/* Tailwind v4 dropped the pointer cursor on buttons; bring it back for anything clickable. */
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']),
+[role='menuitem']:not(:disabled) {
+  cursor: pointer;
 }
 
 :focus-visible {

@@ -14,10 +14,12 @@ type Props<Row> = {
   row: Row | null
   onSaved: (row: Row) => void
   onClose: () => void
+  /** Frame classes from the screen (side panel). */
+  className?: string
 }
 
 /** Create or edit one row. Field-level API errors (422) are shown under the matching control. */
-export function ResourceForm<Row>({ def, row, onSaved, onClose }: Props<Row>) {
+export function ResourceForm<Row>({ def, row, onSaved, onClose, className = '' }: Props<Row>) {
   const editing = row !== null
   const writes = useMasterWrites(def)
   const [error, setError] = useState<unknown>(null)
@@ -57,17 +59,17 @@ export function ResourceForm<Row>({ def, row, onSaved, onClose }: Props<Row>) {
   const checks = def.fields.filter((f) => f.kind === 'checkbox')
 
   return (
-    <form onSubmit={onSubmit} noValidate aria-labelledby="form-title" className="flex flex-col gap-4 rounded-lg border border-line-soft bg-white p-5">
+    <form onSubmit={onSubmit} noValidate aria-labelledby="form-title" className={`flex flex-col gap-4 rounded-lg border border-line-soft bg-white p-5 ${className}`}>
       <div className="flex items-center gap-3">
         <h2 id="form-title" className="flex-1 text-base font-semibold">
           {heading}
         </h2>
-        <button type="button" onClick={onClose} className="text-sm text-muted underline underline-offset-2 hover:text-ink">
-          Tutup
+        <button type="button" onClick={onClose} className="h-9 shrink-0 rounded-md border border-line bg-white px-3 text-sm font-semibold hover:border-action">
+          Tutup panel
         </button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         {plain.map((f) => (
           <FieldControl key={f.name} def={f} id={`f-${f.name}`} register={register} errors={errors} editing={editing} />
         ))}

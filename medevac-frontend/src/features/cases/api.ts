@@ -182,8 +182,12 @@ export function useAssignDoctor(caseId: string) {
 export function useOpenCase() {
   const invalidate = useInvalidateQueue()
   return useMutation({
-    mutationFn: ({ intakeId, vesselId, claim }: { intakeId: string; vesselId: string | null; claim: boolean }) =>
-      unwrap(api.POST('/v1/cases', { body: { intake_report_id: intakeId, vessel_id: vesselId, claim } })),
+    mutationFn: ({ intakeId, vesselId, claim, priority }: { intakeId: string; vesselId: string | null; claim: boolean; priority?: string | null }) =>
+      unwrap(
+        api.POST('/v1/cases', {
+          body: { intake_report_id: intakeId, vessel_id: vesselId, claim, ...(priority ? { priority_code: priority } : {}) },
+        }),
+      ),
     onSettled: invalidate,
   })
 }

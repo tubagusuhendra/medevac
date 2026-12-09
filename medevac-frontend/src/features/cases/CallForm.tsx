@@ -3,13 +3,15 @@ import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { sidePanel } from '../../lib/listPanel'
 import { useCases, usePriorities, useRecordCall, useVessels } from './api'
-import { STATUS_LABEL } from './labels'
+import { STATUS_LABEL, elapsed } from './labels'
 import { VesselSuggestion } from './VesselSuggestion'
 import { uuid } from '../../lib/uuid'
 
 const schema = z.object({
   callback_phone: z.string().trim().max(40, 'Maksimal 40 karakter'),
+  reporter_name: z.string().trim().max(200, 'Maksimal 200 karakter'),
   channel: z.enum(['PHONE', 'RADIO']),
   vessel_id: z.string(),
   reported_at: z
@@ -22,7 +24,7 @@ const schema = z.object({
 })
 type Form = z.infer<typeof schema>
 
-const EMPTY: Form = { callback_phone: '', channel: 'PHONE', vessel_id: '', reported_at: '', complaint: '', link: '', priority_code: '' }
+const EMPTY: Form = { callback_phone: '', reporter_name: '', channel: 'PHONE', vessel_id: '', reported_at: '', complaint: '', link: '', priority_code: '' }
 
 const field = 'block h-10 w-full rounded-md border border-line bg-white px-3 text-sm aria-invalid:border-danger'
 const label = 'mb-1.5 block text-xs font-semibold text-ink-soft'
@@ -43,6 +45,8 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
   const all = useCases('', '')
   const record = useRecordCall()
   const [saved, setSaved] = useState<string | null>(null)
+  // Snapshot once per mount: this list is not a live timer, just "how long ago" at a glance.
+  const [now] = useState(() => Date.now())
   // One key per filled form: a retry after a network error replays instead of duplicating.
   const [key, setKey] = useState(() => uuid())
 
@@ -64,6 +68,7 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
             vessel_id: v.vessel_id || null,
             case_id: linked?.id ?? null,
             callback_phone: v.callback_phone || null,
+            reporter_name: v.reporter_name || null,
             complaint: v.complaint,
             reported_at: reported,
             time_source: reported ? 'REPORTED' : null,
@@ -87,7 +92,7 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
       noValidate
       aria-labelledby="call-title"
       onSubmit={submit(false)}
-      className="flex w-full max-w-2xl min-w-0 flex-col gap-4 rounded-lg border border-line-soft bg-white p-5 min-[1360px]:w-88 min-[1360px]:shrink-0 2xl:w-96"
+      className={`${sidePanel} gap-4 p-5`}
     >
       <div>
         <h2 id="call-title" className="text-lg font-semibold">
@@ -132,27 +137,35 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
         </p>
       </div>
 
-      <div>
-        <label htmlFor="reported_at" className={label}>
-          Waktu dilaporkan
-        </label>
-        <input
-          id="reported_at"
-          type="datetime-local"
-          className={field}
-          aria-invalid={!!errors.reported_at}
-          aria-describedby="reported_at-hint reported_at-err"
-          {...register('reported_at')}
-        />
-        <p id="reported_at-hint" className={hint}>
-          Kosongkan bila sama dengan waktu sekarang.
-        </p>
-        {errors.reported_at && (
-          <p id="reported_at-err" className={err}>
-            {errors.reported_at.message}
-          </p>
-        )}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor="reporter_name" className={label}>
+            Nama pelapor
+          </label>
+          <input id="reporter_name" autoComplete="off" className={field} {...register('reporter_name')} />
+        </div>
+        <div>
+          <label htmlFor="reported_at" className={label}>
+            Waktu kejadian dilaporkan
+          </label>
+          <input
+            id="reported_at"
+            type="datetime-local"
+            className={field}
+            aria-invalid={!!errors.reported_at}
+            aria-describedby="reported_at-hint reported_at-err"
+            {...register('reported_at')}
+          />
+          {errors.reported_at && (
+            <p id="reported_at-err" className={err}>
+              {errors.reported_at.message}
+            </p>
+          )}
+        </div>
       </div>
+      <p id="reported_at-hint" className={`${hint} -mt-2`}>
+        Kosongkan waktu bila sama dengan waktu sekarang.
+      </p>
 
       <div>
         <label htmlFor="complaint" className={label}>
@@ -176,11 +189,13 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
 
       {active.length > 0 && (
         <fieldset className="rounded-lg border border-line-soft p-3">
-          <legend className="px-1 text-xs font-semibold text-ink-soft">Kasus aktif di kapal ini</legend>
+          <legend className="px-1 text-xs font-semibold text-ink-soft">
+            Kasus aktif di {active[0].vessel ? active[0].vessel.code : 'kapal ini'}
+          </legend>
           {active.map((c) => (
             <label key={c.id} className="mb-2 flex min-h-6 items-center gap-2 text-sm">
               <input type="radio" value={c.id} {...register('link')} />
-              Tautkan ke {c.case_no} ({STATUS_LABEL[c.operational_status]})
+              Tautkan ke {c.case_no} ({STATUS_LABEL[c.operational_status]}, dibuka {c.reported_at ? elapsed(c.reported_at, now) : '—'} lalu)
             </label>
           ))}
           <label className="flex min-h-6 items-center gap-2 text-sm">

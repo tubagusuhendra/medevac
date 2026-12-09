@@ -90,9 +90,11 @@ describe('login flow', () => {
   })
 
   it('restores the session from the refresh cookie on reload', async () => {
-    routes['/v1/auth/refresh'] = () => ok(session([ctx('SITE_MEDIC', '[Kapal 1]')]))
+    // Any role works for this check; Site Medic would be redirected to its own home screen, which
+    // does not show the "role, vessel" line, so use a role that stays on the desktop frame.
+    routes['/v1/auth/refresh'] = () => ok(session([ctx('VIEWER', '[Kapal 1]')]))
     render(<App />)
-    expect(await screen.findByText('Site Medic, [Kapal 1]')).toBeInTheDocument()
+    expect(await screen.findByText('Viewer Pertamina, [Kapal 1]')).toBeInTheDocument()
     const refresh = calls.find((r) => r.url.endsWith('/v1/auth/refresh'))!
     expect(refresh.headers.get('X-Requested-With')).toBeTruthy()
     expect(refresh.credentials).toBe('include')

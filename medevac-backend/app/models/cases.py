@@ -6,8 +6,9 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import FetchedValue, ForeignKey, func, select, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+from sqlalchemy.types import Text
 
 from app.core.db import Base
 from app.models.access import User, Vessel, uuid_pk
@@ -38,14 +39,16 @@ class IntakeReport(Base):
     __tablename__ = "intake_reports"
 
     id: Mapped[uuid.UUID] = uuid_pk()
+    report_no: Mapped[str] = mapped_column(server_default=FetchedValue())  # sequence default in DB
     idempotency_key: Mapped[str | None]
     case_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cases.id"))
     vessel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vessels.id"))
     channel: Mapped[str]
     condition: Mapped[str | None]
-    incident_type: Mapped[str | None]
+    incident_types: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     complaint: Mapped[str | None]
     patient_hint: Mapped[str | None]
+    reporter_name: Mapped[str | None]
     callback_phone: Mapped[str | None]
     incident_at: Mapped[datetime | None]
     reported_at: Mapped[datetime]
@@ -53,8 +56,16 @@ class IntakeReport(Base):
     entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     time_source: Mapped[str]
     entered_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    edited_at: Mapped[datetime | None]
+    cancelled_at: Mapped[datetime | None]
+    cancelled_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    cancel_reason: Mapped[str | None]
 
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
+    reporter: Mapped[User] = relationship(lazy="joined", foreign_keys=[entered_by])
+    # Only `case_no`/`operational_status` are read from this (IntakeOut.case); never joined eagerly
+    # with the full Case graph, so no clinical content rides along with a report.
+    case: Mapped["Case | None"] = relationship(lazy="joined", viewonly=True)
 
 
 class CaseEvent(Base):

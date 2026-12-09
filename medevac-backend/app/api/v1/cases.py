@@ -83,9 +83,16 @@ class IntakeIn(BaseModel):
     vessel_id: Uuid | None = Field(None, description="null = kapal belum terkonfirmasi")
     case_id: Uuid | None = Field(None, description="Tautkan ke kasus aktif (Alarm Center)")
     condition: Literal["CRITICAL", "NEEDS_DOCTOR", "STABLE"] | None = None
-    incident_type: Literal["INJURY", "ILLNESS", "POISONING", "OTHER"] | None = None
+    incident_types: list[Literal["INJURY", "ILLNESS", "POISONING", "OTHER"]] = Field(
+        default_factory=list,
+        max_length=4,
+        description="Jenis kejadian (boleh lebih dari satu): INJURY, ILLNESS, POISONING, OTHER",
+    )
     complaint: str | None = Field(None, max_length=2000)
     patient_hint: str | None = Field(None, max_length=200, description="Nama/ciri pasien")
+    reporter_name: str | None = Field(
+        None, max_length=200, description="Nama pelapor (telepon/radio); null = sama dengan akun"
+    )
     callback_phone: str | None = Field(None, max_length=40)
     incident_at: AwareDatetime | None = Field(None, description="Waktu kejadian")
     reported_at: AwareDatetime | None = Field(
@@ -102,8 +109,9 @@ class IntakeIn(BaseModel):
                     "channel": "PHONE",
                     "vessel_id": "0193a1f2-0000-7000-8000-000000000003",
                     "condition": "NEEDS_DOCTOR",
-                    "incident_type": "INJURY",
+                    "incident_types": ["INJURY", "POISONING"],
                     "complaint": "[Ringkasan sintetis] Kru jatuh dari tangga, nyeri paha kanan",
+                    "reporter_name": "Site Medic Hendra",
                     "callback_phone": "+62-000-003",
                     "reported_at": "2026-11-29T15:02:00Z",
                     "time_source": "REPORTED",
@@ -113,23 +121,74 @@ class IntakeIn(BaseModel):
     )
 
 
+class ReporterRef(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    full_name: str = Field(examples=["Hendra"])
+
+
+class CaseRef(BaseModel):
+    """Just enough to say "this report became case X" (CLAUDE.md rule 5: no clinical content)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: Uuid
+    case_no: str = Field(examples=["MDS-2026-000014"])
+
+
 class IntakeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: Uuid
+    report_no: str = Field(examples=["LPR-2026-000042"])
     case_id: Uuid | None
+    case: CaseRef | None = Field(
+        None, description="Kasus yang dibuka dari laporan ini; null = belum"
+    )
     vessel: VesselOut | None
     channel: str
     condition: str | None
-    incident_type: str | None
+    incident_types: list[str]
     complaint: str | None
     patient_hint: str | None
+    reporter_name: str | None
     callback_phone: str | None
     incident_at: datetime | None
     reported_at: datetime
     received_at: datetime
     entered_at: datetime
     time_source: str
+    reporter: ReporterRef = Field(description="Pengguna yang mengirim/mencatat laporan")
+    edited_at: datetime | None = Field(description="Terakhir diubah pelapor; null = belum pernah")
+    cancelled_at: datetime | None
+    cancel_reason: str | None
+
+
+class IntakeUpdateIn(BaseModel):
+    """Only the fields sent are changed. Channel, vessel and report/receive times never change."""
+
+    condition: Literal["CRITICAL", "NEEDS_DOCTOR", "STABLE"] | None = None
+    incident_types: list[Literal["INJURY", "ILLNESS", "POISONING", "OTHER"]] | None = Field(
+        None, max_length=4
+    )
+    complaint: str | None = Field(None, max_length=2000)
+    patient_hint: str | None = Field(None, max_length=200)
+    reporter_name: str | None = Field(None, max_length=200)
+    callback_phone: str | None = Field(None, max_length=40)
+    incident_at: AwareDatetime | None = None
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {"complaint": "[Ringkasan sintetis] Nyeri bertambah", "patient_hint": "Agus"}
+            ]
+        }
+    )
+
+
+class IntakeCancelIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=1000, examples=["Laporan ganda, sudah ditelepon"])
 
 
 IdempotencyKey = Annotated[
@@ -147,16 +206,27 @@ IdempotencyKey = Annotated[
 def create_intake(
     body: IntakeIn, p: Reporter, db: DbDep, response: Response, key: IdempotencyKey = None
 ) -> ApiResponse[IntakeOut]:
-    if body.channel == "QUICK_REPORT" and not key:
-        raise AppError(422, "VALIDATION_ERROR", "Header Idempotency-Key wajib untuk Lapor Cepat")
+    if body.channel == "QUICK_REPORT":
+        if not key:
+            raise AppError(
+                422, "VALIDATION_ERROR", "Header Idempotency-Key wajib untuk Lapor Cepat"
+            )
+        # The Lapor Cepat form has no default for the patient condition; an unanswered report is
+        # not sent (LaporCepat.html: "Kondisi pasien" is chosen by the Site Medic).
+        if body.condition is None:
+            raise AppError(422, "VALIDATION_ERROR", "Kondisi pasien wajib diisi untuk Lapor Cepat")
+    if body.incident_at is not None:
+        EventTime.resolve(body.incident_at, None, "incident_at")  # not in the future
     data = IntakeData(
         channel=body.channel,
         vessel_id=body.vessel_id,
         case_id=body.case_id,
         condition=body.condition,
-        incident_type=body.incident_type,
+        # Sorted set: idempotency must not depend on the order the boxes were ticked.
+        incident_types=sorted(set(body.incident_types)),
         complaint=body.complaint,
         patient_hint=body.patient_hint,
+        reporter_name=body.reporter_name,
         callback_phone=body.callback_phone,
         incident_at=body.incident_at,
         reported=EventTime.resolve(body.reported_at, body.time_source, "reported_at"),
@@ -182,6 +252,58 @@ def list_intakes(
         repo.list_unlinked_intakes(db, p.scope, _decode_cursor(cursor), limit), "received_at", limit
     )
     return ok([IntakeOut.model_validate(r) for r in rows], meta)
+
+
+@router.get("/intake-reports/mine", summary="Laporan saya (pelapor)")
+def list_my_intakes(
+    p: Reporter, db: DbDep, cursor: Cursor = None, limit: Limit = 50
+) -> ApiResponse[list[IntakeOut]]:
+    rows, meta = page_of(
+        repo.list_my_intakes(db, p.user.id, _decode_cursor(cursor), limit), "received_at", limit
+    )
+    return ok([IntakeOut.model_validate(r) for r in rows], meta)
+
+
+@router.get("/intake-reports/{intake_id}", summary="Detail laporan")
+def get_intake(intake_id: Uuid, p: Reporter, db: DbDep) -> ApiResponse[IntakeOut]:
+    return ok(IntakeOut.model_validate(svc.visible_intake(db, p, intake_id)))
+
+
+@router.put(
+    "/intake-reports/{intake_id}",
+    summary="Ubah laporan (pelapor, selama kasus belum dibuka)",
+    responses={
+        403: {"description": "NOT_REPORTER"},
+        409: {"description": "INTAKE_CANCELLED / INTAKE_ALREADY_LINKED"},
+    },
+)
+def update_intake(
+    intake_id: Uuid, body: IntakeUpdateIn, p: Reporter, db: DbDep
+) -> ApiResponse[IntakeOut]:
+    changes = body.model_dump(exclude_unset=True)
+    if changes.get("incident_at") is not None:
+        EventTime.resolve(changes["incident_at"], None, "incident_at")  # not in the future
+    if changes.get("incident_types") is not None:
+        changes["incident_types"] = sorted(set(changes["incident_types"]))
+    elif "incident_types" in changes:
+        changes["incident_types"] = []
+    if "complaint" in changes and not (changes["complaint"] or "").strip():
+        raise AppError(422, "VALIDATION_ERROR", "Keluhan tidak boleh kosong")
+    return ok(IntakeOut.model_validate(svc.update_intake(db, p, intake_id, changes)))
+
+
+@router.post(
+    "/intake-reports/{intake_id}/cancel",
+    summary="Batalkan laporan (pelapor, selama kasus belum dibuka). Data tidak dihapus",
+    responses={
+        403: {"description": "NOT_REPORTER"},
+        409: {"description": "INTAKE_CANCELLED / INTAKE_ALREADY_LINKED"},
+    },
+)
+def cancel_intake(
+    intake_id: Uuid, body: IntakeCancelIn, p: Reporter, db: DbDep
+) -> ApiResponse[IntakeOut]:
+    return ok(IntakeOut.model_validate(svc.cancel_intake(db, p, intake_id, body.reason)))
 
 
 # ---------------------------------------------------------------- cases

@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { listPanelLayout } from '../../lib/listPanel'
 import { useCases, useUnlinkedIntakes, type CaseStatus } from './api'
 import { CallForm } from './CallForm'
 import { CaseDetail } from './CaseDetail'
+import { IntakeDetail } from './IntakeDetail'
 import { STATUS_LABEL } from './labels'
 import { QueueTable } from './QueueTable'
 
@@ -17,8 +19,11 @@ export function QueuePage() {
   const [actionError, setActionError] = useState<unknown>(null)
   // Selected case lives in the URL so reload and back/forward keep the panel.
   const [params, setParams] = useSearchParams()
+  // `?case=` for a case, `?report=` for an unlinked report: one panel at a time.
   const selected = params.get('case')
+  const report = params.get('report')
   const select = (id: string | null) => setParams(id ? { case: id } : {})
+  const selectReport = (id: string) => setParams({ report: id })
   const search = q.trim()
   const cases = useCases(status, search)
   // Unlinked reports have no case number yet, so they only show when no search/other filter is set.
@@ -27,6 +32,7 @@ export function QueuePage() {
 
   const rows = cases.rows
   const intakeRows = showIntakes ? intakes.rows : []
+  const openReport = intakes.rows.find((r) => r.id === report)
   const waiting = rows.filter((c) => c.operational_status === 'AWAITING_PIC').length
   const empty = !cases.isPending && !cases.error && rows.length === 0 && intakeRows.length === 0
   const error = actionError ?? cases.error ?? intakes.error
@@ -38,7 +44,7 @@ export function QueuePage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 min-[1360px]:flex-row min-[1360px]:items-start">
+    <div className={listPanelLayout}>
       <section aria-labelledby="queue-title" className="min-w-0 flex-1 rounded-lg border border-line-soft bg-white">
         <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-4">
           <h1 id="queue-title" className="text-lg font-semibold">
@@ -86,10 +92,10 @@ export function QueuePage() {
           <QueueTable
             cases={rows}
             intakes={intakeRows}
-            selected={selected}
-            onSelect={select}
+            selected={selected ?? report}
+            onSelect={(id) => (intakeRows.some((r) => r.id === id) ? selectReport(id) : select(id))}
             onError={setActionError}
-            narrow={!!selected}
+            narrow={!!(selected || report)}
           />
           {cases.isPending && (
             <p role="status" className="px-5 py-6 text-sm text-muted">
@@ -127,6 +133,8 @@ export function QueuePage() {
 
       {selected ? (
         <CaseDetail key={selected} caseId={selected} onClose={() => select(null)} />
+      ) : openReport ? (
+        <IntakeDetail key={openReport.id} r={openReport} onClose={() => select(null)} onOpened={(id) => select(id)} />
       ) : (
         <CallForm onSaved={() => setActionError(null)} />
       )}

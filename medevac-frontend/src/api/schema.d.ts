@@ -107,6 +107,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/intake-reports/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Laporan saya (pelapor) */
+        get: operations["list_my_intakes_v1_intake_reports_mine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/intake-reports/{intake_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail laporan */
+        get: operations["get_intake_v1_intake_reports__intake_id__get"];
+        /** Ubah laporan (pelapor, selama kasus belum dibuka) */
+        put: operations["update_intake_v1_intake_reports__intake_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/intake-reports/{intake_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batalkan laporan (pelapor, selama kasus belum dibuka). Data tidak dihapus */
+        post: operations["cancel_intake_v1_intake_reports__intake_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cases": {
         parameters: {
             query?: never;
@@ -1268,6 +1320,22 @@ export interface components {
             /** @description Dokter aktif; null = belum ditugaskan */
             doctor?: components["schemas"]["DoctorRef"] | null;
         };
+        /**
+         * CaseRef
+         * @description Just enough to say "this report became case X" (CLAUDE.md rule 5: no clinical content).
+         */
+        CaseRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case No
+             * @example MDS-2026-000014
+             */
+            case_no: string;
+        };
         /** ContactIn */
         ContactIn: {
             /**
@@ -1541,6 +1609,14 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** IntakeCancelIn */
+        IntakeCancelIn: {
+            /**
+             * Reason
+             * @example Laporan ganda, sudah ditelepon
+             */
+            reason: string;
+        };
         /**
          * IntakeIn
          * @example {
@@ -1548,8 +1624,12 @@ export interface components {
          *       "channel": "PHONE",
          *       "complaint": "[Ringkasan sintetis] Kru jatuh dari tangga, nyeri paha kanan",
          *       "condition": "NEEDS_DOCTOR",
-         *       "incident_type": "INJURY",
+         *       "incident_types": [
+         *         "INJURY",
+         *         "POISONING"
+         *       ],
          *       "reported_at": "2026-11-29T15:02:00Z",
+         *       "reporter_name": "Site Medic Hendra",
          *       "time_source": "REPORTED",
          *       "vessel_id": "0193a1f2-0000-7000-8000-000000000003"
          *     }
@@ -1572,8 +1652,11 @@ export interface components {
             case_id?: string | null;
             /** Condition */
             condition?: ("CRITICAL" | "NEEDS_DOCTOR" | "STABLE") | null;
-            /** Incident Type */
-            incident_type?: ("INJURY" | "ILLNESS" | "POISONING" | "OTHER") | null;
+            /**
+             * Incident Types
+             * @description Jenis kejadian (boleh lebih dari satu): INJURY, ILLNESS, POISONING, OTHER
+             */
+            incident_types?: ("INJURY" | "ILLNESS" | "POISONING" | "OTHER")[];
             /** Complaint */
             complaint?: string | null;
             /**
@@ -1581,6 +1664,11 @@ export interface components {
              * @description Nama/ciri pasien
              */
             patient_hint?: string | null;
+            /**
+             * Reporter Name
+             * @description Nama pelapor (telepon/radio); null = sama dengan akun
+             */
+            reporter_name?: string | null;
             /** Callback Phone */
             callback_phone?: string | null;
             /**
@@ -1606,19 +1694,28 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Report No
+             * @example LPR-2026-000042
+             */
+            report_no: string;
             /** Case Id */
             case_id: string | null;
+            /** @description Kasus yang dibuka dari laporan ini; null = belum */
+            case?: components["schemas"]["CaseRef"] | null;
             vessel: components["schemas"]["VesselOut"] | null;
             /** Channel */
             channel: string;
             /** Condition */
             condition: string | null;
-            /** Incident Type */
-            incident_type: string | null;
+            /** Incident Types */
+            incident_types: string[];
             /** Complaint */
             complaint: string | null;
             /** Patient Hint */
             patient_hint: string | null;
+            /** Reporter Name */
+            reporter_name: string | null;
             /** Callback Phone */
             callback_phone: string | null;
             /** Incident At */
@@ -1640,6 +1737,41 @@ export interface components {
             entered_at: string;
             /** Time Source */
             time_source: string;
+            /** @description Pengguna yang mengirim/mencatat laporan */
+            reporter: components["schemas"]["ReporterRef"];
+            /**
+             * Edited At
+             * @description Terakhir diubah pelapor; null = belum pernah
+             */
+            edited_at: string | null;
+            /** Cancelled At */
+            cancelled_at: string | null;
+            /** Cancel Reason */
+            cancel_reason: string | null;
+        };
+        /**
+         * IntakeUpdateIn
+         * @description Only the fields sent are changed. Channel, vessel and report/receive times never change.
+         * @example {
+         *       "complaint": "[Ringkasan sintetis] Nyeri bertambah",
+         *       "patient_hint": "Agus"
+         *     }
+         */
+        IntakeUpdateIn: {
+            /** Condition */
+            condition?: ("CRITICAL" | "NEEDS_DOCTOR" | "STABLE") | null;
+            /** Incident Types */
+            incident_types?: ("INJURY" | "ILLNESS" | "POISONING" | "OTHER")[] | null;
+            /** Complaint */
+            complaint?: string | null;
+            /** Patient Hint */
+            patient_hint?: string | null;
+            /** Reporter Name */
+            reporter_name?: string | null;
+            /** Callback Phone */
+            callback_phone?: string | null;
+            /** Incident At */
+            incident_at?: string | null;
         };
         /** LoginIn */
         LoginIn: {
@@ -1856,6 +1988,19 @@ export interface components {
             sort_order: number;
             /** Active */
             active: boolean;
+        };
+        /** ReporterRef */
+        ReporterRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Full Name
+             * @example Hendra
+             */
+            full_name: string;
         };
         /** SessionOut */
         SessionOut: {
@@ -2241,6 +2386,168 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_IntakeOut_"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_my_intakes_v1_intake_reports_mine_get: {
+        parameters: {
+            query?: {
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_IntakeOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_intake_v1_intake_reports__intake_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                intake_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_IntakeOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_intake_v1_intake_reports__intake_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                intake_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_IntakeOut_"];
+                };
+            };
+            /** @description NOT_REPORTER */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description INTAKE_CANCELLED / INTAKE_ALREADY_LINKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_intake_v1_intake_reports__intake_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                intake_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeCancelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_IntakeOut_"];
+                };
+            };
+            /** @description NOT_REPORTER */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description INTAKE_CANCELLED / INTAKE_ALREADY_LINKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

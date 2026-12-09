@@ -52,9 +52,10 @@ class IntakeData:
     vessel_id: uuid.UUID | None
     case_id: uuid.UUID | None
     condition: str | None
-    incident_type: str | None
+    incident_types: list[str]
     complaint: str | None
     patient_hint: str | None
+    reporter_name: str | None
     callback_phone: str | None
     incident_at: datetime | None
     reported: EventTime
@@ -114,9 +115,10 @@ def _same_intake(r: IntakeReport, d: IntakeData, actor: uuid.UUID) -> bool:
         r.vessel_id,
         r.case_id,
         r.condition,
-        r.incident_type,
+        tuple(r.incident_types),
         r.complaint,
         r.patient_hint,
+        r.reporter_name,
         r.callback_phone,
         r.incident_at,
     ) == (
@@ -125,9 +127,10 @@ def _same_intake(r: IntakeReport, d: IntakeData, actor: uuid.UUID) -> bool:
         d.vessel_id,
         d.case_id,
         d.condition,
-        d.incident_type,
+        tuple(d.incident_types),
         d.complaint,
         d.patient_hint,
+        d.reporter_name,
         d.callback_phone,
         d.incident_at,
     ) and (d.reported.source == "SYSTEM" or r.reported_at == d.reported.at)
@@ -170,9 +173,10 @@ def create_intake(
         vessel_id=vessel_id,
         channel=d.channel,
         condition=d.condition,
-        incident_type=d.incident_type,
+        incident_types=d.incident_types,
         complaint=d.complaint,
         patient_hint=d.patient_hint,
+        reporter_name=d.reporter_name,
         callback_phone=d.callback_phone,
         incident_at=d.incident_at,
         reported_at=d.reported.at,
@@ -220,6 +224,90 @@ def create_intake(
     )
     db.commit()
     return report, True
+
+
+INTAKE_EDITABLE = (
+    "condition",
+    "incident_types",
+    "complaint",
+    "patient_hint",
+    "reporter_name",
+    "callback_phone",
+    "incident_at",
+)
+
+
+def visible_intake(
+    db: Session, p: Principal, intake_id: uuid.UUID, *, lock: bool = False
+) -> IntakeReport:
+    """Reporter sees own reports; Alarm Center sees reports on vessels in scope. 404 otherwise."""
+    r = repo.get_intake_for_update(db, intake_id) if lock else db.get(IntakeReport, intake_id)
+    ok = r is not None and (
+        r.entered_by == p.user.id or (_role(p) == "ALARM_CENTER" and p.can_see_vessel(r.vessel_id))
+    )
+    if r is None or not ok:
+        raise AppError(404, "NOT_FOUND", "Laporan tidak ditemukan")
+    return r
+
+
+def _own_open_intake(db: Session, p: Principal, intake_id: uuid.UUID) -> IntakeReport:
+    """Locked report that its reporter may still change: not cancelled, no case opened yet."""
+    r = visible_intake(db, p, intake_id, lock=True)
+    if r.entered_by != p.user.id:
+        raise AppError(403, "NOT_REPORTER", "Hanya pelapor yang dapat mengubah laporan ini")
+    if r.cancelled_at is not None:
+        raise AppError(409, "INTAKE_CANCELLED", "Laporan sudah dibatalkan")
+    if r.case_id is not None:
+        raise AppError(409, "INTAKE_ALREADY_LINKED", "Kasus sudah dibuka dari laporan ini")
+    return r
+
+
+def update_intake(
+    db: Session, p: Principal, intake_id: uuid.UUID, changes: dict[str, Any]
+) -> IntakeReport:
+    """Reporter corrects the report. Channel, vessel and the time fields stay as received."""
+    r = _own_open_intake(db, p, intake_id)
+    if r.channel == "QUICK_REPORT" and "condition" in changes and changes["condition"] is None:
+        raise AppError(422, "VALIDATION_ERROR", "Kondisi pasien wajib diisi untuk Lapor Cepat")
+    changed = sorted(k for k in INTAKE_EDITABLE if k in changes and getattr(r, k) != changes[k])
+    if changed:
+        for k in changed:
+            setattr(r, k, changes[k])
+        r.edited_at = datetime.now(UTC)
+        # Field names only, never their content (CLAUDE.md rule 5).
+        access_repo.add_audit(
+            db,
+            "INTAKE_UPDATED",
+            actor_id=p.user.id,
+            ctx_scope_id=p.scope.id if p.scope else None,
+            entity_type="intake_report",
+            entity_id=r.id,
+            details={"fields": changed},
+        )
+        repo.add_outbox(db, "intake.updated", "intake_report", r.id, {"report_no": r.report_no})
+    db.commit()
+    return r
+
+
+def cancel_intake(db: Session, p: Principal, intake_id: uuid.UUID, reason: str) -> IntakeReport:
+    """Soft cancel: the row stays (SLA S1 start, audit trail) but leaves the queue."""
+    if not reason.strip():
+        raise AppError(422, "REASON_REQUIRED", "Alasan pembatalan wajib diisi")
+    r = _own_open_intake(db, p, intake_id)
+    r.cancelled_at = datetime.now(UTC)
+    r.cancelled_by = p.user.id
+    r.cancel_reason = reason.strip()
+    access_repo.add_audit(
+        db,
+        "INTAKE_CANCELLED",
+        actor_id=p.user.id,
+        ctx_scope_id=p.scope.id if p.scope else None,
+        entity_type="intake_report",
+        entity_id=r.id,
+    )
+    repo.add_outbox(db, "intake.cancelled", "intake_report", r.id, {"report_no": r.report_no})
+    db.commit()
+    return r
 
 
 # ---------------------------------------------------------------- cases
@@ -333,6 +421,8 @@ def create_case(
     intake = repo.get_intake_for_update(db, intake_report_id)
     if intake is None or not p.can_see_vessel(intake.vessel_id):
         raise AppError(404, "NOT_FOUND", "Laporan tidak ditemukan")
+    if intake.cancelled_at is not None:
+        raise AppError(409, "INTAKE_CANCELLED", "Laporan sudah dibatalkan pelapor")
     if intake.case_id is not None:
         raise AppError(409, "INTAKE_ALREADY_LINKED", "Laporan sudah ditautkan ke kasus")
     if priority_code is not None:

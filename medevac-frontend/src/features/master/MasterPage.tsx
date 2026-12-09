@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { RowMenu } from '../../components/RowMenu'
+import { listPanelLayout, onRowClick, selectedRow, sidePanel } from '../../lib/listPanel'
 import { useMasterList } from './api'
 import { ResourceForm } from './ResourceForm'
 import { RESOURCES, assets, facilities, operators, refCodes, vessels } from './resources'
@@ -12,7 +14,10 @@ const LATER = ['Perangkat dan penempatan', 'Pengguna dan cakupan role', 'Jadwal 
 const control = 'h-9 rounded-md border border-line bg-white px-3 text-sm'
 const SUB = 'flex min-h-10 items-center rounded-md px-3 py-2 text-sm'
 
-/** Master data (mockup MasterData.html): sub-menu + table + form, driven by a ResourceDef. */
+/**
+ * Master data (mockup MasterData.html): sub-menu + table, and the add/edit form in a right-hand panel
+ * that stays in view while the table scrolls (same list + panel pattern as the case queue).
+ */
 export function MasterPage() {
   const { slug } = useParams()
   const screen = SCREENS.find((s) => s.slug === slug)
@@ -61,8 +66,8 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
         ))}
       </nav>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <section aria-labelledby="master-title" className="rounded-lg border border-line-soft bg-white">
+      <div className={`${listPanelLayout} min-w-0 flex-1`}>
+        <section aria-labelledby="master-title" className="min-w-0 flex-1 rounded-lg border border-line-soft bg-white">
           <div className="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-4">
             <h1 id="master-title" className="flex-1 text-lg font-semibold">
               {def.menu}
@@ -107,6 +112,9 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
                   <th scope="col" className="px-5 py-2.5 font-semibold">
                     Status
                   </th>
+                  <th scope="col" className="py-2.5 pr-4 pl-1.5">
+                    <span className="sr-only">Aksi</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -114,7 +122,7 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
                   const id = def.rowKey(r)
                   const on = id === item
                   return (
-                    <tr key={id} className={`border-t border-line-soft ${on ? 'bg-info-bg' : 'hover:bg-canvas'}`}>
+                    <tr key={id} onClick={onRowClick(() => open(id))} className={`cursor-pointer border-t border-line-soft hover:bg-canvas ${on ? selectedRow : ''}`}>
                       {def.columns.map((c, i) => (
                         <td key={c.label} className="px-5 py-2.5">
                           {i === 0 ? (
@@ -133,6 +141,9 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
                       ))}
                       <td className={`px-5 py-2.5 font-semibold ${def.isActive(r) ? 'text-prio-green' : 'text-muted'}`}>
                         {def.isActive(r) ? 'Aktif' : 'Nonaktif'}
+                      </td>
+                      <td className="py-2 pr-4 pl-1.5 text-right">
+                        <RowMenu name={def.code(r)} items={[{ label: `Ubah ${def.noun}`, onSelect: () => open(id) }]} />
                       </td>
                     </tr>
                   )
@@ -155,7 +166,7 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
         </section>
 
         {item && !list.isPending && !formOpen && (
-          <p role="alert" className="rounded-md border border-line bg-white p-3 text-sm text-muted">
+          <p role="alert" className={`${sidePanel} p-3 text-sm text-muted`}>
             Data tidak ditemukan.{' '}
             <button type="button" className="underline" onClick={() => open(null)}>
               Tutup
@@ -164,6 +175,7 @@ function Screen<Row>({ def }: { def: ResourceDef<Row> }) {
         )}
         {formOpen && (
           <ResourceForm
+            className={sidePanel}
             key={selected ? def.rowKey(selected) : 'new'}
             def={def}
             row={selected}

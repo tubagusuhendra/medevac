@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { sidePanel } from '../../lib/listPanel'
 import { useAuth } from '../auth/AuthProvider'
 import { useCase, usePriorities } from './api'
 import { CaseActions } from './CaseActions'
@@ -43,11 +44,11 @@ export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () =>
 
   // Move focus to the panel when another case is chosen, so keyboard and screen reader users follow.
   useEffect(() => {
-    heading.current?.focus()
+    heading.current?.focus({ preventScroll: true })
   }, [caseId, c?.id])
 
   return (
-    <div className="flex w-full max-w-2xl min-w-0 flex-col gap-6 min-[1360px]:w-88 min-[1360px]:shrink-0 2xl:w-96">
+    <div className={`${sidePanel} gap-6 border-0 bg-transparent`}>
       <section aria-labelledby="detail-title" className="flex min-w-0 flex-col gap-4 rounded-lg border border-line-soft bg-white p-5">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
@@ -56,8 +57,11 @@ export function CaseDetail({ caseId, onClose }: { caseId: string; onClose: () =>
               {c ? c.case_no : 'Detail kasus'}
             </h2>
             {c && (
-              <Link to={`/cases/${c.id}`} className="mt-0.5 inline-block py-1 text-sm font-medium text-action underline underline-offset-2 hover:text-action-hover">
-                Buka halaman penuh
+              <Link
+                to={`/cases/${c.id}`}
+                className="mt-2 inline-flex h-9 items-center rounded-md bg-action px-3 text-sm font-semibold text-white hover:bg-action-hover"
+              >
+                Lihat detail kasus
               </Link>
             )}
           </div>
