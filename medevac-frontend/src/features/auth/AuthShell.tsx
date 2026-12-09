@@ -5,9 +5,9 @@ import type { ReactNode } from 'react'
 /** Split frame for login + context screens: navy identity band (mockup header color), form right. */
 export function AuthShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col">
-      {/* Footer under the sidebar too: it spans the whole window width as the last row. */}
-      <div className="flex flex-1 flex-col md:flex-row">
+    <div className="flex h-dvh flex-col">
+      {/* Window-high frame: footer is the frozen last row; the row above scrolls. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row">
         <aside className="bg-ink text-white md:flex md:w-[38%] md:max-w-md md:flex-col md:justify-between">
           <div className="flex items-center gap-3 px-6 py-4 md:px-10 md:pt-12">
             <Logo className="size-9" tile="var(--color-ink-2)" />

@@ -197,9 +197,9 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
   const initial = initials(session.user.full_name)
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      {/* Footer under the sidebar too: it spans the whole window width as the last row. */}
-      <div className="flex flex-1 flex-col md:flex-row">
+    <div className="flex h-dvh flex-col">
+      {/* Window-high frame: footer is the frozen last row under sidebar and content; only the content column scrolls. */}
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {drawer && <button type="button" tabIndex={-1} aria-label="Tutup menu" onClick={closeDrawer} className="fixed inset-0 z-30 bg-ink/40 md:hidden" />}
         {/*
           The sidebar is as tall as the window and stays put while the page scrolls (sticky + h-dvh):
@@ -213,7 +213,7 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
           id="main-menu"
           aria-label="Menu utama"
           onClick={(e) => (e.target as HTMLElement).closest('a') && setDrawer(false)}
-          className={`flex flex-col border-sidebar-line bg-sidebar max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-72 max-md:border-r max-md:shadow-xl max-md:transition-transform md:sticky md:top-0 md:h-dvh md:shrink-0 md:border-r md:transition-[width] ${drawer ? '' : 'max-md:invisible max-md:-translate-x-full'} ${collapsed ? 'md:w-18' : 'md:w-62'}`}
+          className={`flex flex-col border-sidebar-line bg-sidebar max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-72 max-md:border-r max-md:shadow-xl max-md:transition-transform md:shrink-0 md:border-r md:transition-[width] ${drawer ? '' : 'max-md:invisible max-md:-translate-x-full'} ${collapsed ? 'md:w-18' : 'md:w-62'}`}
         >
           {/* Same fixed height as the header (h-18) so both bottom borders form one line. */}
           <div className={`flex h-18 shrink-0 items-center gap-3 border-b border-line-soft px-3.5 ${collapsed ? 'md:justify-center md:px-2' : ''}`}>
@@ -281,7 +281,7 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
           <p className={`border-t border-line-soft px-3.5 py-3 text-[11px] text-label ${collapsed ? 'md:px-0 md:text-center' : ''}`}>v0.1 · MEDSA</p>
         </nav>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
           {/* Frozen while the page scrolls (web reference). Sticky panels below use top-24 to clear it. */}
           {/* One row, fixed h-18 = logo block height, so both bottom borders are one line at every width. */}
           <header className="sticky top-0 z-20 flex h-18 shrink-0 items-center gap-3 border-b border-line-soft bg-white px-4 md:gap-4.5 md:px-5">
