@@ -39,8 +39,10 @@ ALTER TABLE intake_reports
   DROP COLUMN cancel_reason, DROP COLUMN cancelled_by, DROP COLUMN cancelled_at, DROP COLUMN edited_at;
 """
 
+
 def upgrade() -> None:
     op.execute(UPGRADE)
+
 
 def downgrade() -> None:
     op.execute(DOWNGRADE)
