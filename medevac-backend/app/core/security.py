@@ -36,10 +36,20 @@ def dummy_password_hash() -> str:
 
 @cache
 def _private_key() -> RSAPrivateKey:
-    key = load_pem_private_key(Path(settings.jwt_private_key_path).read_bytes(), password=None)
+    path = Path(settings.jwt_private_key_path)
+    try:
+        raw = path.read_bytes()
+    except OSError as e:  # e.g. missing file or wrong permissions for the container user
+        raise RuntimeError(f"cannot read JWT_PRIVATE_KEY_PATH ({path}): {e.strerror}") from e
+    key = load_pem_private_key(raw, password=None)
     if not isinstance(key, RSAPrivateKey):
         raise RuntimeError("JWT_PRIVATE_KEY_PATH must be an RSA private key")
     return key
+
+
+def load_signing_key() -> None:
+    """Load the signing key now so a bad path/permission stops startup with a clear message."""
+    _private_key()
 
 
 def create_access_token(

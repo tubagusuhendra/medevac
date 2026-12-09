@@ -4,6 +4,7 @@
  */
 import createClient, { type Middleware } from 'openapi-fetch'
 import type { components, paths } from './schema'
+import { uuid } from '../lib/uuid'
 
 export type SessionOut = components['schemas']['SessionOut']
 export type ContextOut = components['schemas']['ContextOut']
@@ -66,7 +67,7 @@ const pending = new Map<string, Request>()
 
 const auth: Middleware = {
   onRequest({ request, id, schemaPath }) {
-    request.headers.set('X-Request-ID', crypto.randomUUID())
+    request.headers.set('X-Request-ID', uuid())
     if (accessToken) request.headers.set('Authorization', `Bearer ${accessToken}`)
     if (!NO_RETRY.includes(schemaPath)) pending.set(id, request.clone())
     return request
@@ -81,7 +82,7 @@ const auth: Middleware = {
       return response
     }
     replay.headers.set('Authorization', `Bearer ${session.access_token}`)
-    replay.headers.set('X-Request-ID', crypto.randomUUID())
+    replay.headers.set('X-Request-ID', uuid())
     return globalThis.fetch(replay)
   },
   onError({ id }) {

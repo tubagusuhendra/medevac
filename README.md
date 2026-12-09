@@ -79,7 +79,24 @@ User hasil seed (password = `SEED_USER_PASSWORD`):
 | `viewer` | Viewer Pertamina | Semua kapal |
 | `medic1` … `medic5` | Site Medic | Satu kapal (`VSL-001` … `VSL-005`) |
 
+Data kasus untuk antrean (sintetis, lewat service yang sama dengan API):
+
+```bash
+cd medevac-backend
+uv run python -m seed_cases        # 60 kasus/laporan; angka lain: `-m seed_cases 200` (maks 500)
+uv run python -m seed_cases --force  # tambah lagi walau sudah ada kasus
+```
+
+Hasilnya campuran status (Menunggu PIC, Dalam penanganan, Siap ditutup, Ditutup) dan beberapa laporan
+yang kapalnya belum terkonfirmasi. Untuk mencoba tombol "Muat lebih banyak" pakai lebih dari 50.
+Perlu `make seed` dulu (kapal dan user). Mengulang dari nol: lihat "Reset DB dev".
+
 Login lewat frontend di http://localhost:5173/login. User dengan satu cakupan langsung masuk; lebih dari satu cakupan memilih peran dulu.
+
+## Deploy ke server
+
+Docker Compose (PostgreSQL + API + nginx): lihat [`deploy/README.md`](deploy/README.md).
+Ringkas: `bash deploy/setup.sh`, isi `.env`, lalu `docker compose up -d --build`.
 
 ## Perintah harian
 

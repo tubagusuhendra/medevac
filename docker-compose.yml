@@ -1,0 +1,94 @@
+# Production-style stack: PostgreSQL + API + nginx (serves the SPA and proxies /v1 to the API).
+# Config: copy deploy/.env.example to .env and fill it (see deploy/README.md). Never commit .env.
+name: medevac
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: medevac
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: medevac
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U medevac -d medevac"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [internal]
+
+  api:
+    build: ./medevac-backend
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }  # schema exists before the API serves
+    environment:
+      DATABASE_URL: postgresql+psycopg://medevac:${POSTGRES_PASSWORD}@db:5432/medevac
+      # Same origin through nginx, so CORS is not used by the SPA; kept for direct API tools.
+      CORS_ORIGINS: '["${PUBLIC_URL:?set PUBLIC_URL in .env}"]'
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
+      JWT_KID: ${JWT_KID:-prod-1}
+      JWT_ISSUER: medevac
+      JWT_AUDIENCE: medevac-api
+      ACCESS_TOKEN_TTL_MIN: 15
+      REFRESH_TOKEN_TTL_DAYS: 7
+      REFRESH_IDLE_HOURS: 12
+      # true when served over HTTPS (required in production); false only for plain-HTTP trials.
+      COOKIE_SECURE: ${COOKIE_SECURE:?set COOKIE_SECURE in .env}
+      MARK_READY_REQUIRES_CONSULTATION_DONE: ${MARK_READY_REQUIRES_CONSULTATION_DONE:-true}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-}
+    secrets:
+      - jwt_private.pem
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks: [internal]
+
+  # One-shot: apply migrations, then exit. `docker compose up` waits for it before starting web.
+  migrate:
+    build: ./medevac-backend
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql+psycopg://medevac:${POSTGRES_PASSWORD}@db:5432/medevac
+      CORS_ORIGINS: '["${PUBLIC_URL}"]'
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
+      JWT_KID: ${JWT_KID:-prod-1}
+      JWT_ISSUER: medevac
+      JWT_AUDIENCE: medevac-api
+      ACCESS_TOKEN_TTL_MIN: 15
+      REFRESH_TOKEN_TTL_DAYS: 7
+      REFRESH_IDLE_HOURS: 12
+      COOKIE_SECURE: ${COOKIE_SECURE}
+      MARK_READY_REQUIRES_CONSULTATION_DONE: ${MARK_READY_REQUIRES_CONSULTATION_DONE:-true}
+    secrets:
+      - jwt_private.pem
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    networks: [internal]
+
+  web:
+    build: ./medevac-frontend
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  pgdata:
+
+secrets:
+  jwt_private.pem:
+    file: ./deploy/secrets/jwt_private.pem

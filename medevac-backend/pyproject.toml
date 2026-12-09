@@ -34,6 +34,7 @@ ignore = ["S101"]
 "tests/db/*" = ["E501", "S106"]
 "tests/api/test_master.py" = ["E501"]  # long request literals  # raw SQL strings, synthetic fixtures
 "seed.py" = ["E501"]
+"seed_cases.py" = ["S311"]  # random for synthetic demo data, not security
 
 [tool.mypy]
 strict = true

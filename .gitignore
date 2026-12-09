@@ -8,3 +8,7 @@ __pycache__/
 node_modules/
 dist/
 .secrets/
+
+# Deploy
+deploy/secrets/
+backups/
