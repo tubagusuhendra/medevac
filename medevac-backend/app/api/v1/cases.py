@@ -42,7 +42,7 @@ Limit = Annotated[int, Query(ge=1, le=100)]
 Cursor = Annotated[str | None, Query(description="next_cursor dari halaman sebelumnya")]
 
 
-def _decode_cursor(raw: str | None) -> tuple[datetime, uuid.UUID] | None:
+def decode_cursor(raw: str | None) -> tuple[datetime, uuid.UUID] | None:
     if not raw:
         return None
     try:
@@ -252,7 +252,7 @@ def list_intakes(
     if not unlinked:
         raise AppError(422, "VALIDATION_ERROR", "Saat ini hanya unlinked=true yang didukung")
     rows, meta = page_of(
-        repo.list_unlinked_intakes(db, p.scope, _decode_cursor(cursor), limit), "received_at", limit
+        repo.list_unlinked_intakes(db, p.scope, decode_cursor(cursor), limit), "received_at", limit
     )
     return ok([IntakeOut.model_validate(r) for r in rows], meta)
 
@@ -262,7 +262,7 @@ def list_my_intakes(
     p: Reporter, db: DbDep, cursor: Cursor = None, limit: Limit = 50
 ) -> ApiResponse[list[IntakeOut]]:
     rows, meta = page_of(
-        repo.list_my_intakes(db, p.user.id, _decode_cursor(cursor), limit), "received_at", limit
+        repo.list_my_intakes(db, p.user.id, decode_cursor(cursor), limit), "received_at", limit
     )
     return ok([IntakeOut.model_validate(r) for r in rows], meta)
 
@@ -678,23 +678,37 @@ def create_draft(p: SiteMedic, db: DbDep) -> ApiResponse[CaseDetailOut]:
     return ok(_detail(db, p, svc.create_draft(db, p)))
 
 
+CaseGroup = Literal["EDITABLE", "PENDING", "LOCKED"]
+SearchQ = Annotated[
+    str | None, Query(max_length=40, description="No. kasus, nama pasien, atau lokasi")
+]
+
+
 @router.get("/cases", summary="Antrean kasus dalam cakupan (+ draft milik sendiri)")
 def list_cases(
     p: CaseReader,
     db: DbDep,
     status: Annotated[list[CaseStatus] | None, Query()] = None,
-    q: Annotated[
-        str | None, Query(max_length=40, description="No. kasus, nama pasien, atau lokasi")
+    q: SearchQ = None,
+    group: Annotated[
+        CaseGroup | None,
+        Query(description="Grup chip My cases; jumlahnya ada di meta.counts (halaman pertama)"),
     ] = None,
     cursor: Cursor = None,
     limit: Limit = 50,
 ) -> ApiResponse[list[CaseOut]]:
+    """`meta.counts` = all/editable/pending/locked for the same status + q (chip badges);
+    `meta.total` = rows of this list (= counts of the chosen group)."""
     assert p.scope is not None
+    statuses: list[str] = list(status or [])
     rows, meta = page_of(
-        repo.list_cases(db, p.scope, list(status or []), q, _decode_cursor(cursor), limit),
+        repo.list_cases(db, p.scope, statuses, q, decode_cursor(cursor), limit, group),
         "created_at",
         limit,
     )
+    if cursor is None:
+        meta.counts = repo.count_cases(db, p.scope, statuses, q)
+        meta.total = meta.counts[(group or "all").lower()]
     active = assign_repo.active_for_cases(db, [c.id for c in rows])  # one query for the page
     return ok([_case(c, p, active.get(c.id)) for c in rows], meta)
 

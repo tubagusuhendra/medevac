@@ -14,8 +14,11 @@ export type WorkLogIn = components['schemas']['WorkLogIn']
 // Tahap 1 refreshes screens by polling 5–10 s (TECHNICAL.md §10).
 const POLL_MS = 10_000
 
+export type CaseGroup = 'EDITABLE' | 'PENDING' | 'LOCKED'
+export type CaseCounts = { all: number; editable: number; pending: number; locked: number }
+
 export const keys = {
-  cases: (status: CaseStatus | '', q: string) => ['cases', status, q] as const,
+  cases: (status: CaseStatus | '', q: string, group?: CaseGroup) => ['cases', status, q, group ?? ''] as const,
 }
 
 const PAGE_SIZE = 50
@@ -28,14 +31,14 @@ const PAGE_SIZE = 50
  * shortcut: fine while operators rarely load more than ~10 pages; if that changes, poll only the
  * first page separately and merge, or cap loaded pages with `maxPages`.
  */
-export function useCases(status: CaseStatus | '', q: string) {
+export function useCases(status: CaseStatus | '', q: string, group?: CaseGroup) {
   const query = useInfiniteQuery({
-    queryKey: keys.cases(status, q),
+    queryKey: keys.cases(status, q, group),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       unwrapPage(
         api.GET('/v1/cases', {
-          params: { query: { status: status ? [status] : undefined, q: q || undefined, limit: PAGE_SIZE, cursor: pageParam } },
+          params: { query: { status: status ? [status] : undefined, q: q || undefined, group, limit: PAGE_SIZE, cursor: pageParam } },
         }),
       ),
     getNextPageParam: (last) => last.next,
@@ -43,7 +46,9 @@ export function useCases(status: CaseStatus | '', q: string) {
     placeholderData: keepPreviousData,
   })
   const rows = useMemo(() => dedupe(query.data?.pages.flatMap((p) => p.rows) ?? []), [query.data])
-  return { ...query, rows }
+  const first = query.data?.pages[0]
+  // Chip badges and list total from the first page's meta: same request, same snapshot as the rows.
+  return { ...query, rows, total: first?.total, counts: first?.counts as CaseCounts | undefined }
 }
 
 /** New cases arrive while paging, so a row can appear on two pages; keep the first occurrence. */

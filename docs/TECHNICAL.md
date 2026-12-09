@@ -33,6 +33,9 @@ Modular monolith: satu API FastAPI, satu worker outbox, satu PostgreSQL 16, satu
 
 Versi persis dikunci di `uv.lock` dan `package-lock.json`.
 
+Deploy: Caddy (TLS, host) → nginx container (SPA + proxy `/v1`, header keamanan) → API → PostgreSQL + MinIO (lampiran).
+Semua lingkungan yang dipakai Site Medic wajib HTTPS (Geolocation API). Diagram dan per-lingkungan: `deploy/README.md` §Arsitektur.
+
 ### Struktur backend
 
 ```
@@ -91,7 +94,7 @@ Semua endpoint JSON (kecuali `/health`, `/.well-known/jwks.json`, unduhan file) 
 | `success` | bool | `true` bila 2xx |
 | `request_id` | string | Sama dengan header `X-Request-ID` |
 | `data` | object/array/null | Payload; `null` bila error |
-| `meta` | object/null | Pagination: `next_cursor`, `limit` |
+| `meta` | object/null | Pagination: `next_cursor`, `limit`; halaman pertama (tanpa `cursor`) juga `total` (baris sesuai filter) dan, bila list punya grup/chip, `counts` (jumlah per grup, mis. My cases `all/editable/pending/locked`). Tidak ada endpoint `/counts` terpisah |
 | `error` | object/null | `code`, `message`, `details[]` (`field`, `message`) |
 
 Contoh error:

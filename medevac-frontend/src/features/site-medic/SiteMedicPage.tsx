@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useDeferredValue, useEffect, useState } from 'react'
 import { useForm, type UseFormRegister } from 'react-hook-form'
 import { useSearchParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
@@ -11,7 +11,7 @@ import { PRIORITY } from '../../components/tokens'
 import { useIsPhone } from '../../lib/useIsPhone'
 import { pushToast } from '../../lib/toast'
 import { fromApi } from '../cases/adapter'
-import { useCase, useCaseAction, useCases, useCreateDraft, useDeleteDraft, useRefCodes, useUpdateCase, type CaseDetail, type CaseOut, type CaseUpdateIn } from '../cases/api'
+import { useCase, useCaseAction, useCases, type CaseCounts, type CaseGroup, useCreateDraft, useDeleteDraft, useRefCodes, useUpdateCase, type CaseDetail, type CaseOut, type CaseUpdateIn } from '../cases/api'
 import { displayStatus, editableBySiteMedic } from '../cases/domain'
 import { STATUS_WEB, WORKFLOW_WEB, SEVERITY_WEB } from '../cases/adapter'
 import { formatTime } from '../cases/labels'
@@ -87,30 +87,43 @@ const GPS_SOURCES = ['BROWSER_GPS', 'MOBILE_GPS']
 const INSECURE_MSG = 'Ambil lokasi otomatis hanya tersedia lewat HTTPS. Isi koordinat manual atau klik titik di peta.'
 
 type Chip = 'All' | 'Editable' | 'Pending' | 'Locked'
-const isLocked = (c: CaseOut) => c.operational_status === 'RESOLVED' || c.operational_status === 'CLOSED'
 const editable = (c: CaseOut) => editableBySiteMedic({ status: STATUS_WEB[c.operational_status], workflow: WORKFLOW_WEB[c.workflow] })
-const CHIPS: Record<Chip, (c: CaseOut) => boolean> = {
-  All: () => true,
-  Editable: editable,
-  Pending: (c) => !editable(c) && !isLocked(c),
-  Locked: isLocked,
+/** Chip -> server group + count key. Lists and numbers come from the same server filter (no client-side split). */
+const CHIPS: Record<Chip, { group?: CaseGroup; count: keyof CaseCounts }> = {
+  All: { count: 'all' },
+  Editable: { group: 'EDITABLE', count: 'editable' },
+  Pending: { group: 'PENDING', count: 'pending' },
+  Locked: { group: 'LOCKED', count: 'locked' },
 }
 const webStatus = (c: CaseOut) => displayStatus({ status: STATUS_WEB[c.operational_status], infoReturnedAt: c.info_returned_at })
 
 /** Left column "My cases" (§6.2): count, filter chips, cards with a priority-coloured edge. */
 function MyCases({ selected, onSelect }: { selected: string | null; onSelect: (id: string) => void }) {
-  const cases = useCases('', '')
   const [chip, setChip] = useState<Chip>('All')
-  const rows = cases.rows.filter(CHIPS[chip])
+  const [search, setSearch] = useState('')
+  // Server search (all pages); deferred so typing does not fire a request per key while React is busy.
+  const q = useDeferredValue(search.trim())
+  const cases = useCases('', q, CHIPS[chip].group)
+  const counts = cases.counts
+  const rows = cases.rows
   return (
     <aside aria-labelledby="my-cases" className={`${card} flex flex-col gap-3 lg:w-70 lg:shrink-0`}>
       <h2 id="my-cases" className="flex items-center gap-2 font-semibold">
-        My cases <span className="rounded-full bg-chip px-2 text-xs">{cases.rows.length}</span>
+        My cases <span className="rounded-full bg-chip px-2 text-xs">{counts?.all ?? '…'}</span>
       </h2>
+      <input
+        type="search"
+        aria-label="Cari case"
+        placeholder="Cari nomor case, nama, site…"
+        maxLength={40}
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="h-9 rounded-lg border border-input-line bg-white px-3 text-sm"
+      />
       <div className="flex flex-wrap gap-1.5">
         {(Object.keys(CHIPS) as Chip[]).map((k) => (
           <button key={k} type="button" aria-pressed={chip === k} onClick={() => setChip(k)} className={`h-8 rounded-full border px-3 text-xs font-semibold ${chip === k ? 'border-primary bg-primary text-white' : 'border-input-line bg-white'}`}>
-            {k}
+            {k} <span className="font-normal opacity-80">{counts?.[CHIPS[k].count] ?? ''}</span>
           </button>
         ))}
       </div>
@@ -136,8 +149,13 @@ function MyCases({ selected, onSelect }: { selected: string | null; onSelect: (i
             </button>
           </li>
         ))}
-        {!cases.isPending && rows.length === 0 && <li className="text-sm text-label">Belum ada case.</li>}
+        {!cases.isPending && rows.length === 0 && <li className="text-sm text-label">{q ? `Tidak ada case untuk "${q}".` : 'Belum ada case.'}</li>}
       </ul>
+      {cases.hasNextPage && (
+        <button type="button" onClick={() => cases.fetchNextPage()} disabled={cases.isFetchingNextPage} className={btnGhost}>
+          {cases.isFetchingNextPage ? 'Memuat…' : `Muat lebih banyak (${rows.length} dari ${counts?.[CHIPS[chip].count] ?? '?'})`}
+        </button>
+      )}
     </aside>
   )
 }

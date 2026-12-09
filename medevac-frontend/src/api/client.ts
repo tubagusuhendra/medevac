@@ -104,17 +104,21 @@ export async function unwrap<T>(
   return data.data as T
 }
 
-type PageEnvelope<T> = Envelope<T[]> & { meta?: { next_cursor?: string | null } | null }
+type PageEnvelope<T> = Envelope<T[]> & { meta?: { next_cursor?: string | null; total?: number | null; counts?: Record<string, number> | null } | null }
+
+/** One page of a cursor list. `total`/`counts` come only with the first page (no `cursor`). */
+export type Page<T> = { rows: T[]; next: string | undefined; total: number | undefined; counts: Record<string, number> | undefined }
 
 /** Like `unwrap` for cursor-paged lists: rows plus the cursor of the next page (undefined = last). */
 export async function unwrapPage<T>(
   call: Promise<{ data?: PageEnvelope<T>; error?: unknown; response: Response }>,
-): Promise<{ rows: T[]; next: string | undefined }> {
+): Promise<Page<T>> {
   const { data, error, response } = await call
   const env = (data ?? error) as PageEnvelope<T> | undefined
   const requestId = env?.request_id ?? response.headers.get('x-request-id') ?? '-'
   if (!response.ok || !data) throw new ApiError(response.status, env?.error, requestId)
-  return { rows: data.data ?? [], next: data.meta?.next_cursor ?? undefined }
+  const m = data.meta
+  return { rows: data.data ?? [], next: m?.next_cursor ?? undefined, total: m?.total ?? undefined, counts: m?.counts ?? undefined }
 }
 
 export const XHR_HEADERS = XHR

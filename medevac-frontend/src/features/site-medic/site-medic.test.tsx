@@ -25,6 +25,8 @@ const medic = {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-request-id': RID } })
 const ok = (data: unknown, status = 200) => json(status, { success: true, request_id: RID, data, meta: { next_cursor: null, limit: 50 }, error: null })
+const page = (data: unknown[], meta: Record<string, unknown> = {}) =>
+  json(200, { success: true, request_id: RID, data, meta: { next_cursor: null, limit: 50, ...meta }, error: null })
 const fail = (status: number, code: string, message: string) =>
   json(status, { success: false, request_id: RID, data: null, meta: null, error: { code, message, details: [] } })
 
@@ -162,16 +164,47 @@ describe('Site Medic workspace (§6.2)', () => {
     expect(screen.getByText('Field intake · Editable · Existing case')).toBeInTheDocument()
   })
 
-  it('my cases filter chips: Locked shows only Resolved/Closed', async () => {
+  it('my cases chips: server filter by group, numbers from meta.counts', async () => {
     const closed = detail({ id: 'c2', case_no: 'MED-2026-000002', operational_status: 'CLOSED', workflow: 'CLOSED', submitted_at: new Date().toISOString(), patient_name: '[Tutup]' })
-    routes['GET /v1/cases'] = () => ok([current, closed])
+    const counts = { all: 2, editable: 1, pending: 0, locked: 1 }
+    routes['GET /v1/cases'] = (r) => (new URL(r.url).searchParams.get('group') === 'LOCKED' ? page([closed], { total: 1, counts }) : page([current, closed], { total: 2, counts }))
     render(<App />)
     const list = await screen.findByRole('complementary', { name: /My cases/ })
     expect(await within(list).findByText('MED-2026-000002')).toBeInTheDocument()
-    await userEvent.click(within(list).getByRole('button', { name: 'Locked' }))
-    expect(within(list).getByRole('button', { name: 'Locked' })).toHaveAttribute('aria-pressed', 'true')
-    expect(within(list).queryByText('MED-2026-000001')).not.toBeInTheDocument()
+    expect(within(list).getByRole('heading', { name: /My cases/ })).toHaveTextContent('2')
+    const locked = await within(list).findByRole('button', { name: 'Locked 1' })
+    await userEvent.click(locked)
+    expect(locked).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(within(list).queryByText('MED-2026-000001')).not.toBeInTheDocument())
     expect(within(list).getByText('MED-2026-000002')).toBeInTheDocument()
+  })
+
+  it('my cases: search by case number goes to the server, list and counts use the same q', async () => {
+    const other = detail({ id: 'c4', case_no: 'MED-2026-000004', submitted_at: new Date().toISOString() })
+    routes['GET /v1/cases'] = (r) =>
+      new URL(r.url).searchParams.get('q') === '000004'
+        ? page([other], { total: 1, counts: { all: 1, editable: 0, pending: 1, locked: 0 } })
+        : page([current, other], { total: 2, counts: { all: 2, editable: 1, pending: 1, locked: 0 } })
+    render(<App />)
+    const list = await screen.findByRole('complementary', { name: /My cases/ })
+    expect(await within(list).findByText('MED-2026-000001')).toBeInTheDocument()
+    await userEvent.type(within(list).getByRole('searchbox', { name: 'Cari case' }), '000004')
+    await waitFor(() => expect(within(list).queryByText('MED-2026-000001')).not.toBeInTheDocument())
+    expect(within(list).getByText('MED-2026-000004')).toBeInTheDocument()
+    expect(within(list).getByRole('heading', { name: /My cases/ })).toHaveTextContent('1')
+    expect(within(list).getByRole('button', { name: 'Pending 1' })).toBeInTheDocument()
+  })
+
+  it('my cases: "Muat lebih banyak" loads the next page with the cursor', async () => {
+    const second = detail({ id: 'c3', case_no: 'MED-2026-000003', submitted_at: new Date().toISOString() })
+    routes['GET /v1/cases'] = (r) =>
+      new URL(r.url).searchParams.get('cursor') === 'p2' ? page([second]) : page([current], { next_cursor: 'p2', total: 2, counts: { all: 2, editable: 1, pending: 1, locked: 0 } })
+    render(<App />)
+    const list = await screen.findByRole('complementary', { name: /My cases/ })
+    const more = await within(list).findByRole('button', { name: 'Muat lebih banyak (1 dari 2)' })
+    await userEvent.click(more)
+    expect(await within(list).findByText('MED-2026-000003')).toBeInTheDocument()
+    expect(within(list).queryByRole('button', { name: /Muat lebih banyak/ })).not.toBeInTheDocument()
   })
 
   it('delete a draft after confirmation', async () => {

@@ -1,12 +1,48 @@
 # Deploy dengan Docker (Ubuntu)
 
-Satu perintah menjalankan PostgreSQL, API, dan nginx (menyajikan frontend dan meneruskan `/v1` ke API).
-Browser hanya bicara ke satu alamat, jadi tidak ada CORS dan cookie refresh (`SameSite=Strict`) berjalan normal.
+Satu perintah (`docker compose up -d`) menjalankan PostgreSQL, MinIO, API, dan nginx. Di depannya ada **Caddy di host**
+untuk HTTPS. Browser hanya bicara ke satu alamat, jadi tidak ada CORS dan cookie refresh (`SameSite=Strict`) berjalan
+normal.
+
+## Arsitektur
 
 ```
-Browser ──HTTPS──> reverse proxy (443) ──> nginx container (HTTP_PORT) ──┬─> SPA statis
-                                                                         └─> /v1, /health, /.well-known ──> api ──> db
+                     host (Ubuntu)                         docker compose, network `internal`
+Browser ──HTTPS 443──> Caddy ──> 127.0.0.1:8080 ──> web (nginx) ──┬─> SPA statis (dist/)
+   │                   (TLS,                                       └─> /v1, /health, /.well-known ──> api ──┬─> db (PostgreSQL 16)
+   │                    sertifikat                                                                          └─> minio (S3 API :9000)
+   └──HTTPS 443──────> Caddy ──> 127.0.0.1:9001 ──> minio console (hanya IP admin)
 ```
+
+| Komponen | Di mana | Tugas | Terbuka ke luar? |
+| --- | --- | --- | --- |
+| **Caddy** | host (systemd) | HTTPS + sertifikat Let's Encrypt otomatis, HTTP → HTTPS, batasi IP console MinIO | 80, 443 |
+| **web (nginx)** | container | sajikan SPA, proxy `/v1` ke API (same origin), header keamanan (`Referrer-Policy` untuk tile peta, `X-Frame-Options`, `nosniff`), cache aset | tidak (`127.0.0.1:HTTP_PORT`) |
+| **api** | container | FastAPI (uvicorn), user non-root | tidak |
+| **migrate** | container sekali jalan | `alembic upgrade head` sebelum `api` start | tidak |
+| **db** | container | PostgreSQL 16, volume `pgdata` | tidak |
+| **minio** | container | file lampiran (bucket privat), volume `miniodata`. API S3 hanya untuk `api` | console via Caddy saja |
+
+**nginx tetap dipakai**, Caddy tidak menggantikannya: Caddy hanya mengurus TLS di pinggir, nginx bagian dari image
+aplikasi (SPA + routing + header). Jadi image yang sama jalan di staging dan produksi; yang berbeda hanya reverse proxy
+TLS di depannya. Caddy boleh diganti reverse proxy lain milik infrastruktur (F5, HAProxy, load balancer cloud,
+nginx host) selama ia meneruskan `Host`, `X-Forwarded-For`, `X-Forwarded-Proto` ke `127.0.0.1:8080`.
+
+Peta (tile OpenStreetMap) dimuat langsung oleh browser dari `tile.openstreetmap.org`, bukan lewat server.
+Geolocation ("Ambil Lokasi Saat Ini") **hanya jalan di HTTPS**, jadi semua lingkungan yang dipakai Site Medic wajib HTTPS.
+
+### Lingkungan
+
+| | Dev server (sekarang) | Produksi |
+| --- | --- | --- |
+| Alamat | `https://103-54-170-156.sslip.io` (tanpa domain, [sslip.io](HTTPS.md#tanpa-domain-sslipio)) | domain resmi, mis. `https://medevac.pertamina.com` |
+| Sertifikat | Let's Encrypt via Caddy | Let's Encrypt via Caddy, **atau** sertifikat korporat di reverse proxy/load balancer milik TI |
+| Data | sintetis (`deploy/seed.sh`) | nyata; seed dilarang |
+| Console MinIO | `minio.<host>` via Caddy, allowlist IP | idem, hanya IP VPN/kantor admin |
+| `.env` beda | `SEED_USER_PASSWORD`, `ALLOW_SEED=true` | `SEED_USER_PASSWORD` kosong, tanpa `ALLOW_SEED` |
+
+Sama di keduanya: `PUBLIC_URL=https://...`, `COOKIE_SECURE=true`, `HTTP_PORT=127.0.0.1:8080`,
+`MINIO_CONSOLE_BIND=127.0.0.1`. Langkah HTTPS lengkap: [`HTTPS.md`](HTTPS.md).
 
 ## Prasyarat di server
 
@@ -18,9 +54,11 @@ Browser ──HTTPS──> reverse proxy (443) ──> nginx container (HTTP_POR
 
 Dua skenario. Pilih satu.
 
-### A. Staging tanpa domain (HTTP lewat IP server)
+### A. Uji cepat lewat HTTP (IP server, tanpa HTTPS)
 
-Cukup IP server, tanpa sertifikat. **Hanya untuk uji coba dengan data sintetis.**
+Cukup IP server, tanpa sertifikat. **Hanya untuk uji coba singkat dengan data sintetis**; tombol "Ambil Lokasi" tidak
+jalan (browser memblokir GPS di HTTP). Untuk staging yang dipakai tim, lanjut ke [`HTTPS.md`](HTTPS.md) (sslip.io,
+tanpa domain).
 
 ```bash
 git clone https://github.com/tubagusuhendra/medevac.git && cd medevac
@@ -39,7 +77,7 @@ sehingga login terlihat berhasil lalu sesi langsung hilang saat refresh.
 Keterbatasan lewat HTTP: password dan token berjalan **tanpa enkripsi** di jaringan. Pakai hanya di jaringan
 internal/VPN, jangan dengan data nyata.
 
-### B. Dengan domain dan HTTPS (produksi)
+### B. Dengan HTTPS (staging via sslip.io, atau produksi dengan domain)
 
 ```bash
 git clone https://github.com/tubagusuhendra/medevac.git && cd medevac
@@ -49,7 +87,8 @@ docker compose up -d --build
 docker compose ps             # semua service harus Up/healthy
 ```
 
-Lalu pasang reverse proxy HTTPS (bagian "HTTPS" di bawah).
+Lalu pasang Caddy untuk HTTPS: [`HTTPS.md`](HTTPS.md) langkah 1 sampai 7. Isi juga `HTTP_PORT=127.0.0.1:8080` agar
+nginx hanya bisa dicapai lewat Caddy (Docker melewati aturan ufw).
 
 Isi `.env` yang harus Anda ubah:
 
@@ -57,7 +96,7 @@ Isi `.env` yang harus Anda ubah:
 | --- | --- |
 | `PUBLIC_URL` | Alamat yang dibuka pengguna, tanpa slash akhir. Staging: `http://IP:8080`. Produksi: `https://medevac.contoh.co.id` |
 | `COOKIE_SECURE` | `false` untuk staging lewat HTTP. `true` bila lewat HTTPS (**wajib di produksi**) |
-| `HTTP_PORT` | Port host untuk nginx (default `8080`) |
+| `HTTP_PORT` | Port host untuk nginx. Di belakang Caddy: `127.0.0.1:8080` (hanya lokal). Uji cepat HTTP: `8080` |
 | `GEO_MISMATCH_KM` | Ambang (km) jarak lokasi kasus dari posisi kapal terakhir sebelum ditandai di Alarm Center (default `5`) |
 | `SEED_USER_PASSWORD` | Hanya staging: password semua user sintetis. **Kosongkan di produksi** |
 
@@ -231,7 +270,8 @@ melewati aturan itu, jadi batasi ke orang yang memang berwenang dan catat siapa 
 - `.env` dan `deploy/secrets/` tidak masuk git (sudah di `.gitignore`). Simpan salinannya di tempat aman:
   kehilangan `jwt_private.pem` membuat semua sesi login tidak valid (pengguna cukup login ulang);
   kehilangan `POSTGRES_PASSWORD` tidak menghapus data, tapi DB tidak bisa dibuka tanpa mengubahnya.
-- Database tidak membuka port ke host. Hanya nginx yang terbuka.
+- Database dan API S3 MinIO tidak membuka port ke host. nginx dan console MinIO terikat ke `127.0.0.1`; yang terbuka
+  ke internet hanya Caddy (80/443).
 - API berjalan sebagai user non-root di dalam container.
 - Rotasi kunci JWT: ganti `deploy/secrets/jwt_private.pem` dan `JWT_KID`, lalu `docker compose up -d`.
   Semua pengguna harus login ulang.

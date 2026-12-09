@@ -95,8 +95,9 @@ Login lewat frontend di http://localhost:5173/login. User dengan satu cakupan la
 
 ## Deploy ke server
 
-Docker Compose (PostgreSQL + API + nginx): lihat [`deploy/README.md`](deploy/README.md).
-Ringkas: `bash deploy/setup.sh`, isi `.env`, lalu `docker compose up -d --build`.
+Docker Compose (PostgreSQL + MinIO + API + nginx) di belakang Caddy (HTTPS): arsitektur dan langkah di
+[`deploy/README.md`](deploy/README.md), HTTPS di [`deploy/HTTPS.md`](deploy/HTTPS.md).
+Ringkas: `bash deploy/setup.sh`, isi `.env`, `docker compose up -d --build`, lalu pasang Caddy.
 
 ## Perintah harian
 

@@ -166,7 +166,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Antrean kasus dalam cakupan (+ draft milik sendiri) */
+        /**
+         * Antrean kasus dalam cakupan (+ draft milik sendiri)
+         * @description `meta.counts` = all/editable/pending/locked for the same status + q (chip badges);
+         *     `meta.total` = rows of this list (= counts of the chosen group).
+         */
         get: operations["list_cases_v1_cases_get"];
         put?: never;
         /** Buka kasus dari laporan masuk (Alarm Center) */
@@ -3023,12 +3027,28 @@ export interface components {
             /** Contacts */
             contacts: components["schemas"]["ContactOut"][];
         };
-        /** PageMeta */
+        /**
+         * PageMeta
+         * @description Cursor pagination for every list. `total`/`counts` are filled on the first page only
+         *     (request without `cursor`), so polling later pages costs no extra count query.
+         */
         PageMeta: {
             /** Next Cursor */
             next_cursor?: string | null;
             /** Limit */
             limit: number;
+            /**
+             * Total
+             * @description Baris sesuai filter, semua halaman
+             */
+            total?: number | null;
+            /**
+             * Counts
+             * @description Jumlah per grup/chip untuk filter yang sama, tanpa filter grup
+             */
+            counts?: {
+                [key: string]: number;
+            } | null;
         };
         /** PasswordIn */
         PasswordIn: {
@@ -4064,6 +4084,8 @@ export interface operations {
                 status?: ("NEW" | "ASSIGNED" | "PENDING_INFORMATION" | "ESCALATED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED")[] | null;
                 /** @description No. kasus, nama pasien, atau lokasi */
                 q?: string | null;
+                /** @description Grup chip My cases; jumlahnya ada di meta.counts (halaman pertama) */
+                group?: ("EDITABLE" | "PENDING" | "LOCKED") | null;
                 /** @description next_cursor dari halaman sebelumnya */
                 cursor?: string | null;
                 limit?: number;
@@ -5491,6 +5513,11 @@ export interface operations {
                 since?: string | null;
                 until?: string | null;
                 priority_code?: ("P1" | "P2" | "P3" | "P4") | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -5524,6 +5551,11 @@ export interface operations {
                 vessel_id?: string | null;
                 since?: string | null;
                 until?: string | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -5557,6 +5589,11 @@ export interface operations {
                 vessel_id?: string | null;
                 since?: string | null;
                 until?: string | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;

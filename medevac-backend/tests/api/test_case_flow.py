@@ -355,3 +355,56 @@ def test_distance_km_haversine() -> None:
     assert distance_km(0, 0, 0, 0) == 0
     assert distance_km(0, 0, 0, 1) == pytest.approx(111.2, abs=0.1)  # 1 degree at the equator
     assert distance_km(-6.2, 106.8, -7.25, 112.75) == pytest.approx(665, abs=5)  # Jakarta-Surabaya
+
+
+def _meta(client: TestClient, h: H, url: str) -> dict[str, Any]:
+    r = client.get(url, headers=h)
+    assert r.status_code == 200, r.json()
+    meta: dict[str, Any] = r.json()["meta"]
+    return meta
+
+
+def test_my_cases_counts_match_group_lists(
+    client: TestClient, db: Session, medic: H, alarm: H
+) -> None:
+    """Badge/chip numbers come from the same filter as the lists, so they always agree."""
+    _data(client.post("/v1/cases/drafts", headers=medic))  # editable (own draft)
+    pending = _submitted(client, medic)  # pending (Alarm Center review)
+    info = _submitted(client, medic)
+    _data(_act(client, alarm, info, action="CLAIM"))
+    _data(_act(client, alarm, info, action="REQUEST_INFO"))  # editable again
+    closed = _submitted(client, medic)
+    db.execute(text("UPDATE cases SET operational_status='CLOSED', workflow='CLOSED' WHERE id=:c"),
+               {"c": closed})  # fmt: skip
+
+    counts = _meta(client, medic, "/v1/cases")["counts"]
+    assert counts == {"all": 4, "editable": 2, "pending": 1, "locked": 1}
+    for group in ("EDITABLE", "PENDING", "LOCKED"):
+        rows = _data_list(client, medic, f"/v1/cases?group={group}&limit=100")
+        meta = _meta(client, medic, f"/v1/cases?group={group}")
+        assert len(rows) == counts[group.lower()] == meta["total"]
+        assert meta["counts"] == counts  # chip badges stay the same whichever chip is open
+    assert pending in [c["id"] for c in _data_list(client, medic, "/v1/cases?group=PENDING")]
+    assert len(_data_list(client, medic, "/v1/cases?limit=100")) == counts["all"]
+    # Another Site Medic's draft on the same vessel is not counted (drafts are private).
+    other = auth(db, "SITE_MEDIC", db.scalar(text("SELECT vessel_id FROM cases LIMIT 1")))
+    _data(client.post("/v1/cases/drafts", headers=other))
+    assert _meta(client, medic, "/v1/cases")["counts"]["all"] == 4
+    # Later pages skip the count query.
+    page2 = _meta(
+        client,
+        medic,
+        f"/v1/cases?limit=1&cursor={_meta(client, medic, '/v1/cases?limit=1')['next_cursor']}",
+    )
+    assert page2["counts"] is None and page2["total"] is None
+    assert err(client.get("/v1/cases?group=BAD", headers=medic))[0] == 422
+
+
+def test_my_cases_search_case_no_with_matching_counts(client: TestClient, medic: H) -> None:
+    a, b = _submitted(client, medic), _submitted(client, medic)
+    no = _data(client.get(f"/v1/cases/{a}", headers=medic))["case_no"]
+    rows = _data_list(client, medic, f"/v1/cases?q={no}")
+    assert [c["id"] for c in rows] == [a] and b not in [c["id"] for c in rows]
+    counts = _meta(client, medic, f"/v1/cases?q={no}")["counts"]
+    assert counts == {"all": 1, "editable": 0, "pending": 1, "locked": 0}
+    assert len(_data_list(client, medic, f"/v1/cases?q={no.lower()}&group=PENDING")) == 1
