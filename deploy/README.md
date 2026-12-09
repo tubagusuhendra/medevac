@@ -29,7 +29,7 @@ IP=$(hostname -I | awk '{print $1}')       # atau tulis IP publik server secara 
 sed -i "s|^PUBLIC_URL=.*|PUBLIC_URL=http://$IP:8080|" .env
 nano .env                                  # isi SEED_USER_PASSWORD (password semua user sintetis)
 docker compose up -d --build               # build, migrasi database, lalu start
-bash deploy/seed.sh                        # user, master data, dan 60 kasus sintetis
+bash deploy/seed.sh                        # user, master data, dan 24 kasus sintetis
 ```
 
 Buka `http://IP-SERVER:8080` dan login (mis. `alarm1` / `SEED_USER_PASSWORD`). Port `8080` harus terbuka di firewall
@@ -65,12 +65,14 @@ Migrasi berjalan otomatis (`migrate` service) sebelum API start, dan aman diulan
 ### Data seed (staging)
 
 ```bash
-bash deploy/seed.sh        # 60 kasus sintetis
-bash deploy/seed.sh 200    # jumlah lain (maks 500), mis. untuk mencoba "Muat lebih banyak"
+bash deploy/seed.sh        # 24 kasus sintetis (semua status alur web)
+bash deploy/seed.sh 100    # jumlah lain (maks 200), mis. untuk mencoba "Muat lebih banyak"
 ```
 
-Yang dibuat: 5 kapal, 12 user (satu per peran, `medic1`–`medic5` per kapal), RS rujukan, aset evakuasi, dan kasus
-dengan campuran status. Semua sintetis (CLAUDE.md aturan 13). Aman diulang: yang sudah ada dilewati, tidak digandakan.
+Yang dibuat: 5 site (Offshore Platform Alpha … Remote Camp Mahakam), 12 user (`medic1`–`medic5` satu per site),
+5 RS rujukan, aset evakuasi, dan kasus lewat service API dengan skenario web (draft, New, Info Returned, Pending
+Information, Assigned, Escalated, In Progress evakuasi, Hospital Handover, Resolved, Closed) beserta timeline,
+work log, dan audit. Semua sintetis (CLAUDE.md aturan 13). Aman diulang: yang sudah ada dilewati, tidak digandakan.
 
 | Username | Peran |
 | --- | --- |
@@ -122,6 +124,62 @@ Proxy harus meneruskan `X-Forwarded-For` (Caddy melakukannya) agar pembatas logi
 
 Uji restore secara berkala di mesin lain; backup yang belum pernah diuji restore belum bisa dipercaya
 (UAT 10 di `docs/TECHNICAL.md`).
+
+## MinIO console (lampiran kasus)
+
+Console web MinIO dipakai untuk melihat bucket dan file lampiran. Login memakai `MINIO_ROOT_USER` /
+`MINIO_ROOT_PASSWORD` dari `.env` server (`grep MINIO_ROOT .env`). Bucket: `medevac-attachments`, file per kasus di
+`cases/<case_id>/<attachment_id>` (nama file asli ada di tabel `attachments`).
+
+Yang dibuka hanya **console (port 9001)**. API S3 MinIO (9000) tetap tidak dipublikasikan; hanya container `api`
+yang memakainya.
+
+### Produksi: lewat HTTPS dengan subdomain
+
+Console tetap terikat ke `127.0.0.1:9001` (default), Caddy di host menyajikannya lewat HTTPS:
+
+```bash
+# .env
+MINIO_BROWSER_REDIRECT_URL=https://minio.contoh.co.id
+# /etc/caddy/Caddyfile (tambahkan di bawah blok aplikasi)
+minio.contoh.co.id {
+    # Batasi ke IP kantor/VPN. Hapus baris @luar + respond bila memang harus terbuka untuk semua IP.
+    @luar not remote_ip 203.0.113.0/24
+    respond @luar 403
+    reverse_proxy localhost:9001
+}
+```
+
+```bash
+docker compose up -d minio && sudo systemctl reload caddy
+```
+
+Buka `https://minio.contoh.co.id`. DNS subdomain harus mengarah ke server; sertifikat dibuat otomatis oleh Caddy.
+
+### Staging tanpa domain: langsung ke port
+
+```bash
+# .env
+MINIO_CONSOLE_BIND=0.0.0.0
+docker compose up -d minio
+sudo ufw allow from <IP-ANDA> to any port 9001 proto tcp   # batasi ke IP Anda, bukan ke semua
+```
+
+Buka `http://IP-SERVER:9001`. Lewat HTTP password root terkirim **tanpa enkripsi**: hanya untuk staging dengan
+data sintetis, jangan di produksi.
+
+### Aturan
+
+- **Console memberi akses penuh ke semua foto dan dokumen pasien dengan password root.** Pakai password panjang
+  acak (dibuat `setup.sh`), HTTPS, dan batasi IP. Jangan bagikan password ke orang di luar admin infrastruktur.
+- Console edisi ini hanya *Object Browser* (lihat, unggah, hapus objek, buat bucket); tidak ada menu user/policy,
+  jadi semua yang login memakai akun root yang sama.
+- **Jangan menghapus atau mengubah objek dari console:** baris `attachments` akan menunjuk ke file yang hilang.
+  Hapus lampiran lewat aplikasi (soft delete, tercatat audit).
+- Akses lewat console **tidak tercatat** di audit aplikasi. Untuk melihat lampiran satu kasus, pakai aplikasi
+  (setiap unduhan diaudit).
+- Menutup console: `MINIO_CONSOLE_BIND=127.0.0.1` dan hapus blok Caddy, lalu `docker compose up -d minio`.
+- Backup: salin volume `miniodata` bersama backup database (keduanya harus dari waktu yang sama).
 
 ## Melihat isi database
 

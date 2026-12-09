@@ -29,7 +29,8 @@ from app.repositories import assignments as repo
 from app.repositories import cases as cases_repo
 from app.services.case_service import EventTime, _event, visible_case
 
-ASSIGNABLE = ("IN_PROGRESS",)  # needs a PIC (CLAIM done); not READY_TO_CLOSE / CLOSED
+# Needs a PIC (CLAIM done) and an open, decided-on case; not NEW / RESOLVED / CLOSED.
+ASSIGNABLE = ("ASSIGNED", "ESCALATED", "IN_PROGRESS")
 
 
 def _ids(a: DoctorAssignment) -> dict[str, Any]:

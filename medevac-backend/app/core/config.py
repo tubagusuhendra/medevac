@@ -19,8 +19,17 @@ class Settings(BaseSettings):
     refresh_idle_hours: int
     cookie_secure: bool
 
-    # TODO(SOP): MARK_READY guard is provisional (TECHNICAL.md §11).
-    mark_ready_requires_consultation_done: bool
+    # Object storage for case attachments (MinIO / S3-compatible, private bucket). P1.02.
+    s3_endpoint: str  # host:port, no scheme
+    s3_access_key: str
+    s3_secret_key: str
+    s3_bucket: str
+    s3_secure: bool
+    # TODO(SOP): limits per category until Pertamina/PJ Klinik decide (NEXT_TICKETS Q7).
+    attachment_max_bytes_photo: int
+    attachment_max_bytes_video: int
+    attachment_max_bytes_document: int
+    attachment_max_per_case: int
 
 
 settings = Settings()

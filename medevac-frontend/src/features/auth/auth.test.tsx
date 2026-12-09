@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
@@ -56,7 +56,27 @@ describe('login flow', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'x')
     await userEvent.click(screen.getByRole('button', { name: 'Masuk' }))
     expect(await screen.findByText('Alarm Center, semua kapal')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Antrean kasus' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Alarm Center' })).toBeInTheDocument()
+  })
+
+  it('profile menu top right opens with the role and signs out', async () => {
+    routes['/v1/auth/login'] = () => ok(session([ctx('ALARM_CENTER', null)]))
+    routes['/v1/auth/logout'] = () => ok(null)
+    render(<App />)
+    await userEvent.type(await screen.findByLabelText('Username'), 'alarm1')
+    await userEvent.type(screen.getByLabelText('Password'), 'x')
+    await userEvent.click(screen.getByRole('button', { name: 'Masuk' }))
+    const chip = await screen.findByRole('button', { name: /Menu profil/ })
+    expect(chip).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('menuitem', { name: 'Keluar' })).not.toBeInTheDocument()
+    await userEvent.click(chip)
+    expect(within(screen.getByRole('menu', { name: 'Profil' })).getByText(/Alarm Center · semua kapal/)).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    await userEvent.click(chip)
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Keluar' }))
+    expect(await screen.findByLabelText('Username')).toBeInTheDocument()
+    expect(calls.some((c) => new URL(c.url).pathname === '/v1/auth/logout')).toBe(true)
   })
 
   it('multiple contexts ask to choose, then open the chosen role', async () => {

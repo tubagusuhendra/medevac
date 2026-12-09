@@ -1,0 +1,265 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../../App'
+import type { CaseDetail } from '../cases/api'
+import { toBody } from './SiteMedicPage'
+
+const RID = '01a22bd7-96c9-7d50-ae68-058daff6b8a9'
+const medic = {
+  access_token: 'tok',
+  token_type: 'Bearer',
+  expires_in: 900,
+  user: { id: 'u1', username: 'medic1', full_name: '[Site Medic 1]' },
+  context: { scope_id: 's1', role_code: 'SITE_MEDIC', vessel_id: 'v1', vessel_name: '[Kapal 1]' },
+  contexts: [],
+}
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'x-request-id': RID } })
+const ok = (data: unknown, status = 200) => json(status, { success: true, request_id: RID, data, meta: { next_cursor: null, limit: 50 }, error: null })
+const fail = (status: number, code: string, message: string) =>
+  json(status, { success: false, request_id: RID, data: null, meta: null, error: { code, message, details: [] } })
+
+const detail = (over: Partial<CaseDetail> = {}): CaseDetail =>
+  ({
+    id: 'c1',
+    case_no: 'MED-2026-000001',
+    source: 'SITE_MEDIC',
+    vessel: null,
+    operational_status: 'NEW',
+    workflow: 'ASSESSMENT',
+    priority_code: 'P3',
+    severity_code: 'OBSERVATION',
+    classification_code: 'TRAUMA',
+    evacuation_status: 'NOT_STARTED',
+    patient_name: null,
+    site_name: null,
+    pic: null,
+    creator: { id: 'u1', full_name: '[Site Medic 1]' },
+    related_case_id: null,
+    submitted_at: null,
+    info_returned_at: null,
+    clinical_submitted_at: null,
+    reported_at: null,
+    closed_at: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    doctor: null,
+    position: null,
+    patient: {},
+    vital: {},
+    geo: {},
+    field_situation: {},
+    review: {},
+    clinical: {},
+    evacuation: {},
+    ...over,
+  }) as CaseDetail
+
+type Route = (req: Request) => Response | Promise<Response>
+let routes: Record<string, Route>
+let current: CaseDetail
+const calls: { method: string; path: string; body: Record<string, unknown> | null }[] = []
+const sent = (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path)
+
+beforeEach(() => {
+  calls.length = 0
+  current = detail()
+  window.history.pushState({}, '', '/site-medic')
+  routes = {
+    'POST /v1/auth/refresh': () => ok(medic),
+    'GET /v1/cases': () => ok([current]),
+    'GET /v1/cases/c1': () => ok(current),
+    'GET /v1/cases/c1/work-logs': () => ok([]),
+    'GET /v1/ref-codes': (r) =>
+      ok(new URL(r.url).searchParams.get('group') === 'COMPANY' ? [{ code_group: 'COMPANY', code: 'PHE', label: 'PT Pertamina Hulu Energi', sort_order: 1, active: true }] : []),
+    'POST /v1/cases/drafts': () => ok(current, 201),
+    'PATCH /v1/cases/c1': async (r) => {
+      const body = (await r.json()) as { patient?: { name?: string }; geo?: { site_name?: string } }
+      current = detail({ ...current, patient: { ...current.patient, ...body.patient }, geo: { ...current.geo, ...body.geo } })
+      return ok(current)
+    },
+    'POST /v1/cases/c1/actions': () => {
+      current = detail({ ...current, workflow: 'ALARM_REVIEW', submitted_at: new Date().toISOString() })
+      return ok(current)
+    },
+    'DELETE /v1/cases/c1': () => ok(null),
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (req: Request) => {
+      const url = new URL(req.url)
+      const key = `${req.method} ${url.pathname}`
+      const multipart = req.headers.get('content-type')?.startsWith('multipart/') ?? false
+      const text = req.method === 'GET' || multipart ? '' : await req.clone().text()
+      calls.push({ method: req.method, path: url.pathname, body: text ? JSON.parse(text) : null })
+      const route = routes[key]
+      return route ? route(req) : fail(404, 'NOT_FOUND', key)
+    }),
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('Site Medic workspace (§6.2)', () => {
+  it('is the home screen after login', async () => {
+    window.history.pushState({}, '', '/')
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Site Medic Workspace', level: 1 })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/site-medic')
+  })
+
+  it('new draft -> fill name and site -> submit sends PATCH then SUBMIT_ASSESSMENT', async () => {
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '+ New Emergency Case' }))
+    await waitFor(() => expect(sent('POST', '/v1/cases/drafts')).toHaveLength(1))
+    const name = await screen.findByLabelText('Nama Karyawan')
+    expect(screen.getByText('Field intake · Editable · New draft')).toBeInTheDocument()
+
+    // Submit without the two required fields is blocked on the client.
+    await userEvent.click(screen.getByRole('button', { name: 'Submit to Alarm Center' }))
+    expect(await screen.findByText('Lengkapi Nama Karyawan dan Nama Lokasi sebelum submit.')).toBeInTheDocument()
+    expect(sent('POST', '/v1/cases/c1/actions')).toHaveLength(0)
+
+    await userEvent.type(name, 'Pasien Sintetis')
+    await userEvent.type(screen.getByLabelText('Nama Lokasi / Site Name'), 'Platform Alpha')
+    await userEvent.selectOptions(screen.getByLabelText('Company'), 'PHE')
+    await userEvent.click(screen.getByRole('button', { name: 'Submit to Alarm Center' }))
+
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/actions')).toHaveLength(1))
+    const patch = sent('PATCH', '/v1/cases/c1')[0].body as { patient: Record<string, unknown>; geo: Record<string, unknown> }
+    expect(patch.patient).toMatchObject({ name: 'Pasien Sintetis', company: 'PHE' })
+    expect(patch.geo).toMatchObject({ site_name: 'Platform Alpha' })
+    expect(sent('POST', '/v1/cases/c1/actions')[0].body).toEqual({ action: 'SUBMIT_ASSESSMENT' })
+    // After submit the case is locked and the Delete button is gone.
+    expect(await screen.findByText('Case ini tidak dapat diedit (status: New).')).toBeInTheDocument()
+    expect(screen.getByLabelText('Nama Karyawan')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+  })
+
+  it('pending information: banner with the Alarm Center note, form editable again', async () => {
+    current = detail({
+      operational_status: 'PENDING_INFORMATION',
+      submitted_at: new Date().toISOString(),
+      patient: { name: '[Pasien]' },
+      review: { notes_for_site_medic: 'Lengkapi vital sign' },
+    })
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    expect(await screen.findByText(/Lengkapi vital sign/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Nama Karyawan')).toBeEnabled()
+    expect(screen.getByText('Field intake · Editable · Existing case')).toBeInTheDocument()
+  })
+
+  it('my cases filter chips: Locked shows only Resolved/Closed', async () => {
+    const closed = detail({ id: 'c2', case_no: 'MED-2026-000002', operational_status: 'CLOSED', workflow: 'CLOSED', submitted_at: new Date().toISOString(), patient_name: '[Tutup]' })
+    routes['GET /v1/cases'] = () => ok([current, closed])
+    render(<App />)
+    const list = await screen.findByRole('complementary', { name: /My cases/ })
+    expect(await within(list).findByText('MED-2026-000002')).toBeInTheDocument()
+    await userEvent.click(within(list).getByRole('button', { name: 'Locked' }))
+    expect(within(list).getByRole('button', { name: 'Locked' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(list).queryByText('MED-2026-000001')).not.toBeInTheDocument()
+    expect(within(list).getByText('MED-2026-000002')).toBeInTheDocument()
+  })
+
+  it('delete a draft after confirmation', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(sent('DELETE', '/v1/cases/c1')).toHaveLength(1))
+    expect(window.location.search).toBe('')
+  })
+})
+
+describe('toBody', () => {
+  it('turns strings into API types and drops allergy detail when the answer is "Tidak"', () => {
+    const body = toBody({
+      patient: { name: ' A ', employee_id: '', company: '', age: '34', last_meal: '', has_allergies: 'no', allergies: 'x', has_medications: 'yes', medications: 'Paracetamol', past_history: '', events: '' },
+      geo: { site_name: 'S', facility_type: '', source: '', lat: '-5.42', lng: '', accuracy_m: '', measured_at: '' },
+      field_situation: { incident_at: '', condition: '', chronology: '', env_risk: '', evac_access: '' },
+    })
+    expect(body.patient).toMatchObject({ name: 'A', employee_id: null, age: 34, has_allergies: false, allergies: null, has_medications: true, medications: 'Paracetamol' })
+    expect(body.geo).toMatchObject({ lat: -5.42, lng: null, measured_at: null })
+    expect(body).not.toHaveProperty('vital') // Site Medic has no manual vital snapshot
+  })
+})
+
+describe('attachments (P1.02)', () => {
+  const att = (over: Record<string, unknown> = {}) => ({
+    id: 'a1', case_id: 'c1', category: 'DOCUMENT', file_name: 'surat.pdf', content_type: 'application/pdf', size_bytes: 2048,
+    sha256: 'f'.repeat(64), caption: null, event_at: null, created_at: new Date().toISOString(),
+    uploader: { id: 'u1', full_name: '[Site Medic 1]' }, ...over,
+  })
+
+  it('uploads each picked file as multipart with its category, then lists it', async () => {
+    let rows: unknown[] = []
+    let form = ''
+    routes['GET /v1/cases/c1/attachments'] = () => ok(rows)
+    routes['POST /v1/cases/c1/attachments'] = async (r) => {
+      // Raw multipart text: jsdom File -> undici drops name/bytes, so only the parts are checked here;
+      // the real file reaching the API is covered by the Playwright E2E.
+      form = await r.text()
+      rows = [att()]
+      return ok(rows[0], 201)
+    }
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    expect(await screen.findByText('Belum ada lampiran.')).toBeInTheDocument()
+    const pdf = new File(['%PDF-1.7'], 'surat.pdf', { type: 'application/pdf' })
+    await userEvent.upload(screen.getByLabelText('Upload Dokumen'), pdf)
+    const list = await screen.findByRole('list', { name: 'Lampiran' })
+    expect(within(list).getByText('surat.pdf')).toBeInTheDocument()
+    expect(form).toMatch(/name="category"\r\n\r\nDOCUMENT/)
+    expect(form).toMatch(/name="file"; filename=/)
+    expect(within(list).getByRole('button', { name: 'Hapus surat.pdf' })).toBeInTheDocument() // own file, editable case
+    expect(await screen.findByText('surat.pdf terunggah.')).toBeInTheDocument() // confirmation toast
+  })
+
+  it('Lihat opens the file in a dialog; HEIC says it is stored but this browser cannot show it', async () => {
+    routes['GET /v1/cases/c1/attachments'] = () => ok([att({ id: 'h1', category: 'PHOTO', file_name: 'iphone.heic', content_type: 'image/heic' })])
+    routes['GET /v1/cases/c1/attachments/h1/content'] = () => new Response('x', { status: 200, headers: { 'content-type': 'image/heic' } }) // string body: jsdom's Blob is not undici's
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Lihat iphone.heic' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Pratinjau iphone.heic' })
+    expect(await within(dialog).findByText(/File tersimpan dengan benar.*HEIC/)).toBeInTheDocument()
+  })
+
+  it('uploads on a plain-HTTP page, where crypto.randomUUID does not exist', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) }) // http://IP staging
+    routes['GET /v1/cases/c1/attachments'] = () => ok([])
+    routes['POST /v1/cases/c1/attachments'] = () => ok(att(), 201)
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    await screen.findByText('Belum ada lampiran.')
+    await userEvent.upload(screen.getByLabelText('Upload Dokumen'), new File(['%PDF-1.7'], 'surat.pdf', { type: 'application/pdf' }))
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/attachments')).toHaveLength(1))
+  })
+
+  it('a rejected file shows the error with request_id and can be dropped', async () => {
+    routes['GET /v1/cases/c1/attachments'] = () => ok([])
+    routes['POST /v1/cases/c1/attachments'] = () => fail(422, 'ATTACHMENT_TYPE_NOT_ALLOWED', 'Jenis file tidak diizinkan untuk kategori ini')
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    await screen.findByText('Belum ada lampiran.')
+    await userEvent.upload(screen.getByLabelText('Upload Foto'), new File(['x'], 'palsu.jpg', { type: 'image/jpeg' }))
+    const running = await screen.findByRole('list', { name: 'Unggahan berjalan' })
+    expect(await within(running).findByText('Jenis file tidak diizinkan untuk kategori ini')).toBeInTheDocument()
+    expect(within(running).getByText(`ID permintaan: ${RID}`)).toBeInTheDocument()
+    await userEvent.click(within(running).getByRole('button', { name: 'Buang' }))
+    expect(screen.queryByRole('list', { name: 'Unggahan berjalan' })).not.toBeInTheDocument()
+  })
+
+  it('locked case: list and download only, no upload or delete', async () => {
+    current = detail({ workflow: 'ALARM_REVIEW', submitted_at: new Date().toISOString() })
+    routes['GET /v1/cases/c1/attachments'] = () => ok([att()])
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    const list = await screen.findByRole('list', { name: 'Lampiran' })
+    expect(within(list).getByRole('button', { name: 'Unduh surat.pdf' })).toBeInTheDocument()
+    expect(within(list).queryByRole('button', { name: 'Hapus surat.pdf' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Upload Foto' })).not.toBeInTheDocument()
+  })
+})
+

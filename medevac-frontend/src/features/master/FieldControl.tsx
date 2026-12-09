@@ -2,8 +2,8 @@ import type { FieldErrors, UseFormRegister } from 'react-hook-form'
 import { useOptions } from './api'
 import type { FieldDef, FormValues } from './types'
 
-const control = 'block h-10 w-full rounded-md border border-line bg-white px-3 text-sm aria-invalid:border-danger disabled:bg-canvas disabled:text-muted'
-const label = 'mb-1.5 block text-xs font-semibold text-ink-soft'
+const control = 'block h-10 w-full min-w-0 rounded-lg border border-input-line bg-white px-3 text-sm aria-invalid:border-danger disabled:bg-input-disabled disabled:text-label'
+const label = 'label-caps mb-1.5 block'
 
 type Props = {
   def: FieldDef
@@ -20,6 +20,7 @@ export function FieldControl({ def, id, register, errors, editing }: Props) {
   const error = errors[def.name]?.message as string | undefined
   const describedBy = [error ? `${id}-err` : '', def.hint ? `${id}-hint` : ''].filter(Boolean).join(' ') || undefined
   const locked = def.immutable && editing
+  if (def.createOnly && editing) return null
 
   if (def.kind === 'checkbox') {
     return (
@@ -39,7 +40,7 @@ export function FieldControl({ def, id, register, errors, editing }: Props) {
         ) : (
           <div className="flex flex-wrap gap-2">
             {options.map((o) => (
-              <label key={o.value} className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1.5 text-sm has-checked:border-action has-checked:bg-info-bg">
+              <label key={o.value} className="inline-flex items-center gap-1.5 rounded-full border border-input-line px-2.5 py-1.5 text-sm has-checked:border-action has-checked:bg-info-bg">
                 <input type="checkbox" value={o.value} className="size-4" {...register(def.name)} />
                 {o.label}
               </label>
@@ -62,7 +63,7 @@ export function FieldControl({ def, id, register, errors, editing }: Props) {
             <option value="">Memuat…</option>
           ) : (
             <>
-              <option value="">Pilih…</option>
+              <option value="">{def.emptyLabel ?? 'Pilih…'}</option>
               {options.map((o) => (
                 <option key={o.value || 'none'} value={o.value}>
                   {o.label}
@@ -74,10 +75,10 @@ export function FieldControl({ def, id, register, errors, editing }: Props) {
       ) : (
         <input
           id={id}
-          type="text"
+          type={def.kind === 'datetime' ? 'datetime-local' : def.kind === 'password' ? 'password' : 'text'}
           className={control}
           inputMode={def.inputMode}
-          autoComplete={def.autoComplete ?? 'off'}
+          autoComplete={def.kind === 'password' ? 'new-password' : (def.autoComplete ?? 'off')}
           readOnly={locked}
           disabled={locked}
           aria-invalid={!!error}
