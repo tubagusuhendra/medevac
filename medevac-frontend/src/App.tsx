@@ -5,6 +5,7 @@ import { ApiError } from './api/client'
 import { AuthProvider, useAuth } from './features/auth/AuthProvider'
 import { ContextPage } from './features/auth/ContextPage'
 import { LoginPage } from './features/auth/LoginPage'
+import { CaseDetailPage } from './features/cases/CaseDetailPage'
 import { QueuePage } from './features/cases/QueuePage'
 import { MyCasesPage } from './features/doctor/MyCasesPage'
 import { MasterPage } from './features/master/MasterPage'
@@ -66,6 +67,7 @@ export default function App() {
               }
             >
               <Route index element={<Home />} />
+              <Route path="cases/:id" element={<CaseDetailPage />} />
               <Route path="master" element={<Navigate to="/master/vessels" replace />} />
               <Route path="master/:slug" element={<MasterPage />} />
             </Route>

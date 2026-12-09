@@ -1,0 +1,7 @@
+# Optional: lets you reach PostgreSQL from the SERVER ITSELF (127.0.0.1 only), e.g. through an SSH tunnel.
+# Never published on the public interface. Use:
+#   docker compose -f docker-compose.yml -f docker-compose.db-access.yml up -d db
+services:
+  db:
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"

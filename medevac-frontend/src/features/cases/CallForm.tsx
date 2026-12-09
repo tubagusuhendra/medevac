@@ -6,6 +6,7 @@ import { ErrorNotice } from '../../components/ErrorNotice'
 import { useCases, usePriorities, useRecordCall, useVessels } from './api'
 import { STATUS_LABEL } from './labels'
 import { VesselSuggestion } from './VesselSuggestion'
+import { uuid } from '../../lib/uuid'
 
 const schema = z.object({
   callback_phone: z.string().trim().max(40, 'Maksimal 40 karakter'),
@@ -43,7 +44,7 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
   const record = useRecordCall()
   const [saved, setSaved] = useState<string | null>(null)
   // One key per filled form: a retry after a network error replays instead of duplicating.
-  const [key, setKey] = useState(() => crypto.randomUUID())
+  const [key, setKey] = useState(() => uuid())
 
   const active = vesselId
     ? all.rows.filter((c) => c.vessel?.id === vesselId && c.operational_status !== 'CLOSED')
@@ -72,7 +73,7 @@ export function CallForm({ onSaved }: { onSaved: () => void }) {
           // Linking never takes over: only claim a linked case that still has no PIC.
           claim: claim && (!linked || linked.operational_status === 'AWAITING_PIC'),
         })
-        setKey(crypto.randomUUID())
+        setKey(uuid())
         reset(EMPTY)
         onSaved()
         setSaved(result ? `Tersimpan di ${result.case_no}, ${STATUS_LABEL[result.operational_status]}` : 'Laporan tersimpan di antrean')

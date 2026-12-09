@@ -6,9 +6,9 @@ const control = 'h-9 rounded-md border border-line bg-white px-3 text-sm'
 const btn = 'h-9 rounded-md px-3 text-sm font-semibold whitespace-nowrap disabled:opacity-60'
 const primary = `${btn} bg-action text-white hover:bg-action-hover`
 const secondary = `${btn} border border-line bg-white text-ink hover:border-action`
-const cell = 'px-2 py-3 align-middle'
-const first = 'py-3 pr-2 pl-5 text-left whitespace-nowrap'
-const last = 'py-3 pr-5 pl-2 text-right'
+const cell = 'px-1.5 py-3 align-middle'
+const first = 'py-3 pr-1.5 pl-4 text-left whitespace-nowrap'
+const last = 'py-3 pr-4 pl-1.5 text-right'
 const none = <span className="text-muted">—</span>
 
 /** Ticks once a second; kept inside the table so the call form does not re-render with it. */
@@ -53,7 +53,7 @@ function IntakeRow({ row: r, now, onError }: RowProps<IntakeOut>) {
         {!r.vessel && <span className="mt-1 block text-xs font-semibold text-warn">Kapal belum terkonfirmasi</span>}
       </td>
       <td className={cell}>{none}</td>
-      <td className={cell}>Laporan masuk</td>
+      <td className={`${cell} status-col`}>Laporan masuk</td>
       <td className={`${cell} pic-col`}>{none}</td>
       <td className={cell}>{none}</td>
       <td className={`${cell} text-right font-semibold text-warn tabular-nums`}>{elapsed(r.reported_at, now)}</td>
@@ -117,7 +117,7 @@ function CaseRow({ row: c, now, onError, priority, selected, onSelect }: CaseRow
           none
         )}
       </td>
-      <td className={cell}>{STATUS_LABEL[s]}</td>
+      <td className={`${cell} status-col`}>{STATUS_LABEL[s]}</td>
       <td className={`${cell} pic-col`}>{c.pic?.full_name ?? none}</td>
       <td className={cell}>
         {c.doctor ? (
@@ -172,24 +172,26 @@ export function QueueTable({
 }) {
   const now = useNow()
   const priorities = new Map((usePriorities().data ?? []).map((p) => [p.code, p.label]))
-  const head = 'px-2 py-2.5 font-semibold'
+  const head = 'px-1.5 py-2.5 font-semibold'
   return (
-    // With the side panel open the PIC column is shown in the panel instead, until the screen is wide.
+    // With the side panel open the PIC column is shown in the panel instead, until the screen is wide
+    // (>= 1600 px: measured, the table needs ~880 px there). Status goes too below 1500 px; it is in the
+    // panel as well. Narrower screens would otherwise scroll sideways and cut the action buttons.
     // The doctor column stays: Alarm Center scans it for cases still waiting on a doctor.
     <table
-      className={`w-full min-w-160 border-collapse text-sm ${narrow ? 'max-2xl:[&_.pic-col]:hidden' : ''}`}
+      className={`w-full min-w-160 border-collapse text-sm ${narrow ? 'max-[1600px]:[&_.pic-col]:hidden max-[1500px]:[&_.status-col]:hidden' : ''}`}
     >
       <caption className="sr-only">Kasus dan laporan dalam cakupan Anda</caption>
       <thead>
         <tr className="text-left text-xs text-muted">
-          <th scope="col" className={`${head} pl-5`}>No. kasus</th>
+          <th scope="col" className={`${head} pl-4`}>No. kasus</th>
           <th scope="col" className={head}>Kapal</th>
           <th scope="col" className={head}>Prioritas</th>
-          <th scope="col" className={head}>Status</th>
+          <th scope="col" className={`${head} status-col`}>Status</th>
           <th scope="col" className={`${head} pic-col`}>PIC</th>
           <th scope="col" className={head}>Dokter</th>
           <th scope="col" className={`${head} text-right`}>Durasi</th>
-          <th scope="col" className={`${head} pr-5`}>
+          <th scope="col" className={`${head} pr-4`}>
             <span className="sr-only">Aksi</span>
           </th>
         </tr>
