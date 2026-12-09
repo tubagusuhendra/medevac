@@ -1065,6 +1065,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ingest/monitor-readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gateway: hasil ukur monitor pasien (staging, belum RME) */
+        post: operations["ingest_monitor_v1_ingest_monitor_readings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1201,6 +1218,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["FacilityOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[IngestOut] */
+        ApiResponse_IngestOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["IngestOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -2884,6 +2914,14 @@ export interface components {
             /** Handover At */
             handover_at: string | null;
         };
+        /** IngestOut */
+        IngestOut: {
+            /**
+             * Stored
+             * @description Nilai baru tersimpan; 0 = pesan kiriman ulang
+             */
+            stored: number;
+        };
         /** IntakeCancelIn */
         IntakeCancelIn: {
             /**
@@ -3060,6 +3098,32 @@ export interface components {
              * @example ********
              */
             password: string;
+        };
+        /** MonitorMessageIn */
+        MonitorMessageIn: {
+            /**
+             * Vendor
+             * @example Contec
+             */
+            vendor: string;
+            /**
+             * External Id
+             * @example VSL-001-MONITOR
+             */
+            external_id: string;
+            /**
+             * Source Event Id
+             * @description ID pesan (dedup)
+             */
+            source_event_id: string;
+            /**
+             * Measured At
+             * Format: date-time
+             * @description Waktu ukur di alat
+             */
+            measured_at: string;
+            /** Values */
+            values: components["schemas"]["ReadingValueIn"][];
         };
         /** MonitorOut */
         MonitorOut: {
@@ -3333,6 +3397,25 @@ export interface components {
              * Format: date-time
              */
             entered_at: string;
+        };
+        /** ReadingValueIn */
+        ReadingValueIn: {
+            /**
+             * Measure Code
+             * @description ref_codes MEASURE
+             * @example SPO2
+             */
+            measure_code: string;
+            /**
+             * Value
+             * @example 96
+             */
+            value: number | string;
+            /**
+             * Unit
+             * @example %
+             */
+            unit?: string | null;
         };
         /** RecordingConfigOut */
         RecordingConfigOut: {
@@ -6947,6 +7030,46 @@ export interface operations {
                 content?: never;
             };
             /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ingest_monitor_v1_ingest_monitor_readings_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Api-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitorMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_IngestOut_"];
+                };
+            };
+            /** @description API key salah */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description DEVICE_UNKNOWN */
             422: {
                 headers: {
                     [name: string]: unknown;

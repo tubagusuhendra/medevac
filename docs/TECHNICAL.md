@@ -209,6 +209,7 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `DURATION_OUT_OF_RANGE` | 422 | Durasi rekam di luar `VITAL_RECORDING_MIN/MAX_MINUTES` |
 | `RECORDING_ACTIVE` | 409 | Pasien sudah punya perekaman berjalan |
 | `MONITOR_SESSION_ACTIVE` | 409 | Monitor atau pasien sudah punya sesi monitor aktif |
+| `DEVICE_UNKNOWN` | 422 | Ingest: monitor tidak terdaftar atau tidak terpasang di kapal pada waktu ukur |
 | `INTERNAL_ERROR` | 500 | Error tak terduga |
 
 ---
@@ -448,6 +449,8 @@ Migrasi `013`: `monitor_sessions`, `vital_recordings`, `observations.recording_i
 | `POST /cases/{id}/vital-recordings`, `POST /vital-recordings/{id}/stop` (alasan wajib) | Alarm Center (cakupan kapal, kapan saja); Dokter hanya `ACCEPTED`/`IN_CONSULTATION` |
 
 Status `RUNNING` → `COMPLETED` (sistem, `planned_end_at`) / `STOPPED` (user + alasan, atau `AUTO_STOP` saat sesi diakhiri). Penutupan otomatis sementara dijalankan saat panel dibaca atau aksi rekam (`close_expired`), sampai job perekaman (VR-06) ada. Satu `RUNNING` per pasien dan per sesi monitor dijaga index unik parsial; dua klik Mulai bersamaan = satu 201, satu 409.
+
+**Data monitor dan job (VR-00, VR-06, migrasi `014`).** Gateway mengirim `POST /ingest/monitor-readings` (header `X-Api-Key`; server menyimpan hanya `GATEWAY_API_KEY_SHA256`) ke `monitor_readings` (staging, append-only, unik per alat + `source_event_id` + kode ukur). Worker `python -m app.worker` (`make worker`, service `worker` di compose, satu instance) tiap `VITAL_RECORDING_INTERVAL_SECONDS`: salin nilai terakhir per kode ukur per interval ke `observations` (`ON CONFLICT DO NOTHING` pada `(recording_id, measure_code, bucket_start)`), hitung `points_recorded`/`gap_intervals` (interval yang belum selesai tidak dihitung celah), tutup yang lewat `planned_end_at`, dan proses ulang perekaman yang berakhir < 30 menit lalu untuk kiriman terlambat. `observations` append-only (trigger). Simulator: `python simulate_monitor.py <external_id> --offline 3-5 --resend --late 30`.
 
 ### Master data frontend (`src/features/master/`)
 

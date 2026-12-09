@@ -10,9 +10,12 @@ ASSIGNED doctor reads the recording Alarm Center started.
 """
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,7 +25,17 @@ from app.core.errors import AppError
 from app.core.request_id import request_id_ctx
 from app.domain.state_machines import RECORDING_DOCTOR_STATUSES, recording_transition
 from app.models.access import SYSTEM_USER_ID, Device, DeviceAssignment
-from app.models.cases import Case, CaseEvent, Encounter, MonitorSession, Patient, VitalRecording
+from app.models.cases import (
+    Case,
+    CaseEvent,
+    Encounter,
+    MonitorReading,
+    MonitorSession,
+    Observation,
+    Patient,
+    RefCode,
+    VitalRecording,
+)
 from app.repositories import access as access_repo
 from app.repositories import assignments as assign_repo
 from app.repositories import cases as cases_repo
@@ -240,14 +253,121 @@ def _system_event(
 def close_expired(db: Session, case: Case, now: datetime) -> None:
     """COMPLETE a recording whose planned end has passed (VR-06). Caller holds the case lock.
 
-    shortcut: run on every read/write of the case instead of by a worker, because the outbox worker
-    does not exist yet (VITAL_RECORDING.md C-8). Upgrade: the recording job (VR-06) calls this
-    per RUNNING recording each interval; keep this call as a safety net.
+    The recording job does this every interval; it also runs on read/write of the case so the
+    status is right even when the worker is down.
     """
     enc = encounter_of(db, case.id)
     r = _running(db, enc.id, lock=True) if enc else None
     if r is not None and r.planned_end_at <= now:
+        copy_readings(db, r, now)  # last values before it closes
         _finish(db, None, case, r, "COMPLETE", None, r.planned_end_at)
+
+
+# ---------------------------------------------------------------- recording job (VR-06)
+
+
+def _bucket(r: VitalRecording, at: datetime) -> datetime:
+    """Start of the interval `at` falls in, counted from the recording start."""
+    step = r.interval_seconds
+    return r.started_at + timedelta(seconds=step * int((at - r.started_at).total_seconds() // step))
+
+
+def _window_end(r: VitalRecording) -> datetime:
+    return r.ended_at or r.planned_end_at
+
+
+def copy_readings(db: Session, r: VitalRecording, now: datetime) -> None:
+    """Copy the monitor's readings inside the recording window into observations, one value per
+    measure per interval (last value in the interval, VITAL_RECORDING.md value_rule), then refresh
+    `points_recorded` / `gap_intervals`. Idempotent: the unique (recording, measure, bucket) index
+    makes a rerun or a resent message a no-op (VR-11); a late reading whose measured_at is inside
+    the window fills its bucket on the next run (VR-10). Gaps are never filled or bridged (VR-09).
+    """
+    session = db.get(MonitorSession, r.monitor_session_id)
+    assert session is not None
+    end = min(_window_end(r), now)
+    readings = db.scalars(
+        select(MonitorReading)
+        .where(
+            MonitorReading.device_id == session.device_id,
+            MonitorReading.measured_at >= r.started_at,
+            MonitorReading.measured_at < end,
+        )
+        .order_by(MonitorReading.measured_at, MonitorReading.received_at)
+    ).all()
+    last: dict[tuple[str, datetime], MonitorReading] = {}
+    for m in readings:  # ordered by time: the later one in a bucket wins
+        last[(m.measure_code, _bucket(r, m.measured_at))] = m
+    if last:
+        rows = [
+            {
+                "encounter_id": r.encounter_id,
+                "measure_code": code,
+                "value": m.value,
+                "unit": m.unit,
+                "source_type": "DEVICE",
+                "measured_at": m.measured_at,
+                "time_source": "SYSTEM",
+                "entered_by": SYSTEM_USER_ID,
+                "recording_id": r.id,
+                "bucket_start": bucket,
+                "monitor_reading_id": m.id,
+            }  # fmt: skip
+            for (code, bucket), m in last.items()
+        ]
+        stmt = (
+            pg_insert(Observation)
+            .values(rows)
+            .on_conflict_do_nothing(
+                index_elements=["recording_id", "measure_code", "bucket_start"],
+                index_where=Observation.recording_id.is_not(None),
+            )
+        )
+        db.execute(stmt)
+    buckets = set(
+        db.scalars(
+            select(Observation.bucket_start).where(Observation.recording_id == r.id).distinct()
+        )
+    )
+    elapsed = int((end - r.started_at).total_seconds() // r.interval_seconds)
+    r.points_recorded = len(buckets)
+    # Only finished intervals count as gaps; the one running now may still get data.
+    done = _bucket(r, end)
+    r.gap_intervals = max(0, elapsed - sum(1 for b in buckets if b is not None and b < done))
+    r.updated_at = datetime.now(UTC)
+
+
+# Late readings are accepted this long after a recording ended (VR-10).
+LATE_WINDOW = timedelta(minutes=30)
+
+
+def run_recordings(db: Session, now: datetime) -> int:
+    """One job tick: copy for every RUNNING recording and recently ended ones, close expired ones.
+    Each recording is its own transaction under the case lock (same order as the API)."""
+    ids = list(
+        db.scalars(
+            select(VitalRecording.id).where(
+                (VitalRecording.status == "RUNNING") | (VitalRecording.ended_at > now - LATE_WINDOW)
+            )
+        )
+    )
+    db.rollback()
+    for rid in ids:
+        r = db.get(VitalRecording, rid)
+        enc = db.get(Encounter, r.encounter_id) if r else None
+        if r is None or enc is None:
+            continue
+        case = db.get(Case, enc.case_id, with_for_update={"of": Case})
+        assert case is not None
+        r = db.get(
+            VitalRecording, rid, with_for_update={"of": VitalRecording}, populate_existing=True
+        )
+        assert r is not None
+        copy_readings(db, r, now)
+        if r.status == "RUNNING" and r.planned_end_at <= now:
+            _finish(db, None, case, r, "COMPLETE", None, r.planned_end_at)
+        db.commit()
+    return len(ids)
 
 
 def start_recording(
@@ -340,3 +460,77 @@ def overview(
         )
     )
     return case, active_session(db, enc.id), rows, monitors_on_vessel(db, case.vessel_id, now)
+
+
+# ---------------------------------------------------------------- gateway ingest (VR-00, MON-02)
+
+GATEWAY_CLOCK_SKEW = timedelta(minutes=5)
+
+
+@dataclass(frozen=True)
+class ReadingIn:
+    measure_code: str
+    value: Decimal
+    unit: str | None
+
+
+def ingest(
+    db: Session, vendor: str, external_id: str, source_event_id: str, measured_at: datetime,
+    values: list[ReadingIn],
+) -> int:  # fmt: skip
+    """Store one monitor message in staging. Returns how many values were new (0 = resent message).
+
+    The device must be placed on a vessel at `measured_at` (device_assignments); values outside the
+    RME until a recording copies them. Never logs the values (rule 5).
+    """
+    if measured_at > datetime.now(UTC) + GATEWAY_CLOCK_SKEW:
+        raise AppError(422, "VALIDATION_ERROR", "measured_at tidak boleh di masa depan")
+    device = db.scalar(
+        select(Device).where(
+            Device.vendor == vendor, Device.external_id == external_id, Device.type == "MONITOR"
+        )
+    )
+    placement = (
+        db.scalar(
+            select(DeviceAssignment).where(
+                DeviceAssignment.device_id == device.id,
+                DeviceAssignment.installed_at <= measured_at,
+                (DeviceAssignment.removed_at.is_(None))
+                | (DeviceAssignment.removed_at > measured_at),
+            )
+        )
+        if device
+        else None
+    )
+    if device is None or placement is None:
+        # TODO(MON-03): keep it in ingest_events as PERANGKAT_TIDAK_DIKENAL for Admin review.
+        raise AppError(
+            422, "DEVICE_UNKNOWN", "Monitor tidak terdaftar atau tidak terpasang di kapal"
+        )
+    unknown = sorted({v.measure_code for v in values} - _measure_codes(db))
+    if unknown:
+        raise AppError(422, "VALIDATION_ERROR", f"Kode ukur tidak dikenal: {', '.join(unknown)}")
+    rows = [
+        {
+            "device_id": device.id,
+            "device_assignment_id": placement.id,
+            "source_event_id": source_event_id,
+            "measure_code": v.measure_code,
+            "value": v.value,
+            "unit": v.unit,
+            "measured_at": measured_at,
+        }  # fmt: skip
+        for v in values
+    ]
+    stmt = (
+        pg_insert(MonitorReading).values(rows).on_conflict_do_nothing().returning(MonitorReading.id)
+    )
+    new = len(db.execute(stmt).all())
+    db.commit()
+    return new
+
+
+def _measure_codes(db: Session) -> set[str]:
+    return set(
+        db.scalars(select(RefCode.code).where(RefCode.code_group == "MEASURE", RefCode.active))
+    )

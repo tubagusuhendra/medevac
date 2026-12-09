@@ -315,3 +315,39 @@ class VitalRecording(Base):
     starter: Mapped[User] = relationship(lazy="joined", foreign_keys=[started_by])
     stopper: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[stopped_by])
     session: Mapped[MonitorSession] = relationship(lazy="joined")
+
+
+class MonitorReading(Base):
+    """Staging value from a patient monitor (not RME). Append-only (DB trigger)."""
+
+    __tablename__ = "monitor_readings"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"))
+    device_assignment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("device_assignments.id"))
+    source_event_id: Mapped[str]
+    measure_code: Mapped[str]
+    value: Mapped[Decimal]
+    unit: Mapped[str | None]
+    measured_at: Mapped[datetime]
+    received_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+
+class Observation(Base):
+    """Vital in the RME. Append-only (DB trigger, VR-13). recording_id = copied by a recording."""
+
+    __tablename__ = "observations"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    encounter_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("encounters.id"))
+    measure_code: Mapped[str]
+    value: Mapped[Decimal]
+    unit: Mapped[str | None]
+    source_type: Mapped[str]
+    measured_at: Mapped[datetime]
+    entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    time_source: Mapped[str]
+    entered_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    recording_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vital_recordings.id"))
+    bucket_start: Mapped[datetime | None]
+    monitor_reading_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("monitor_readings.id"))

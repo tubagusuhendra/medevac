@@ -4,15 +4,19 @@ Paths are case-based (`/cases/{id}/...`, decision G-3): the encounter is created
 monitor session. Role + vessel scope + assignment are checked in `vital_recording_service`.
 """
 
+import hashlib
+import hmac
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.auth.deps import DbDep, Principal, require_role
 from app.core.config import settings
+from app.core.errors import AppError
 from app.core.response import ApiResponse, ok
 from app.domain.state_machines import RecordingStatus
 from app.services import vital_recording_service as svc
@@ -199,3 +203,45 @@ def stop_recording(
     recording_id: Uuid, body: StopIn, p: Recorder, db: DbDep
 ) -> ApiResponse[RecordingOut]:
     return ok(RecordingOut.model_validate(svc.stop_recording(db, p, recording_id, body.reason)))
+
+
+# ---------------------------------------------------------------- gateway ingest (VR-00)
+
+
+def _gateway(x_api_key: Annotated[str | None, Header(alias="X-Api-Key")] = None) -> None:
+    """Machine caller, not a user session: constant-time compare of the key's SHA-256."""
+    digest = hashlib.sha256((x_api_key or "").encode()).hexdigest()
+    if not x_api_key or not hmac.compare_digest(digest, settings.gateway_api_key_sha256):
+        raise AppError(401, "UNAUTHENTICATED", "API key gateway tidak valid")
+
+
+class ReadingValueIn(BaseModel):
+    measure_code: str = Field(max_length=20, examples=["SPO2"], description="ref_codes MEASURE")
+    value: Decimal = Field(examples=["96"])
+    unit: str | None = Field(None, max_length=20, examples=["%"])
+
+
+class MonitorMessageIn(BaseModel):
+    vendor: str = Field(max_length=60, examples=["Contec"])
+    external_id: str = Field(max_length=100, examples=["VSL-001-MONITOR"])
+    source_event_id: str = Field(min_length=1, max_length=100, description="ID pesan (dedup)")
+    measured_at: AwareDatetime = Field(description="Waktu ukur di alat")
+    values: list[ReadingValueIn] = Field(min_length=1, max_length=50)
+
+
+class IngestOut(BaseModel):
+    stored: int = Field(description="Nilai baru tersimpan; 0 = pesan kiriman ulang")
+
+
+@router.post(
+    "/ingest/monitor-readings",
+    summary="Gateway: hasil ukur monitor pasien (staging, belum RME)",
+    responses={401: {"description": "API key salah"}, 422: {"description": "DEVICE_UNKNOWN"}},
+    dependencies=[Depends(_gateway)],
+)
+def ingest_monitor(body: MonitorMessageIn, db: DbDep) -> ApiResponse[IngestOut]:
+    values = [svc.ReadingIn(v.measure_code, v.value, v.unit) for v in body.values]
+    n = svc.ingest(
+        db, body.vendor, body.external_id, body.source_event_id, body.measured_at, values
+    )
+    return ok(IngestOut(stored=n))

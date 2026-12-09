@@ -44,6 +44,7 @@ jobs:
       VITAL_RECORDING_MIN_MINUTES: 5
       VITAL_RECORDING_MAX_MINUTES: 240
       VITAL_RECORDING_INTERVAL_SECONDS: 60
+      GATEWAY_API_KEY_SHA256: daa7d6600ef89301a461bf5d21df0f14a29fb5737454a74dea7c9b7a87f9bad2  # sha256("ci-gateway-key")
       MARK_READY_REQUIRES_CONSULTATION_DONE: true
     steps:
       - uses: actions/checkout@v4

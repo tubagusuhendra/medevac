@@ -26,7 +26,7 @@ services:
       db: { condition: service_healthy }
       minio: { condition: service_started }
       migrate: { condition: service_completed_successfully }  # schema exists before the API serves
-    environment:
+    environment: &api-env
       DATABASE_URL: postgresql+psycopg://medevac:${POSTGRES_PASSWORD}@db:5432/medevac
       # Same origin through nginx, so CORS is not used by the SPA; kept for direct API tools.
       CORS_ORIGINS: '["${PUBLIC_URL:?set PUBLIC_URL in .env}"]'
@@ -55,6 +55,7 @@ services:
       VITAL_RECORDING_MIN_MINUTES: ${VITAL_RECORDING_MIN_MINUTES:-5}
       VITAL_RECORDING_MAX_MINUTES: ${VITAL_RECORDING_MAX_MINUTES:-240}
       VITAL_RECORDING_INTERVAL_SECONDS: ${VITAL_RECORDING_INTERVAL_SECONDS:-60}
+      GATEWAY_API_KEY_SHA256: ${GATEWAY_API_KEY_SHA256:?set GATEWAY_API_KEY_SHA256 in .env}
     secrets:
       - jwt_private.pem
     healthcheck:
@@ -62,6 +63,18 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+    networks: [internal]
+
+  # Vital recording job (VR-06): copies monitor readings into the RME each interval. One instance.
+  worker:
+    build: ./medevac-backend
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment: *api-env
+    secrets:
+      - jwt_private.pem  # Settings loads every value, the worker signs nothing
+    command: ["python", "-m", "app.worker"]
     networks: [internal]
 
   # Object storage for case attachments (P1.02). The S3 API (9000) is never published: only the API
@@ -116,6 +129,7 @@ services:
       VITAL_RECORDING_MIN_MINUTES: ${VITAL_RECORDING_MIN_MINUTES:-5}
       VITAL_RECORDING_MAX_MINUTES: ${VITAL_RECORDING_MAX_MINUTES:-240}
       VITAL_RECORDING_INTERVAL_SECONDS: ${VITAL_RECORDING_INTERVAL_SECONDS:-60}
+      GATEWAY_API_KEY_SHA256: ${GATEWAY_API_KEY_SHA256:?set GATEWAY_API_KEY_SHA256 in .env}
     secrets:
       - jwt_private.pem
     command: ["alembic", "upgrade", "head"]
