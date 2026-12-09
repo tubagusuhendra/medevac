@@ -1,6 +1,6 @@
 # Requirement: Perekaman Vital dan Riwayat Assessment
 
-Sumber: `docs/Requirement Perekaman_Vital_dan_Riwayat Assessment.pdf` (9 Des 2026, bagus). Konversi markdown; isi sama dengan PDF.
+Sumber: `docs/specs/VITAL_RECORDING.pdf` (9 Des 2026, bagus). Konversi markdown; isi sama dengan PDF kecuali bagian Keputusan dan Perbandingan.
 
 Fitur ini menambahkan dua hal ke MEDSA Kapal Pertamina: perekaman vital dari monitor Contec dengan durasi yang diinput user, dan riwayat assessment per kasus. Melengkapi Rancangan Teknis MEDSA dan Handoff Programmer (backlog P0.03, P0.04, P0.05).
 
