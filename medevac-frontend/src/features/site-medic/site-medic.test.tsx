@@ -296,7 +296,7 @@ describe('attachments (P1.02)', () => {
 
   it('Lihat opens the file in a dialog; HEIC says it is stored but this browser cannot show it', async () => {
     routes['GET /v1/cases/c1/attachments'] = () => ok([att({ id: 'h1', category: 'PHOTO', file_name: 'iphone.heic', content_type: 'image/heic' })])
-    routes['GET /v1/cases/c1/attachments/h1/content'] = () => new Response(new Blob(['x']), { status: 200, headers: { 'content-type': 'image/heic' } })
+    routes['GET /v1/cases/c1/attachments/h1/content'] = () => new Response('x', { status: 200, headers: { 'content-type': 'image/heic' } }) // string body: jsdom's Blob is not undici's
     window.history.pushState({}, '', '/site-medic?case=c1')
     render(<App />)
     await userEvent.click(await screen.findByRole('button', { name: 'Lihat iphone.heic' }))
