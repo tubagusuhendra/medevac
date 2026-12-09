@@ -27,8 +27,9 @@ class User(Base):
     full_name: Mapped[str]
     phone: Mapped[str | None]
     password_hash: Mapped[str]
-    is_active: Mapped[bool]
-    token_version: Mapped[int]
+    is_active: Mapped[bool] = mapped_column(server_default=text("true"))
+    token_version: Mapped[int] = mapped_column(server_default=text("0"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
 
 
 class Vessel(Base):
@@ -68,6 +69,7 @@ class DoctorProfile(Base):
     __tablename__ = "doctor_profiles"
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    specialty: Mapped[str | None]
 
 
 class DutyShift(Base):
@@ -81,6 +83,41 @@ class DutyShift(Base):
     starts_at: Mapped[datetime]
     ends_at: Mapped[datetime]
     duty_type: Mapped[str]
+
+    doctor: Mapped[User] = relationship(
+        lazy="joined",
+        primaryjoin="DutyShift.doctor_id == User.id",
+        foreign_keys=[doctor_id],
+        viewonly=True,
+    )
+    vessel: Mapped[Vessel | None] = relationship(lazy="joined")
+
+
+class Device(Base):
+    """GPS or patient monitor; identity = vendor + external_id. Placements: DeviceAssignment."""
+
+    __tablename__ = "devices"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    vendor: Mapped[str]
+    model: Mapped[str]
+    type: Mapped[str]
+    external_id: Mapped[str]
+
+
+class DeviceAssignment(Base):
+    """Device on a vessel from installed_at to removed_at (NULL = still there); no overlap (DB)."""
+
+    __tablename__ = "device_assignments"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"))
+    vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("vessels.id"))
+    installed_at: Mapped[datetime]
+    removed_at: Mapped[datetime | None]
+    verified_at: Mapped[datetime | None]
+
+    vessel: Mapped[Vessel] = relationship(lazy="joined")
 
 
 class RefreshToken(Base):

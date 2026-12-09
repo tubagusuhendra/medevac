@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import type { ZodType } from 'zod'
 
 /** Every form control holds a string, boolean, or string[] (checkbox groups); adapters convert. */
@@ -9,11 +9,15 @@ export type Option = { value: string; label: string }
 export type FieldDef = {
   name: string
   label: string
-  kind: 'text' | 'select' | 'checkbox' | 'checks'
+  kind: 'text' | 'select' | 'checkbox' | 'checks' | 'datetime' | 'password'
   /** Static options, or `ref:GROUP` = active reference codes loaded from the API. */
   options?: Option[] | `ref:${string}`
   /** Entered on create, read-only on edit (codes, registration). */
   immutable?: boolean
+  /** Only on the create form (initial password). */
+  createOnly?: boolean
+  /** Label of the empty choice of a select (default "Pilih…"), e.g. "Semua kapal". */
+  emptyLabel?: string
   hint?: string
   inputMode?: 'tel' | 'email' | 'decimal' | 'numeric'
   autoComplete?: string
@@ -41,7 +45,8 @@ export type ResourceDef<Row> = {
   searchPlaceholder: string
   columns: { label: string; cell: (r: Row) => ReactNode }[]
   fields: FieldDef[]
-  schema: ZodType<FormValues, FormValues>
+  /** A function when create and edit validate differently (e.g. password only on create). */
+  schema: ZodType<FormValues, FormValues> | ((editing: boolean) => ZodType<FormValues, FormValues>)
   empty: FormValues
   toForm: (r: Row) => FormValues
   rowKey: (r: Row) => string
@@ -50,5 +55,12 @@ export type ResourceDef<Row> = {
   isActive: (r: Row) => boolean
   searchText: (r: Row) => string
   contacts?: { list: (r: Row) => ContactRow[]; withRole: boolean }
+  /** Status column + filter wording; default ["Aktif", "Nonaktif"]. */
+  statusLabels?: [on: string, off: string]
+  /** Extra section under the form of a saved row (role scopes, device placement, delete). */
+  Extra?: ComponentType<ExtraProps<Row>>
   adapter: Adapter<Row>
 }
+
+/** `onChange`: the server's new copy of the row; `onRemoved`: the row is gone (deleted). */
+export type ExtraProps<Row> = { row: Row; onChange: (row: Row) => void; onRemoved: () => void }

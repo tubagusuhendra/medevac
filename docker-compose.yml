@@ -24,6 +24,7 @@ services:
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
+      minio: { condition: service_started }
       migrate: { condition: service_completed_successfully }  # schema exists before the API serves
     environment:
       DATABASE_URL: postgresql+psycopg://medevac:${POSTGRES_PASSWORD}@db:5432/medevac
@@ -39,8 +40,18 @@ services:
       REFRESH_IDLE_HOURS: 12
       # true when served over HTTPS (required in production); false only for plain-HTTP trials.
       COOKIE_SECURE: ${COOKIE_SECURE:?set COOKIE_SECURE in .env}
+      GEO_MISMATCH_KM: ${GEO_MISMATCH_KM:-5}
       MARK_READY_REQUIRES_CONSULTATION_DONE: ${MARK_READY_REQUIRES_CONSULTATION_DONE:-true}
       SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-}
+      S3_ENDPOINT: minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      S3_BUCKET: ${S3_BUCKET:-medevac-attachments}
+      S3_SECURE: "false"  # internal network only; never published
+      ATTACHMENT_MAX_BYTES_PHOTO: ${ATTACHMENT_MAX_BYTES_PHOTO:-15000000}
+      ATTACHMENT_MAX_BYTES_VIDEO: ${ATTACHMENT_MAX_BYTES_VIDEO:-200000000}
+      ATTACHMENT_MAX_BYTES_DOCUMENT: ${ATTACHMENT_MAX_BYTES_DOCUMENT:-20000000}
+      ATTACHMENT_MAX_PER_CASE: ${ATTACHMENT_MAX_PER_CASE:-30}
     secrets:
       - jwt_private.pem
     healthcheck:
@@ -48,6 +59,27 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+    networks: [internal]
+
+  # Object storage for case attachments (P1.02). The S3 API (9000) is never published: only the API
+  # container reaches it. The web console (9001) is published on MINIO_CONSOLE_BIND (default 127.0.0.1,
+  # for an HTTPS reverse proxy on the host); see deploy/README.md "MinIO console".
+  # MinIO stopped publishing community images (Oct 2025); Chainguard builds it from source, maintained.
+  # Pin a digest in production (`docker compose pull` then `docker images --digests`).
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "${MINIO_CONSOLE_BIND:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      # Public console URL when served behind a proxy (e.g. https://minio.contoh.co.id); empty = direct.
+      MINIO_BROWSER_REDIRECT_URL: ${MINIO_BROWSER_REDIRECT_URL:-}
+    volumes:
+      - miniodata:/data
+    # No healthcheck: the image has no shell/curl. The API connects lazily on the first upload.
     networks: [internal]
 
   # One-shot: apply migrations, then exit. `docker compose up` waits for it before starting web.
@@ -67,7 +99,17 @@ services:
       REFRESH_TOKEN_TTL_DAYS: 7
       REFRESH_IDLE_HOURS: 12
       COOKIE_SECURE: ${COOKIE_SECURE}
+      GEO_MISMATCH_KM: ${GEO_MISMATCH_KM:-5}
       MARK_READY_REQUIRES_CONSULTATION_DONE: ${MARK_READY_REQUIRES_CONSULTATION_DONE:-true}
+      S3_ENDPOINT: minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      S3_BUCKET: ${S3_BUCKET:-medevac-attachments}
+      S3_SECURE: "false"  # internal network only; never published
+      ATTACHMENT_MAX_BYTES_PHOTO: ${ATTACHMENT_MAX_BYTES_PHOTO:-15000000}
+      ATTACHMENT_MAX_BYTES_VIDEO: ${ATTACHMENT_MAX_BYTES_VIDEO:-200000000}
+      ATTACHMENT_MAX_BYTES_DOCUMENT: ${ATTACHMENT_MAX_BYTES_DOCUMENT:-20000000}
+      ATTACHMENT_MAX_PER_CASE: ${ATTACHMENT_MAX_PER_CASE:-30}
     secrets:
       - jwt_private.pem
     command: ["alembic", "upgrade", "head"]
@@ -88,6 +130,7 @@ networks:
 
 volumes:
   pgdata:
+  miniodata:
 
 secrets:
   jwt_private.pem:

@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.request_id import request_id_ctx
 
@@ -15,8 +15,16 @@ class ErrorBody(BaseModel):
 
 
 class PageMeta(BaseModel):
+    """Cursor pagination for every list. `total`/`counts` are filled on the first page only
+    (request without `cursor`), so polling later pages costs no extra count query."""
+
     next_cursor: str | None = None
     limit: int
+    total: int | None = Field(None, description="Baris sesuai filter, semua halaman")
+    counts: dict[str, int] | None = Field(
+        None,
+        description="Jumlah per grup/chip untuk filter yang sama, tanpa filter grup",
+    )
 
 
 class ApiResponse[T](BaseModel):

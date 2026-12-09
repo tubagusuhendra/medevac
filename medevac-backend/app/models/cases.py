@@ -6,8 +6,9 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import FetchedValue, ForeignKey, func, select, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+from sqlalchemy.types import Text
 
 from app.core.db import Base
 from app.models.access import User, Vessel, uuid_pk
@@ -38,14 +39,16 @@ class IntakeReport(Base):
     __tablename__ = "intake_reports"
 
     id: Mapped[uuid.UUID] = uuid_pk()
+    report_no: Mapped[str] = mapped_column(server_default=FetchedValue())  # sequence default in DB
     idempotency_key: Mapped[str | None]
     case_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cases.id"))
     vessel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vessels.id"))
     channel: Mapped[str]
     condition: Mapped[str | None]
-    incident_type: Mapped[str | None]
+    incident_types: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     complaint: Mapped[str | None]
     patient_hint: Mapped[str | None]
+    reporter_name: Mapped[str | None]
     callback_phone: Mapped[str | None]
     incident_at: Mapped[datetime | None]
     reported_at: Mapped[datetime]
@@ -53,8 +56,16 @@ class IntakeReport(Base):
     entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     time_source: Mapped[str]
     entered_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    edited_at: Mapped[datetime | None]
+    cancelled_at: Mapped[datetime | None]
+    cancelled_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    cancel_reason: Mapped[str | None]
 
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
+    reporter: Mapped[User] = relationship(lazy="joined", foreign_keys=[entered_by])
+    # Only `case_no`/`operational_status` are read from this (IntakeOut.case); never joined eagerly
+    # with the full Case graph, so no clinical content rides along with a report.
+    case: Mapped["Case | None"] = relationship(lazy="joined", viewonly=True)
 
 
 class CaseEvent(Base):
@@ -82,8 +93,25 @@ class Case(Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     case_no: Mapped[str] = mapped_column(server_default=FetchedValue())  # sequence default in DB
     vessel_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vessels.id"))
-    priority_code: Mapped[str | None]
-    operational_status: Mapped[str] = mapped_column(server_default=text("'NEW_REPORT'"))
+    priority_code: Mapped[str] = mapped_column(server_default=text("'P3'"))
+    operational_status: Mapped[str] = mapped_column(server_default=text("'NEW'"))
+    source: Mapped[str] = mapped_column(server_default=text("'ALARM_CENTER'"))
+    workflow: Mapped[str] = mapped_column(server_default=text("'ASSESSMENT'"))
+    severity_code: Mapped[str] = mapped_column(server_default=text("'OBSERVATION'"))
+    classification_code: Mapped[str] = mapped_column(server_default=text("'TRAUMA'"))
+    submitted_at: Mapped[datetime | None]  # NULL = Site Medic draft
+    info_returned_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
+    # Form sections (REQUIREMENTS §0.1 "Data kasus"); shape validated by the API schema.
+    patient: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    vital: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    geo: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    field_situation: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    review: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    clinical: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    clinical_submitted_at: Mapped[datetime | None]
+    evacuation: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    evacuation_status: Mapped[str] = mapped_column(server_default=text("'NOT_STARTED'"))
     pic_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     related_case_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("cases.id"))
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
@@ -111,6 +139,7 @@ class Case(Base):
 
     vessel: Mapped[Vessel | None] = relationship(lazy="joined")
     pic: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[pic_user_id])
+    creator: Mapped[User] = relationship(lazy="joined", foreign_keys=[created_by])
 
 
 class CasePositionSnapshot(Base):
@@ -159,14 +188,22 @@ class DoctorAssignment(Base):
     )
 
 
-class MedevacRequest(Base):
-    """Only the columns case guards need; full model comes with the medevac ticket."""
+class CaseWorkLog(Base):
+    """Medical Work Log entry. Append-only (DB trigger)."""
 
-    __tablename__ = "medevac_requests"
+    __tablename__ = "case_work_logs"
 
     id: Mapped[uuid.UUID] = uuid_pk()
     case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
-    status: Mapped[str]
+    entry_type: Mapped[str]
+    notes: Mapped[str]
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    role_code: Mapped[str]
+    event_at: Mapped[datetime]
+    entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    time_source: Mapped[str]
+
+    actor: Mapped[User] = relationship(lazy="joined")
 
 
 class OutboxEvent(Base):
@@ -180,3 +217,27 @@ class OutboxEvent(Base):
     aggregate_type: Mapped[str]
     aggregate_id: Mapped[uuid.UUID]
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+
+class Attachment(Base):
+    """File on a case (P1.02). Metadata here, bytes in object storage under `storage_key`.
+    Soft delete only (`deleted_at/by`); the object stays until retention removes it."""
+
+    __tablename__ = "attachments"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
+    category: Mapped[str]
+    file_name: Mapped[str]
+    content_type: Mapped[str]
+    size_bytes: Mapped[int]
+    sha256: Mapped[str]
+    storage_key: Mapped[str]
+    caption: Mapped[str | None]
+    event_at: Mapped[datetime | None]
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    deleted_at: Mapped[datetime | None]
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    uploader: Mapped[User] = relationship(lazy="joined", foreign_keys=[uploaded_by])

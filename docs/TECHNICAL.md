@@ -33,6 +33,9 @@ Modular monolith: satu API FastAPI, satu worker outbox, satu PostgreSQL 16, satu
 
 Versi persis dikunci di `uv.lock` dan `package-lock.json`.
 
+Deploy: Caddy (TLS, host) → nginx container (SPA + proxy `/v1`, header keamanan) → API → PostgreSQL + MinIO (lampiran).
+Semua lingkungan yang dipakai Site Medic wajib HTTPS (Geolocation API). Diagram dan per-lingkungan: `deploy/README.md` §Arsitektur.
+
 ### Struktur backend
 
 ```
@@ -65,7 +68,7 @@ medevac-frontend/src/
 │   ├── cases/           # antrean, detail, aksi
 │   ├── intake/          # catat telepon, Lapor Cepat
 │   └── clinical/        # assessment, vital, catatan dokter, instruksi
-├── layouts/             # DesktopLayout (menu kiri per role), MobileLayout (Site Medic)
+├── layouts/             # DesktopLayout (menu kiri), MobileLayout (ponsel), ResponsiveLayout (memilih menurut lebar layar, bukan peran)
 ├── components/ui/       # shadcn
 └── lib/                 # format waktu, util
 ```
@@ -91,7 +94,7 @@ Semua endpoint JSON (kecuali `/health`, `/.well-known/jwks.json`, unduhan file) 
 | `success` | bool | `true` bila 2xx |
 | `request_id` | string | Sama dengan header `X-Request-ID` |
 | `data` | object/array/null | Payload; `null` bila error |
-| `meta` | object/null | Pagination: `next_cursor`, `limit` |
+| `meta` | object/null | Pagination: `next_cursor`, `limit`; halaman pertama (tanpa `cursor`) juga `total` (baris sesuai filter) dan, bila list punya grup/chip, `counts` (jumlah per grup, mis. My cases `all/editable/pending/locked`). Tidak ada endpoint `/counts` terpisah |
 | `error` | object/null | `code`, `message`, `details[]` (`field`, `message`) |
 
 Contoh error:
@@ -188,16 +191,17 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `FORBIDDEN_SCOPE` | 403 | Kapal di luar cakupan |
 | `NOT_ASSIGNED` | 403 | Dokter tidak punya penugasan aktif |
 | `NOT_FOUND` | 404 | Resource tidak ada atau tidak terlihat oleh user |
-| `NOT_PIC` | 403 | Aksi hanya untuk PIC kasus (MARK_READY) |
 | `CASE_ALREADY_CLAIMED` | 409 | Kasus sudah punya PIC |
 | `CONFLICT` | 409 | Kode/registrasi master data sudah dipakai |
 | `INTAKE_ALREADY_LINKED` | 409 | Laporan sudah ditautkan ke kasus |
+| `INTAKE_CANCELLED` | 409 | Laporan sudah dibatalkan pelapor |
+| `NOT_REPORTER` | 403 | Ubah/batal laporan hanya oleh pelapornya |
 | `ACTIVE_DOCTOR_EXISTS` | 409 | Sudah ada dokter aktif |
 | `DUPLICATE_REQUEST` | 409 | Idempotency key sudah dipakai dengan payload berbeda |
 | `INVALID_TRANSITION` | 422 | Transisi state machine tidak sah |
 | `REASON_REQUIRED` | 422 | Aksi wajib alasan |
-| `CONSULTATION_ACTIVE` | 422 | MARK_READY ditolak, masih ada penugasan dokter aktif (flag SOP) |
-| `MEDEVAC_RUNNING` | 422 | MARK_READY ditolak, medevac masih berjalan |
+| `CASE_LOCKED` | 422 | Bagian form/kasus tidak boleh diubah pada status ini (draft terkirim, belum claim, Closed, keputusan klinis terkirim) |
+| `DOCTOR_REQUIRED` | 422 | ESCALATE tanpa dokter (field Assigned Doctor kosong) |
 | `NOTE_INCOMPLETE` | 422 | Sign ditolak, completeness ≠ COMPLETE |
 | `NOTE_LOCKED` | 422 | Catatan SIGNED tidak bisa diubah |
 | `VALIDATION_ERROR` | 422 | Validasi input |
@@ -290,7 +294,11 @@ PostgreSQL 16, PK UUID, semua waktu `timestamptz` UTC, tabel event append-only.
 | Domain | Kode | Label dokumen |
 | --- | --- | --- |
 | `time_source` | `SYSTEM`, `REPORTED`, `ESTIMATED` | Sistem, Dilaporkan, Perkiraan |
-| `cases.operational_status` | `NEW_REPORT`, `AWAITING_PIC`, `IN_PROGRESS`, `READY_TO_CLOSE`, `CLOSED` | Laporan masuk, Menunggu PIC, Dalam penanganan, Siap ditutup, Ditutup |
+| `cases.operational_status` | `NEW`, `ASSIGNED`, `PENDING_INFORMATION`, `ESCALATED`, `IN_PROGRESS`, `RESOLVED`, `CLOSED` | New, Assigned, Pending Information, Escalated, In Progress, Resolved, Closed (label web). `NEW` + `info_returned_at` = "Info Returned" |
+| `cases.workflow` | `ASSESSMENT`, `ALARM_REVIEW`, `CLINICAL_DECISION`, `EVACUATION`, `HOSPITAL_HANDOVER`, `CLOSED` | Assessment Masuk, Alarm Center Review, Clinical Decision, Evacuation Coordination, Hospital Handover, Closed |
+| `cases.priority_code` / `severity_code` | `P1`–`P4` / `CRITICAL`, `OBSERVATION`, `STABLE` | P1 Critical … P4 Low / Kritis, Observasi, Stabil |
+| `cases.evacuation_status` | `NOT_STARTED`, `AWAITING_CLINICAL_DECISION`, `REQUESTED`, `ASSET_ASSIGNED`, `EN_ROUTE`, `PATIENT_PICKED_UP`, `ARRIVED_AT_HOSPITAL`, `HANDOVER_COMPLETED` | Belum Dimulai … Serah Terima Selesai |
+| `case_work_logs.entry_type` | `ASSESSMENT_UPDATE`, `ALARM_CENTER_REVIEW`, `ESCALATION`, `CLINICAL_DECISION`, `EVACUATION_COORDINATION`, `HOSPITAL_HANDOVER`, `CLOSURE` | label web Medical Work Log |
 | `doctor_assignments.status` | `ASSIGNED`, `ACCEPTED`, `IN_CONSULTATION`, `COMPLETED`, `REASSIGNED`, `REJECTED` | Ditugaskan, Diterima, Konsultasi, Selesai, Dialihkan, Ditolak |
 | `medevac_requests.status` | `RECOMMENDED`, `AWAITING_APPROVAL`, `DEFERRED`, `APPROVED`, `REJECTED`, `ASSET_CONFIRMED`, `PICKED_UP`, `ARRIVED_AT_HOSPITAL`, `HANDOVER_CONFIRMED` | Direkomendasikan, Menunggu persetujuan, Tertunda, Disetujui, Ditolak, Aset terkonfirmasi, Dijemput, Tiba di RS, Serah terima terkonfirmasi |
 | `intake_reports.channel` | `QUICK_REPORT`, `PHONE`, `RADIO` | Lapor Cepat, Telepon, Radio |
@@ -305,7 +313,7 @@ PostgreSQL 16, PK UUID, semua waktu `timestamptz` UTC, tabel event append-only.
 
 ### Migrasi
 
-`001_core` → `002_rujukan_formulir_satu_pasien` → `003_master_aset_evakuasi` → `004_medevac` (002/003 dikonversi dari SQL yang sudah diuji di PG16) → `005_case_queue_indexes`.
+`001_core` → `002_rujukan_formulir_satu_pasien` → `003_master_aset_evakuasi` → `004_medevac` (002/003 dikonversi dari SQL yang sudah diuji di PG16) → `005_case_queue_indexes` → … → `010_case_web_flow` (status/workflow web, bagian form JSONB, `case_work_logs`, ref_codes web).
 
 `005`: index `cases(created_at DESC, id DESC)` untuk urutan antrean + cursor, dan `intake_reports(case_id, reported_at)` parsial untuk `Case.reported_at`. Diukur di 50 ribu kasus sintetis (median 7 run `EXPLAIN ANALYZE`): `GET /v1/cases` halaman 1 138 → 0,45 ms; lewat API nyata 153 → 8 ms. Biaya tulis: insert kasus + laporan 12 → 18 µs/baris. Tanpa index kedua, setiap baris daftar memindai seluruh `intake_reports`.
 
@@ -319,22 +327,31 @@ Seed sintetis lewat `python -m seed`: 5 kapal, 6 role, dokter utama + cadangan, 
 Semua transisi di `domain/state_machines.py`, dijalankan service dalam satu transaksi:
 lock → baca kondisi → validasi → update status → event → audit → outbox → commit.
 
-### Kasus (aksi oleh Alarm Center)
+### Kasus (alur web, HANDOFF_FRONTEND §5; migrasi `010`)
 
-| Aksi | Syarat |
-| --- | --- |
-| `VERIFY_VESSEL` | `vessel_id` |
-| `CLAIM` | Belum ada PIC; jika ada → 409 `CASE_ALREADY_CLAIMED` |
-| `TAKEOVER` | Alasan; timer tidak diulang |
-| `CHANGE_PRIORITY` | Prioritas baru (dari `ref_codes`) + alasan |
-| `MARK_READY` | Hanya PIC; tidak ada medevac berjalan; konsultasi selesai (sementara, `TODO(SOP)`) |
-| `CLOSE` | Alasan + keputusan tindak lanjut; catatan draft tidak menghalangi |
-| `REOPEN`, `RESUME` | Alasan |
+Tabel transisi di `domain/state_machines.py` (`CASE_TRANSITIONS`, `workflow_of` = `Ma()` prototipe). Semua aksi lewat `POST /cases/{id}/actions`; service: lock `FOR UPDATE OF cases` → transisi → `case_events` (Timeline) → `case_work_logs` → audit → outbox → commit.
 
-Implementasi D5: `domain/state_machines.py` (tabel transisi), `services/case_service.py` (lock `FOR UPDATE OF cases` → transisi → `case_events` → audit `CASE_<ACTION>` → outbox `case.<action>` → commit).
-`POST /cases` membuka kasus dari laporan (`intake_report_id`), opsional `vessel_id` (= VERIFY_VESSEL) dan `claim` dalam transaksi yang sama.
+| Aksi | Role | Dari → ke | Syarat / efek |
+| `SUBMIT_ASSESSMENT` | Site Medic | `NEW` (draft) / `PENDING_INFORMATION` → `NEW` | Nama karyawan + nama lokasi; dari Pending → `info_returned_at`, audit `RESUBMIT_ASSESSMENT` |
+| `CLAIM` | Alarm Center | `NEW` → `ASSIGNED` | PIC lain → 409 `CASE_ALREADY_CLAIMED`; PIC sama boleh (ack info return) |
+| `RESOLVE` | Alarm Center | `ASSIGNED`/`IN_PROGRESS`/`ESCALATED` → `RESOLVED` | |
+| `REQUEST_INFO` | Alarm Center | `ASSIGNED`/`IN_PROGRESS` → `PENDING_INFORMATION` | Site Medic bisa edit lagi |
+| `ESCALATE` | Alarm Center | `ASSIGNED`/`IN_PROGRESS` → `ESCALATED` | `doctor_id` atau `review.assigned_doctor_id` wajib (`DOCTOR_REQUIRED`); membuat `doctor_assignments` di transaksi yang sama; evakuasi `NOT_STARTED` → `AWAITING_CLINICAL_DECISION` |
+| `PROCEED_EVACUATION` | Alarm Center | `ASSIGNED`/`IN_PROGRESS` → `IN_PROGRESS` | evakuasi awal → `REQUESTED` |
+| `SUBMIT_CLINICAL` | Dokter aktif | `ESCALATED` → `IN_PROGRESS` | sekali; ada rekomendasi evakuasi → `REQUESTED`; trigger DB mengunci `clinical` |
+| `UPDATE_EVACUATION` | Alarm Center | status tetap | `PATIENT_PICKED_UP`/`ARRIVED_AT_HOSPITAL` saat `IN_PROGRESS` → workflow Hospital Handover |
+| `CONFIRM_HANDOVER` | Alarm Center | `IN_PROGRESS` → `RESOLVED` | evakuasi `HANDOVER_COMPLETED` |
+| `CLOSE` | Alarm Center | `RESOLVED` → `CLOSED` | `reason` = Closure Notes wajib (`TODO(SOP)`) |
+| `VERIFY_VESSEL`, `TAKEOVER`, `REOPEN` | Alarm Center | — | API saja, tidak ada di UI (HANDOFF §9); TAKEOVER/REOPEN wajib alasan |
+
+Bagian form (`patient`, `vital`, `geo`, `field_situation`, `review`, `clinical`, `evacuation`) disimpan JSONB di `cases`, divalidasi schema Pydantic (`extra=forbid`), disimpan lewat `PATCH /cases/{id}` (merge per key). Pemilik: Site Medic = assessment (hanya saat editable), Alarm Center = review/evakuasi (setelah claim, sebelum Closed; review menyinkronkan classification/priority/severity), Dokter aktif = clinical (sampai submit).
+**Alarm Center membuat kasus Site Medic (ACS-01..04):** `POST /cases/drafts` menerima `SITE_MEDIC` dan `ALARM_CENTER`. `ALARM_CENTER` hanya bila `user_role_scopes` aktif akun yang sama berisi `SITE_MEDIC` (cek di DB, bukan klaim JWT), body opsional `vessel_id` (dalam cakupan scope aktif; scope semua kapal wajib mengirimnya). `source` = peran pembuat. Bagian assessment + `classification_code` boleh diubah oleh pembuat draf berperan Alarm Center selama `submitted_at` NULL atau status `PENDING_INFORMATION`; `SUBMIT_ASSESSMENT` oleh peran itu langsung `ASSIGNED` + PIC = pembuat (satu transaksi: submit, claim, event, audit). Kasus orang lain: tetap hanya `review`/`evacuation`.
+Draft Site Medic (`POST /cases/drafts`, `submitted_at` NULL) hanya terlihat pembuatnya; `DELETE /cases/{id}` = soft delete draft yang belum pernah dikirim (`TODO(SOP)`). Viewer: `patient_name`/bagian form `null`, pencarian hanya nomor kasus.
+`geo` dicek pada hasil merge (`_check_geo`): lat/lng berpasangan, koordinat wajib `source` + `measured_at`, `measured_at` maks. 5 menit di depan. Peta memakai tile OpenStreetMap (Leaflet, lazy chunk, URL `VITE_MAP_TILE_URL`); nginx `Referrer-Policy strict-origin-when-cross-origin` wajib untuk kebijakan tile OSMF. `CaseDetailOut.geo_check` = jarak `geo` ke snapshot posisi kapal terakhir vs `GEO_MISMATCH_KM` (penanda, bukan blokir). Detail: `docs/specs/GPS_LOCATION.md`.
+Kasus lama (status RT) dipetakan di migrasi 010: `NEW_REPORT`/`AWAITING_PIC` → `NEW`, `IN_PROGRESS` → `ASSIGNED`, `READY_TO_CLOSE` → `RESOLVED`; prioritas `RED/YELLOW/GREEN` → `P1/P2/P3`.
+
 `CaseOut.reported_at` (laporan pertama) dan `closed_at` (`event_at` `CLOSE` terbaru selama status `CLOSED`, selain itu `null`): durasi antrean = `(closed_at ?? sekarang) − reported_at`. Durasi berhenti saat `CLOSE` dan berjalan lagi setelah `REOPEN`; FE tidak menghitung dari status.
-Kasus di luar cakupan atau dengan kapal belum terverifikasi (hanya terlihat cakupan semua kapal) → 404, bukan 403, agar keberadaannya tidak bocor.
+`POST /cases` (Alarm Center dari laporan masuk) langsung masuk antrean (`submitted_at` terisi). Kasus di luar cakupan atau dengan kapal belum terverifikasi (hanya terlihat cakupan semua kapal) → 404, bukan 403, agar keberadaannya tidak bocor.
 Akses baca kasus: Alarm Center, Site Medic, PJ Klinik, Viewer (Viewer tanpa riwayat). **Dokter** membaca detail dan riwayat hanya untuk kasus yang pernah ditugaskan kepadanya (cakupannya penugasan, bukan kapal; kasus lain di kapal yang sama dibalas 404) dan tidak punya akses ke daftar antrean; aksi tulis hanya lewat penugasannya. Admin ditolak.
 Idempotency intake: key sama + payload sama → 200 dengan laporan lama; payload beda → 409 `DUPLICATE_REQUEST`. Header wajib untuk `QUICK_REPORT`.
 
@@ -361,9 +378,15 @@ List memakai cursor pagination (keyset) `?cursor=&limit=50` (maks 100). Reposito
 | --- | --- |
 | `GET /vessels`, `GET /ref-codes`, `GET /doctors/on-duty` | Semua (sesuai scope) |
 | `POST /intake-reports` (header `Idempotency-Key`) | Site Medic, Alarm Center |
-| `GET /intake-reports?unlinked=true` | Alarm Center |
+| `GET /intake-reports?unlinked=true` (tanpa yang dibatalkan; `report_no`, `patient_hint`, `reporter`) | Alarm Center |
+| `GET /intake-reports/mine`, `GET /intake-reports/{id}` | Pelapor (miliknya); Alarm Center (detail, sesuai scope) |
+| `PUT /intake-reports/{id}`, `POST /intake-reports/{id}/cancel` (alasan wajib, soft) | Pelapor, selama belum bertaut kasus |
 | `POST /cases`, `GET /cases`, `GET /cases/{id}`, `GET /cases/{id}/events` | Alarm Center / sesuai scope |
-| `POST /cases/{id}/actions` | Alarm Center |
+| `POST /cases/drafts`, `DELETE /cases/{id}` (draft belum dikirim) | Site Medic |
+| `PATCH /cases/{id}` (bagian form sesuai role) | Site Medic, Alarm Center, Dokter aktif |
+| `POST /cases/{id}/actions` | Per aksi (§6): Site Medic `SUBMIT_ASSESSMENT`, Dokter `SUBMIT_CLINICAL`, lainnya Alarm Center |
+| `GET/POST /cases/{id}/work-logs` | Baca: AC, SM, PJ, Dokter; tulis: AC, SM, Dokter aktif |
+| `GET /cases/{id}/audit` | Alarm Center, PJ Klinik |
 | `POST /cases/{id}/patient`, `GET /patients?q=` | Site Medic, PJ Klinik |
 | `POST /encounters/{id}/observations`, `GET …` | Site Medic (tulis), Dokter (baca) |
 | `POST /cases/{id}/doctor-assignments` | Alarm Center |
@@ -388,71 +411,46 @@ List memakai cursor pagination (keyset) `?cursor=&limit=50` (maks 100). Reposito
 
 Aturan: `PUT` mengganti semua field yang bisa diubah (kode/registrasi tetap). Tidak ada `DELETE` master; nonaktifkan dengan `active=false` karena kasus lama merujuknya. Kontak dihapus secara soft delete. `?status=active|inactive|all` (default list operasional = `active`; selain itu hanya Admin). List master dikembalikan utuh (maks 500, kecil) dan dicari di browser, tanpa cursor. Setiap tulis = satu transaksi + `audit_events` berisi nama field yang berubah (bukan nilai). Kode unik ganda = 409 `CONFLICT`.
 
-Belum dibuat (layar khusus, bukan form sederhana): pengguna dan cakupan role, jadwal dokter, perangkat dan penempatan, formulir klinis. Aturan SLA dan GPS menunggu keputusan SOP.
+### Admin: pengguna, jadwal dokter, perangkat (`app/api/v1/admin.py`, ADM-04/05/06)
+
+| Resource | Endpoint | Baca/Tulis |
+| --- | --- | --- |
+| User | `GET/POST /users`, `PUT /users/{id}`, `POST /users/{id}/password`, `POST /users/{id}/scopes`, `PUT /users/{id}/scopes/{scope_id}` (ubah), `DELETE /users/{id}/scopes/{scope_id}` (hapus) | Admin |
+| Jadwal dokter | `GET/POST /duty-shifts` (`?include_past=`), `PUT/DELETE /duty-shifts/{id}` | Admin |
+| Perangkat | `GET/POST /devices`, `PUT /devices/{id}` (model saja), `POST /devices/{id}/placement` | Admin |
+
+Aturan:
+- Cakupan = satu baris `user_role_scopes` (role + kapal, NULL = semua kapal, periode). Tidak boleh tumpang tindih untuk user + role + kapal yang sama (exclusion constraint, migrasi `011`, 409 `SCOPE_OVERLAP`). Site Medic wajib kapal. Role DOCTOR otomatis membuat `doctor_profiles`.
+- Ubah User Role (`PUT …/scopes/{id}`) = satu transaksi: akses lama berhenti sekarang, akses baru mulai; input divalidasi dulu sehingga gagal = tidak ada yang berubah.
+- Hapus User Role yang sedang berlaku = `ends_at = now()` (baris tetap, sesi dan audit merujuknya); cakupan yang belum mulai dihapus. Admin tidak bisa mencabut ADMIN terakhirnya sendiri atau menonaktifkan akunnya sendiri (422 `SELF_LOCKOUT`).
+- Nonaktifkan akun dan reset password menaikkan `token_version` dan mencabut semua refresh token. Password tidak pernah ada di log, audit, atau pesan validasi.
+- Jadwal yang sudah mulai tidak bisa dihapus (catatan siapa jaga); yang sudah berakhir tidak bisa diubah.
+- Penempatan perangkat: pindah = tutup penempatan lama di waktu `at` + buka yang baru; tidak boleh tumpang tindih (exclusion constraint `001`).
+
+Belum dibuat: formulir klinis (alur persetujuan PJ Klinik), aturan SLA dan GPS (menunggu keputusan SOP), daftar sesi aktif per pengguna.
+
+### Lampiran kasus (`app/api/v1/attachments.py`, P1.02)
+
+`GET/POST /cases/{id}/attachments`, `GET /cases/{id}/attachments/{att_id}/content` (file, bukan amplop), `DELETE /cases/{id}/attachments/{att_id}` (soft delete). File di MinIO/S3 (bucket privat, config `S3_*`), metadata + SHA-256 di `attachments` (migrasi `012`: `category`, `caption`, `event_at`). Jenis file dari isi (magic bytes). Admin dan Viewer tidak bisa membaca lampiran. Unggah = satu transaksi (baris + `case_events` + work log + audit + outbox); gagal di DB = objek dihapus. Unduhan diaudit. Panduan setup dan aturan lengkap: `docs/HOWTO_ATTACHMENTS.md`.
 
 ### Master data frontend (`src/features/master/`)
 
-`MasterPage` (sub-menu + tabel + form), `ResourceForm`, `FieldControl`, `ContactList`, hook `api.ts`, dan satu `ResourceDef` per resource di `resources.tsx`. Menambah master baru = menambah satu `ResourceDef` (kolom, field, skema zod, adapter ke client ter-generate) dan satu entri di `RESOURCES`. Rute `/master/:slug` (`vessels`, `referral-facilities`, `asset-operators`, `transport-assets`, `ref-codes`); baris terpilih di `?item=<id>` (`new` = form tambah). Daftar master dimuat utuh dan dicari di browser. Endpoint BE: lihat bagian master data di `be/d7-master-data`.
+`MasterPage` (tab + tabel + form), `ResourceForm`, `FieldControl`, `ContactList`, hook `api.ts`, dan satu `ResourceDef` per resource di `resources.tsx`. Menambah master baru = menambah satu `ResourceDef` (kolom, field, skema zod, adapter ke client ter-generate, opsional `Extra` untuk panel tambahan di bawah form) dan satu entri di `SCREENS`/`TABS` di `MasterPage.tsx`. User, jadwal dokter, perangkat ada di `people.tsx`. User dan User Role punya halaman sendiri `/users` (`features/users/UsersPage.tsx`, memakai `ResourceScreen` yang sama, bukan tab master; `/master/users` dialihkan). Rute `/master/:slug` (`vessels`, `devices`, `duty-shifts`, `referral-facilities`, `asset-operators`, `transport-assets`, `ref-codes`); baris terpilih di `?item=<id>` (`new` = form tambah). Daftar master dimuat utuh dan dicari di browser. Endpoint BE: lihat bagian master data di `be/d7-master-data`.
 
-Konvensi: path plural kebab-case, field JSON snake_case, waktu ISO 8601 UTC, ID UUID.
+### Pola layar CRUD (list + panel), wajib diikuti layar baru
 
----
+Satu menu per fitur. Di browser (≥1360 px) bentuknya sama di antrean kasus, master data, dan Lapor Cepat:
 
-## 8. Testing
+- **Tabel di kiri** (bukan kartu), tombol "+ Tambah …" di header tabel. List kecil (master) dimuat utuh dan dicari di browser; list yang tumbuh (kasus, laporan) memakai cursor paging (20–50 baris, "Muat lebih banyak").
+- **Klik baris** membuka **panel kanan** (detail, atau form tambah/ubah yang sama; `row = null` = tambah). Panel `sticky` sehingga tetap terlihat saat tabel digulir, dan bergulir sendiri bila lebih tinggi dari layar. Baris terpilih disimpan di query string (`?case=`, `?report=`, `?item=`; `item=new` = tambah) agar reload dan back/forward membuka panel yang sama.
+- **Nomor di kolom pertama** (`MDS-…`) adalah link ke **halaman detail penuh** bila halaman itu ada; bila tidak ada (master, laporan), nomor membuka panel. Di panel kasus ada tombol "Lihat detail kasus".
+- **Kolom terakhir: menu `⋯`** (`components/RowMenu`) untuk aksi baris, mis. "Ambil kasus (saya)". Aksi lengkap (tugaskan dokter, konfirmasi kapal, ubah status) ada di panel dan halaman detail.
+- Pindah fokus ke judul panel memakai `focus({ preventScroll: true })`: tanpa itu halaman melompat saat baris diklik.
+- Bila baris berpindah bagian karena aksi (laporan menjadi kasus), tampilkan toast (`lib/toast`, `Toaster` di `App`) dan arahkan panel ke record baru, agar tidak terbaca "hilang".
+- Kelas bersama di `lib/listPanel.ts`: `listPanelLayout`, `sidePanel`, `selectedRow`, `onRowClick` (klik pada link/tombol/menu di dalam baris tidak membuka panel). Jangan menyalin kelas ini per layar.
+- Di ponsel (`useIsPhone`) tabel dan panel tidak berdampingan: membuka baris mengganti layar daftar dengan form/detail.
 
-| Level | Wajib mencakup |
-| --- | --- |
-| Unit | State machine (22 test existing + baru), validasi JSON Schema, util JWT (expired, aud salah, kid tak dikenal) |
-| Integrasi (Postgres asli) | CLAIM paralel → satu sukses satu 409; trigger SIGNED; refresh reuse; idempotency intake |
-| Otorisasi | Matriks role × endpoint: role salah, kapal di luar scope, dokter setelah REASSIGN, Admin baca RME → 403 |
-| Kontrak | Semua response sesuai amplop `ApiResponse` dan `request_id` = header |
-| E2E (Playwright) | Telepon masuk → kasus → vital → dokter → sign → instruksi → ack |
-
-Test tidak boleh memakai SQLite; transaksi dan trigger hanya valid di PostgreSQL.
-
----
-
-## 9. Konfigurasi (env)
-
-Semua dibaca dari `medevac-backend/.env` (salin dari `.env.example`). Tidak ada default di kode; variabel kosong = gagal start.
-
-| Variabel | Contoh | Keterangan |
-| --- | --- | --- |
-| `DATABASE_URL` | `postgresql+psycopg://medevac:CHANGE_ME@localhost:5432/medevac` | PostgreSQL lokal; isi di `.env` |
-| `JWT_PRIVATE_KEY_PATH` | `/run/secrets/jwt_private.pem` | Jangan di repo. Lokal: `.secrets/jwt_private.pem` (di-ignore git) |
-| `JWT_KID` | `2026-11` | |
-| `JWT_ISSUER` / `JWT_AUDIENCE` | `medevac` / `medevac-api` | |
-| `ACCESS_TOKEN_TTL_MIN` | `15` | |
-| `REFRESH_TOKEN_TTL_DAYS` / `REFRESH_IDLE_HOURS` | `7` / `12` | |
-| `CORS_ORIGINS` | `http://localhost:5173` | |
-| `COOKIE_SECURE` | `true` (false hanya lokal) | |
-| `MARK_READY_REQUIRES_CONSULTATION_DONE` | `true` | `TODO(SOP)`: guard MARK_READY sementara |
-| `VITE_API_BASE_URL` | `http://localhost:8000/v1` | Frontend |
-
----
-
-## 10. Non-fungsional
-
-- Deploy lewat Docker Compose (`docker-compose.yml`, panduan `deploy/README.md`): `db` → `migrate` (sekali) → `api` → `web` (nginx). API berjalan non-root; `uvicorn --proxy-headers` agar IP klien asli (pembatas login) terbaca dari `X-Forwarded-For`.
-- Log JSON dengan `request_id`, tanpa data pasien.
-- Pembaruan layar: polling 5–10 detik (Tahap 1), SSE dari outbox sebelum pilot.
-- Produksi khusus Pertamina: DB, lampiran, backup, akses admin terpisah; backup diuji restore (UAT 10).
-- Lampiran (nanti) di object storage dengan checksum dan otorisasi sebelum unduh.
-
----
-
-## 11. Keputusan terbuka (jangan dikarang)
-
-| Pihak | Keputusan | Default sementara |
-| --- | --- | --- |
-| Tim operasi | Batas waktu respons dokter | Tanpa eskalasi otomatis; REASSIGN manual |
-| Tim operasi | Syarat MARK_READY, siapa boleh REOPEN | Guard sementara + flag config |
-| Tim operasi + Pertamina | Kode prioritas | `ref_codes` (Merah/Kuning/Hijau placeholder) |
-| Tim operasi + Pertamina | Target SLA, aturan jeda, status DIBATALKAN medevac | Belum diimplementasi |
-| PJ Klinik | Isian wajib form, mekanisme pengesahan/addendum | Satu template draft |
-| PJ Klinik | Akses ringkasan rujukan | Belum diimplementasi |
-| Vendor | Format HL7 Contec, protokol GPS | Belum diimplementasi |
-| Pertamina | Akses peta untuk Viewer, retensi data | Peta nonaktif untuk Viewer |
+Contoh: `features/cases/` (`QueuePage`, `QueueTable`, `CaseDetail`, `IntakeDetail`), `features/master/` (`MasterPage`, `ResourceForm`), `features/quick-report/` (`QuickReportPage`, `QuickReportForm`).
 
 ### Penugasan dokter (`app/api/v1/assignments.py`, `services/assignment_service.py`)
 

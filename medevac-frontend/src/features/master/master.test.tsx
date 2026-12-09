@@ -106,7 +106,22 @@ describe('master data', () => {
     render(<App />)
     const nav = await screen.findByRole('navigation', { name: 'Master data' })
     expect(within(nav).getByRole('link', { name: 'Kapal dan kontak' })).toBeInTheDocument()
-    expect(within(nav).getByText('Jadwal dokter')).toHaveAttribute('aria-disabled', 'true')
+    expect(within(nav).getByRole('link', { name: 'Jadwal dokter' })).toBeInTheDocument()
+    expect(within(nav).getByText('Aturan SLA dan GPS')).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('shows a scroll arrow only on the side that has more tabs', async () => {
+    // jsdom has no layout: fake a strip 300 px wide with 900 px of tabs.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900)
+    const { container } = render(<App />)
+    const nav = await screen.findByRole('navigation', { name: 'Master data' })
+    const arrows = () => [...container.querySelectorAll('button[aria-hidden="true"]')].map((b) => b.textContent)
+    await waitFor(() => expect(arrows()).toEqual(['›']))
+    nav.scrollLeft = 600
+    nav.dispatchEvent(new Event('scroll'))
+    await waitFor(() => expect(arrows()).toEqual(['‹']))
+    vi.restoreAllMocks()
   })
 
   it('opens a row in the form via the URL and keeps the code read-only', async () => {
@@ -222,6 +237,37 @@ describe('master data', () => {
     expect(sent('POST', '/v1/vessels')[0].body).toEqual({ code: 'vsl-007', name: '[Kapal 7]', timezone: 'Asia/Jakarta', active: true })
   })
 
+  it('deletes a future duty shift only after the modal is confirmed', async () => {
+    const future = new Date(Date.now() + 86_400_000).toISOString()
+    const shift = { id: 's1', doctor_id: 'd1', doctor_name: 'dr. [Uji]', vessel_id: null, vessel_name: null, starts_at: future, ends_at: future, duty_type: 'MAIN' }
+    routes['GET /v1/duty-shifts'] = () => ok([shift])
+    routes['GET /v1/users'] = () => ok([])
+    routes['DELETE /v1/duty-shifts/s1'] = () => ok(null)
+    window.history.pushState({}, '', '/master/duty-shifts?item=s1')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Hapus jadwal' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Hapus jadwal ini?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }))
+    expect(sent('DELETE', '/v1/duty-shifts/s1')).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Hapus jadwal' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Hapus jadwal' }))
+    await waitFor(() => expect(sent('DELETE', '/v1/duty-shifts/s1')).toHaveLength(1))
+  })
+
+  it('detaches a device from its vessel only after the modal is confirmed', async () => {
+    const device = { id: 'dv1', vendor: 'Contec', model: 'CMS8000', type: 'MONITOR', external_id: 'SN-1', vessel_id: 'v1', vessel_name: '[Kapal A]', installed_at: '2026-01-01T00:00:00Z', verified_at: null }
+    routes['GET /v1/devices'] = () => ok([device])
+    routes['POST /v1/devices/dv1/placement'] = (_r, body) => ok({ ...device, vessel_id: body?.vessel_id ?? null, vessel_name: null, installed_at: null })
+    window.history.pushState({}, '', '/master/devices?item=dv1')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Lepas dari kapal' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Lepas dari [Kapal A]?' })
+    expect(sent('POST', '/v1/devices/dv1/placement')).toHaveLength(0)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lepas' }))
+    await waitFor(() => expect(sent('POST', '/v1/devices/dv1/placement')).toHaveLength(1))
+    expect(sent('POST', '/v1/devices/dv1/placement')[0].body).toMatchObject({ vessel_id: null })
+  })
+
   it('redirects an unknown resource to the first one', async () => {
     window.history.pushState({}, '', '/master/nope')
     render(<App />)
@@ -241,5 +287,82 @@ describe('master data', () => {
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Role tidak berwenang untuk aksi ini')
     expect(alert).toHaveTextContent(RID)
+  })
+})
+
+describe('users, role and vessel (ADM-05)', () => {
+  const user = (over: Record<string, unknown> = {}) => ({
+    id: 'u9', username: 'medic9', full_name: '[Medic 9]', phone: null, is_active: true, specialty: null,
+    updated_at: '2026-12-01T00:00:00Z', scopes: [], ...over,
+  })
+  const scope = { id: 's9', role_code: 'SITE_MEDIC', vessel_id: 'v1', vessel_name: '[Kapal 1]', starts_at: '2026-12-01T00:00:00Z', ends_at: null }
+
+  it('creates a user with an initial password, then gives them Site Medic on a vessel', async () => {
+    window.history.pushState({}, '', '/master/users') // old link: redirects to /users
+    routes['GET /v1/users'] = () => ok([])
+    routes['POST /v1/users'] = (_r, b) => ok(user({ username: b!.username, full_name: b!.full_name }), 201)
+    routes['POST /v1/users/u9/scopes'] = () => ok(user({ scopes: [scope] }), 201)
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '+ Tambah user' }))
+    await userEvent.type(screen.getByLabelText('Username'), 'medic9')
+    await userEvent.type(screen.getByLabelText('Nama lengkap'), '[[Medic 9]')
+    await userEvent.type(screen.getByLabelText('Password awal'), 'pendek')
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah user' }))
+    expect(await screen.findByText('Minimal 10 karakter')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Password awal'), '-tambahan')
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah user' }))
+    await waitFor(() => expect(sent('POST', '/v1/users')).toHaveLength(1))
+    expect(sent('POST', '/v1/users')[0].body).toMatchObject({ username: 'medic9', password: 'pendek-tambahan', is_active: true })
+
+    // Saved: the panel now edits the user (password field gone) and shows User Role.
+    expect(await screen.findByText('Belum ada role. User belum bisa login sampai diberi role.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Password awal')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '+ Tambah role' }))
+    const save = screen.getByRole('button', { name: 'Tambah role' })
+    expect(save).toBeDisabled() // no role picked yet
+    await userEvent.click(screen.getByRole('radio', { name: /Site Medic/ }))
+    expect(screen.getByRole('radio', { name: 'Semua kapal' })).toBeDisabled() // Site Medic: one vessel only
+    expect(screen.getByRole('radio', { name: 'Satu kapal' })).toBeChecked()
+    expect(save).toBeDisabled()
+    await userEvent.selectOptions(await screen.findByLabelText('Pilih kapal'), 'v1')
+    await userEvent.click(save)
+    await waitFor(() => expect(sent('POST', '/v1/users/u9/scopes')).toHaveLength(1))
+    expect(sent('POST', '/v1/users/u9/scopes')[0].body).toMatchObject({ role_code: 'SITE_MEDIC', vessel_id: 'v1', starts_at: null, ends_at: null })
+    const table = screen.getByRole('table', { name: 'Daftar User' })
+    expect(await within(table).findByText('Site Medic di [Kapal 1]')).toBeInTheDocument()
+  })
+
+  it('changes the vessel of a role with Ubah, and removes a role after an in-place confirmation', async () => {
+    window.history.pushState({}, '', '/users?item=u9')
+    routes['GET /v1/vessels'] = () => ok([vessel(), vessel({ id: 'v2', code: 'VSL-002', name: '[Kapal 2]' })])
+    routes['GET /v1/users'] = () => ok([user({ scopes: [scope] })])
+    routes['PUT /v1/users/u9/scopes/s9'] = () => ok(user({ scopes: [{ ...scope, id: 's10', vessel_id: 'v2', vessel_name: '[Kapal 2]' }] }))
+    routes['DELETE /v1/users/u9/scopes/s10'] = () => ok(user())
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah Site Medic di [Kapal 1]' }))
+    await userEvent.selectOptions(await screen.findByLabelText('Pilih kapal'), 'v2')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan role' }))
+    await waitFor(() => expect(sent('PUT', '/v1/users/u9/scopes/s9')).toHaveLength(1))
+    expect(sent('PUT', '/v1/users/u9/scopes/s9')[0].body).toMatchObject({ role_code: 'SITE_MEDIC', vessel_id: 'v2' })
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Hapus Site Medic di [Kapal 2]' }))
+    expect(sent('DELETE', '/v1/users/u9/scopes/s10')).toHaveLength(0) // asks first
+    await userEvent.click(screen.getByRole('button', { name: 'Ya, hapus' }))
+    await waitFor(() => expect(sent('DELETE', '/v1/users/u9/scopes/s10')).toHaveLength(1))
+    expect(await screen.findByText('Belum ada role. User belum bisa login sampai diberi role.')).toBeInTheDocument()
+  })
+
+  it('Admin, Alarm Center and other roles can work on all vessels (default) or one vessel', async () => {
+    window.history.pushState({}, '', '/users?item=u9')
+    routes['GET /v1/users'] = () => ok([user()])
+    routes['POST /v1/users/u9/scopes'] = () => ok(user(), 201)
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '+ Tambah role' }))
+    await userEvent.click(screen.getByRole('radio', { name: /Alarm Center/ }))
+    expect(screen.getByRole('radio', { name: 'Semua kapal' })).toBeChecked()
+    expect(screen.queryByLabelText('Pilih kapal')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Tambah role' }))
+    await waitFor(() => expect(sent('POST', '/v1/users/u9/scopes')).toHaveLength(1))
+    expect(sent('POST', '/v1/users/u9/scopes')[0].body).toMatchObject({ role_code: 'ALARM_CENTER', vessel_id: null })
   })
 })

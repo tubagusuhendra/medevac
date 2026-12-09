@@ -107,6 +107,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/intake-reports/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Laporan saya (pelapor) */
+        get: operations["list_my_intakes_v1_intake_reports_mine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/intake-reports/{intake_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail laporan */
+        get: operations["get_intake_v1_intake_reports__intake_id__get"];
+        /** Ubah laporan (pelapor, selama kasus belum dibuka) */
+        put: operations["update_intake_v1_intake_reports__intake_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/intake-reports/{intake_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Batalkan laporan (pelapor, selama kasus belum dibuka). Data tidak dihapus */
+        post: operations["cancel_intake_v1_intake_reports__intake_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cases": {
         parameters: {
             query?: never;
@@ -114,11 +166,32 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Antrean kasus dalam cakupan */
+        /**
+         * Antrean kasus dalam cakupan (+ draft milik sendiri)
+         * @description `meta.counts` = all/editable/pending/locked for the same status + q (chip badges);
+         *     `meta.total` = rows of this list (= counts of the chosen group).
+         */
         get: operations["list_cases_v1_cases_get"];
         put?: never;
-        /** Buka kasus dari laporan masuk */
+        /** Buka kasus dari laporan masuk (Alarm Center) */
         post: operations["create_case_v1_cases_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** New Emergency Case: draft Site Medic (A1; Alarm Center yang juga Site Medic, ACS-01) */
+        post: operations["create_draft_v1_cases_drafts_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -132,14 +205,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Detail kasus (+ snapshot posisi) */
+        /** Detail kasus (+ bagian form, snapshot posisi) */
         get: operations["get_case_v1_cases__case_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Hapus draft yang belum pernah dikirim (A4, soft delete) */
+        delete: operations["delete_draft_v1_cases__case_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Simpan bagian form (Save Draft, Save Review, evakuasi, draft klinis) */
+        patch: operations["update_case_v1_cases__case_id__patch"];
         trace?: never;
     };
     "/v1/cases/{case_id}/position": {
@@ -166,8 +241,43 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Riwayat kasus (urut waktu kejadian) */
+        /** Timeline kasus (urut waktu kejadian) */
         get: operations["list_case_events_v1_cases__case_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/work-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Medical Work Log */
+        get: operations["list_work_logs_v1_cases__case_id__work_logs_get"];
+        put?: never;
+        /** Add Work Log (A17) */
+        post: operations["add_work_log_v1_cases__case_id__work_logs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit Trail kasus */
+        get: operations["list_audit_v1_cases__case_id__audit_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -185,7 +295,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Aksi status kasus (state machine) */
+        /**
+         * Aksi status kasus (state machine, HANDOFF §5)
+         * @description SUBMIT_ASSESSMENT: Site Medic. SUBMIT_CLINICAL: dokter aktif. Lain: Alarm Center.
+         */
         post: operations["case_action_v1_cases__case_id__actions_post"];
         delete?: never;
         options?: never;
@@ -549,10 +662,372 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 14 KPI Reports (RPT-02) */
+        get: operations["get_summary_v1_reports_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tabel Case Report (RPT-03) */
+        get: operations["get_cases_report_v1_reports_cases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/evacuations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tabel Evacuation Report (RPT-04) */
+        get: operations["get_evacuations_report_v1_reports_evacuations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/referrals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tabel Hospital Referral (RPT-08) */
+        get: operations["get_referrals_report_v1_reports_referrals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reports/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Catat ekspor laporan ke audit (RPT-01) */
+        post: operations["record_export_v1_reports_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar pengguna + cakupan role/kapal aktif */
+        get: operations["list_users_v1_users_get"];
+        put?: never;
+        /** Buat akun */
+        post: operations["create_user_v1_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ubah nama, telepon, status, spesialisasi (username tetap)
+         * @description Menonaktifkan akun mengakhiri semua sesinya.
+         */
+        put: operations["update_user_v1_users__id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset password (semua sesi berakhir) */
+        post: operations["reset_password_v1_users__id__password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tambah role + kapal */
+        post: operations["add_scope_v1_users__id__scopes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/users/{id}/scopes/{scope_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Ubah role/kapal/masa berlaku (akses lama berhenti, yang baru mulai, satu transaksi) */
+        put: operations["change_scope_v1_users__id__scopes__scope_id__put"];
+        post?: never;
+        /** Hapus akses (yang berjalan berhenti sekarang, riwayat tetap) */
+        delete: operations["end_scope_v1_users__id__scopes__scope_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/duty-shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Jadwal dokter (default: belum berakhir) */
+        get: operations["list_shifts_v1_duty_shifts_get"];
+        put?: never;
+        /** Tambah jadwal dokter */
+        post: operations["create_shift_v1_duty_shifts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/duty-shifts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Ubah jadwal yang belum berakhir */
+        put: operations["update_shift_v1_duty_shifts__id__put"];
+        post?: never;
+        /** Hapus jadwal yang belum mulai */
+        delete: operations["delete_shift_v1_duty_shifts__id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Perangkat + kapal tempat terpasang sekarang */
+        get: operations["list_devices_v1_devices_get"];
+        put?: never;
+        /** Daftarkan perangkat */
+        post: operations["create_device_v1_devices_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Ubah model perangkat (vendor, tipe, ID tetap) */
+        put: operations["update_device_v1_devices__id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/devices/{id}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pasang/pindah/lepas perangkat dari kapal */
+        post: operations["place_device_v1_devices__id__placement_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daftar lampiran kasus (metadata) */
+        get: operations["list_attachments_v1_cases__case_id__attachments_get"];
+        put?: never;
+        /**
+         * Unggah lampiran (foto/video/dokumen)
+         * @description Jenis file dicek dari isinya. Batas ukuran per kategori dan jumlah per kasus.
+         */
+        post: operations["upload_attachment_v1_cases__case_id__attachments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/attachments/{attachment_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unduh isi lampiran (file, bukan JSON) */
+        get: operations["download_attachment_v1_cases__case_id__attachments__attachment_id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/attachments/{attachment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Hapus lampiran (oleh pengunggah, selama kasus bisa diubah) */
+        delete: operations["delete_attachment_v1_cases__case_id__attachments__attachment_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminUserOut */
+        AdminUserOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Username */
+            username: string;
+            /** Full Name */
+            full_name: string;
+            /** Phone */
+            phone: string | null;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Specialty
+             * @description Hanya dokter
+             */
+            specialty: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Scopes
+             * @description Cakupan aktif dan yang akan datang
+             */
+            scopes: components["schemas"]["ScopeOut"][];
+        };
+        /** ApiResponse[AdminUserOut] */
+        ApiResponse_AdminUserOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["AdminUserOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[AssetOut] */
         ApiResponse_AssetOut_: {
             /**
@@ -579,6 +1054,19 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[AttachmentOut] */
+        ApiResponse_AttachmentOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["AttachmentOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[CaseDetailOut] */
         ApiResponse_CaseDetailOut_: {
             /**
@@ -602,6 +1090,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["CaseOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[DeviceOut] */
+        ApiResponse_DeviceOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["DeviceOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -697,6 +1198,32 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[ShiftOut] */
+        ApiResponse_ShiftOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["ShiftOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[SummaryOut] */
+        ApiResponse_SummaryOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["SummaryOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[VesselDetailOut] */
         ApiResponse_VesselDetailOut_: {
             /**
@@ -707,6 +1234,33 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["VesselDetailOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[WorkLogOut] */
+        ApiResponse_WorkLogOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["WorkLogOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[AdminUserOut]] */
+        ApiResponse_list_AdminUserOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["AdminUserOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -738,6 +1292,34 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[list[AttachmentOut]] */
+        ApiResponse_list_AttachmentOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["AttachmentOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[AuditOut]] */
+        ApiResponse_list_AuditOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["AuditOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[list[CaseEventOut]] */
         ApiResponse_list_CaseEventOut__: {
             /**
@@ -766,6 +1348,48 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[list[CaseReportRow]] */
+        ApiResponse_list_CaseReportRow__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["CaseReportRow"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[DeviceOut]] */
+        ApiResponse_list_DeviceOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["DeviceOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[EvacuationReportRow]] */
+        ApiResponse_list_EvacuationReportRow__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["EvacuationReportRow"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[list[FacilityOut]] */
         ApiResponse_list_FacilityOut__: {
             /**
@@ -777,6 +1401,20 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["FacilityOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[HospitalReferralRow]] */
+        ApiResponse_list_HospitalReferralRow__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["HospitalReferralRow"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -850,6 +1488,20 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[list[ShiftOut]] */
+        ApiResponse_list_ShiftOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["ShiftOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[list[VesselDetailOut]] */
         ApiResponse_list_VesselDetailOut__: {
             /**
@@ -861,6 +1513,20 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["VesselDetailOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[WorkLogOut]] */
+        ApiResponse_list_WorkLogOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["WorkLogOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1063,15 +1729,119 @@ export interface components {
              */
             created_at: string;
         };
+        /** AttachmentOut */
+        AttachmentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "PHOTO" | "VIDEO" | "DOCUMENT";
+            /** File Name */
+            file_name: string;
+            /** Content Type */
+            content_type: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Sha256 */
+            sha256: string;
+            /** Caption */
+            caption: string | null;
+            /**
+             * Event At
+             * @description Waktu foto/kejadian bila diisi
+             */
+            event_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             * @description Waktu unggah (sistem)
+             */
+            created_at: string;
+            uploader: components["schemas"]["UploaderOut"];
+        };
+        /**
+         * AuditOut
+         * @description Audit Trail row. IP/device columns of the web are not recorded yet (null).
+         */
+        AuditOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Actor Name */
+            actor_name: string | null;
+            /** Role Code */
+            role_code: string | null;
+            /**
+             * Action
+             * @example CLAIM_CASE
+             */
+            action: string;
+            /** Field */
+            field: string | null;
+            /** Previous */
+            previous: string | null;
+            /** Next */
+            next: string | null;
+            /** Ip */
+            ip: string | null;
+        };
+        /** Body_upload_attachment_v1_cases__case_id__attachments_post */
+        Body_upload_attachment_v1_cases__case_id__attachments_post: {
+            /**
+             * File
+             * @description Isi file
+             */
+            file: string;
+            /**
+             * Category
+             * @example PHOTO
+             * @enum {string}
+             */
+            category: "PHOTO" | "VIDEO" | "DOCUMENT";
+            /**
+             * Caption
+             * @example Luka di tungkai kiri
+             */
+            caption?: string | null;
+            /**
+             * Event At
+             * @description Waktu foto diambil
+             */
+            event_at?: string | null;
+        };
         /**
          * CaseActionIn
          * @example {
          *       "action": "CLAIM"
          *     }
          * @example {
-         *       "action": "CHANGE_PRIORITY",
-         *       "priority_code": "RED",
-         *       "reason": "Kondisi memburuk"
+         *       "action": "ESCALATE",
+         *       "doctor_id": "0193a1f2-0000-7000-8000-0000000000d1"
+         *     }
+         * @example {
+         *       "action": "UPDATE_EVACUATION",
+         *       "evacuation_status": "PATIENT_PICKED_UP"
+         *     }
+         * @example {
+         *       "action": "CLOSE",
+         *       "reason": "[Sintetis] Pasien stabil, kembali bekerja"
          *     }
          */
         CaseActionIn: {
@@ -1079,8 +1849,11 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "VERIFY_VESSEL" | "CLAIM" | "TAKEOVER" | "CHANGE_PRIORITY" | "MARK_READY" | "CLOSE" | "REOPEN" | "RESUME";
-            /** Reason */
+            action: "SUBMIT_ASSESSMENT" | "CLAIM" | "RESOLVE" | "REQUEST_INFO" | "ESCALATE" | "PROCEED_EVACUATION" | "CLOSE" | "SUBMIT_CLINICAL" | "UPDATE_EVACUATION" | "CONFIRM_HANDOVER" | "VERIFY_VESSEL" | "TAKEOVER" | "REOPEN";
+            /**
+             * Reason
+             * @description Wajib: CLOSE (= Closure Notes), TAKEOVER, REOPEN
+             */
             reason?: string | null;
             /**
              * Event At
@@ -1095,15 +1868,15 @@ export interface components {
              */
             vessel_id?: string | null;
             /**
-             * Priority Code
-             * @description CHANGE_PRIORITY
+             * Doctor Id
+             * @description ESCALATE; null = review.assigned_doctor_id
              */
-            priority_code?: string | null;
+            doctor_id?: string | null;
             /**
-             * Follow Up
-             * @description CLOSE: keputusan tindak lanjut
+             * Evacuation Status
+             * @description UPDATE_EVACUATION
              */
-            follow_up?: string | null;
+            evacuation_status?: ("NOT_STARTED" | "AWAITING_CLINICAL_DECISION" | "REQUESTED" | "ASSET_ASSIGNED" | "EN_ROUTE" | "PATIENT_PICKED_UP" | "ARRIVED_AT_HOSPITAL" | "HANDOVER_COMPLETED") | null;
         };
         /** CaseCreateIn */
         CaseCreateIn: {
@@ -1119,9 +1892,10 @@ export interface components {
             vessel_id?: string | null;
             /**
              * Priority Code
-             * @example YELLOW
+             * @description null = P3
+             * @example P2
              */
-            priority_code?: string | null;
+            priority_code?: ("P1" | "P2" | "P3" | "P4") | null;
             /**
              * Related Case Id
              * @description Kasus lain dari kejadian yang sama
@@ -1134,7 +1908,10 @@ export interface components {
              */
             claim: boolean;
         };
-        /** CaseDetailOut */
+        /**
+         * CaseDetailOut
+         * @description Sections are null for Viewer (no patient identity or clinical content, CLAUDE.md rule 3).
+         */
         CaseDetailOut: {
             /**
              * Id
@@ -1143,24 +1920,70 @@ export interface components {
             id: string;
             /**
              * Case No
-             * @example MDS-2026-000014
+             * @example MED-2026-000014
              */
             case_no: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "SITE_MEDIC" | "ALARM_CENTER";
             /** @description null = kapal belum terverifikasi */
             vessel: components["schemas"]["VesselOut"] | null;
-            /**
-             * Priority Code
-             * @example RED
-             */
-            priority_code: string | null;
             /**
              * Operational Status
              * @enum {string}
              */
-            operational_status: "NEW_REPORT" | "AWAITING_PIC" | "IN_PROGRESS" | "READY_TO_CLOSE" | "CLOSED";
+            operational_status: "NEW" | "ASSIGNED" | "PENDING_INFORMATION" | "ESCALATED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
+            /**
+             * Workflow
+             * @enum {string}
+             */
+            workflow: "ASSESSMENT" | "ALARM_REVIEW" | "CLINICAL_DECISION" | "EVACUATION" | "HOSPITAL_HANDOVER" | "CLOSED";
+            /**
+             * Priority Code
+             * @enum {string}
+             */
+            priority_code: "P1" | "P2" | "P3" | "P4";
+            /**
+             * Severity Code
+             * @enum {string}
+             */
+            severity_code: "CRITICAL" | "OBSERVATION" | "STABLE";
+            /**
+             * Classification Code
+             * @example TRAUMA
+             */
+            classification_code: string;
+            /**
+             * Evacuation Status
+             * @enum {string}
+             */
+            evacuation_status: "NOT_STARTED" | "AWAITING_CLINICAL_DECISION" | "REQUESTED" | "ASSET_ASSIGNED" | "EN_ROUTE" | "PATIENT_PICKED_UP" | "ARRIVED_AT_HOSPITAL" | "HANDOVER_COMPLETED";
+            /**
+             * Patient Name
+             * @description null untuk Viewer (tanpa identitas)
+             */
+            patient_name?: string | null;
+            /** Site Name */
+            site_name?: string | null;
             pic: components["schemas"]["UserRef"] | null;
+            /** @description Pembuat kasus (Created by) */
+            creator: components["schemas"]["UserRef"];
             /** Related Case Id */
             related_case_id: string | null;
+            /**
+             * Submitted At
+             * @description null = draft Site Medic
+             */
+            submitted_at: string | null;
+            /**
+             * Info Returned At
+             * @description Terisi = tampil 'Info Returned'
+             */
+            info_returned_at: string | null;
+            /** Clinical Submitted At */
+            clinical_submitted_at: string | null;
             /**
              * Reported At
              * @description Laporan pertama; awal durasi antrean
@@ -1185,8 +2008,20 @@ export interface components {
             doctor?: components["schemas"]["DoctorRef"] | null;
             /** @description Snapshot posisi terakhir; null = posisi belum tersedia */
             position: components["schemas"]["PositionOut"] | null;
+            patient?: components["schemas"]["PatientSection"] | null;
+            vital?: components["schemas"]["VitalSection"] | null;
+            geo?: components["schemas"]["GeoSection"] | null;
+            field_situation?: components["schemas"]["FieldSituationSection"] | null;
+            review?: components["schemas"]["ReviewSection"] | null;
+            clinical?: components["schemas"]["ClinicalSection"] | null;
+            evacuation?: components["schemas"]["EvacuationSection"] | null;
+            /** @description null = koordinat kasus atau posisi kapal belum ada, atau Viewer */
+            geo_check?: components["schemas"]["GeoCheckOut"] | null;
         };
-        /** CaseEventOut */
+        /**
+         * CaseEventOut
+         * @description Timeline entry.
+         */
         CaseEventOut: {
             /**
              * Id
@@ -1227,24 +2062,70 @@ export interface components {
             id: string;
             /**
              * Case No
-             * @example MDS-2026-000014
+             * @example MED-2026-000014
              */
             case_no: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "SITE_MEDIC" | "ALARM_CENTER";
             /** @description null = kapal belum terverifikasi */
             vessel: components["schemas"]["VesselOut"] | null;
-            /**
-             * Priority Code
-             * @example RED
-             */
-            priority_code: string | null;
             /**
              * Operational Status
              * @enum {string}
              */
-            operational_status: "NEW_REPORT" | "AWAITING_PIC" | "IN_PROGRESS" | "READY_TO_CLOSE" | "CLOSED";
+            operational_status: "NEW" | "ASSIGNED" | "PENDING_INFORMATION" | "ESCALATED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
+            /**
+             * Workflow
+             * @enum {string}
+             */
+            workflow: "ASSESSMENT" | "ALARM_REVIEW" | "CLINICAL_DECISION" | "EVACUATION" | "HOSPITAL_HANDOVER" | "CLOSED";
+            /**
+             * Priority Code
+             * @enum {string}
+             */
+            priority_code: "P1" | "P2" | "P3" | "P4";
+            /**
+             * Severity Code
+             * @enum {string}
+             */
+            severity_code: "CRITICAL" | "OBSERVATION" | "STABLE";
+            /**
+             * Classification Code
+             * @example TRAUMA
+             */
+            classification_code: string;
+            /**
+             * Evacuation Status
+             * @enum {string}
+             */
+            evacuation_status: "NOT_STARTED" | "AWAITING_CLINICAL_DECISION" | "REQUESTED" | "ASSET_ASSIGNED" | "EN_ROUTE" | "PATIENT_PICKED_UP" | "ARRIVED_AT_HOSPITAL" | "HANDOVER_COMPLETED";
+            /**
+             * Patient Name
+             * @description null untuk Viewer (tanpa identitas)
+             */
+            patient_name?: string | null;
+            /** Site Name */
+            site_name?: string | null;
             pic: components["schemas"]["UserRef"] | null;
+            /** @description Pembuat kasus (Created by) */
+            creator: components["schemas"]["UserRef"];
             /** Related Case Id */
             related_case_id: string | null;
+            /**
+             * Submitted At
+             * @description null = draft Site Medic
+             */
+            submitted_at: string | null;
+            /**
+             * Info Returned At
+             * @description Terisi = tampil 'Info Returned'
+             */
+            info_returned_at: string | null;
+            /** Clinical Submitted At */
+            clinical_submitted_at: string | null;
             /**
              * Reported At
              * @description Laporan pertama; awal durasi antrean
@@ -1267,6 +2148,135 @@ export interface components {
             updated_at: string;
             /** @description Dokter aktif; null = belum ditugaskan */
             doctor?: components["schemas"]["DoctorRef"] | null;
+        };
+        /**
+         * CaseRef
+         * @description Just enough to say "this report became case X" (CLAUDE.md rule 5: no clinical content).
+         */
+        CaseRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Case No
+             * @example MDS-2026-000014
+             */
+            case_no: string;
+        };
+        /**
+         * CaseReportRow
+         * @description RPT-03. `patient_name`/`nip` null for Viewer (CLAUDE.md rule 3).
+         */
+        CaseReportRow: {
+            /** Case No */
+            case_no: string;
+            /**
+             * Patient Name
+             * @example Ahmad Suryanto
+             */
+            patient_name?: string | null;
+            /** Nip */
+            nip?: string | null;
+            /** Site Name */
+            site_name?: string | null;
+            /** Facility Type */
+            facility_type?: string | null;
+            /** Lat */
+            lat?: number | null;
+            /** Lng */
+            lng?: number | null;
+            /** Location Source */
+            location_source?: string | null;
+            /** Classification Code */
+            classification_code: string;
+            /** Priority Code */
+            priority_code: string;
+            /** Severity Code */
+            severity_code: string;
+            /** Operational Status */
+            operational_status: string;
+            /** Assigned Doctor */
+            assigned_doctor?: string | null;
+            /** Alarm Decision */
+            alarm_decision?: string | null;
+            /** Hospital */
+            hospital?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Closed At */
+            closed_at: string | null;
+        };
+        /**
+         * CaseUpdateIn
+         * @description Site Medic: patient, vital, geo, field_situation, classification_code (while editable).
+         *     Alarm Center: review, evacuation. Doctor: clinical (until submitted). Keys merge.
+         * @example {
+         *       "geo": {
+         *         "site_name": "Alpha"
+         *       },
+         *       "patient": {
+         *         "age": 34,
+         *         "name": "[Pasien sintetis]"
+         *       }
+         *     }
+         * @example {
+         *       "review": {
+         *         "priority": "P1",
+         *         "review_notes": "x",
+         *         "severity": "CRITICAL"
+         *       }
+         *     }
+         */
+        CaseUpdateIn: {
+            patient?: components["schemas"]["PatientSection"] | null;
+            vital?: components["schemas"]["VitalSection"] | null;
+            geo?: components["schemas"]["GeoSection"] | null;
+            field_situation?: components["schemas"]["FieldSituationSection"] | null;
+            /** Classification Code */
+            classification_code?: string | null;
+            review?: components["schemas"]["ReviewSection"] | null;
+            clinical?: components["schemas"]["ClinicalSection"] | null;
+            evacuation?: components["schemas"]["EvacuationSection"] | null;
+        };
+        /** ClinicalSection */
+        ClinicalSection: {
+            /** Clinical Notes */
+            clinical_notes?: string | null;
+            /** Remote Exam */
+            remote_exam?: string | null;
+            /** Diagnosis Primary */
+            diagnosis_primary?: string | null;
+            /** Diagnosis Differential */
+            diagnosis_differential?: string | null;
+            /** Risk Level */
+            risk_level?: ("LOW" | "MODERATE" | "HIGH") | null;
+            /** Emergency Classification */
+            emergency_classification?: ("IMMEDIATE" | "URGENT" | "DELAYED") | null;
+            /** Medication Instruction */
+            medication_instruction?: string | null;
+            /** Dose */
+            dose?: string | null;
+            /** Administration Method */
+            administration_method?: string | null;
+            /** Drug Safety Notes */
+            drug_safety_notes?: string | null;
+            /** Execution Instruction */
+            execution_instruction?: string | null;
+            /** Monitoring Instruction */
+            monitoring_instruction?: string | null;
+            /** Stabilization Instruction */
+            stabilization_instruction?: string | null;
+            /** Evacuation Recommendation */
+            evacuation_recommendation?: string | null;
+            /** Hospital Referral Recommendation */
+            hospital_referral_recommendation?: string | null;
+            /** Priority Notes */
+            priority_notes?: string | null;
         };
         /** ContactIn */
         ContactIn: {
@@ -1328,6 +2338,65 @@ export interface components {
             /** Vessel Name */
             vessel_name: string | null;
         };
+        /** DeviceCreateIn */
+        DeviceCreateIn: {
+            /**
+             * Model
+             * @example CMS8000
+             */
+            model: string;
+            /**
+             * Vendor
+             * @example Contec
+             */
+            vendor: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "GPS" | "MONITOR";
+            /**
+             * External Id
+             * @description ID dari vendor; tidak bisa diubah
+             * @example SN-0001
+             */
+            external_id: string;
+        };
+        /** DeviceIn */
+        DeviceIn: {
+            /**
+             * Model
+             * @example CMS8000
+             */
+            model: string;
+        };
+        /** DeviceOut */
+        DeviceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Vendor */
+            vendor: string;
+            /** Model */
+            model: string;
+            /** Type */
+            type: string;
+            /** External Id */
+            external_id: string;
+            /**
+             * Vessel Id
+             * @description Kapal sekarang; NULL = tidak terpasang
+             */
+            vessel_id: string | null;
+            /** Vessel Name */
+            vessel_name: string | null;
+            /** Installed At */
+            installed_at: string | null;
+            /** Verified At */
+            verified_at: string | null;
+        };
         /**
          * DoctorRef
          * @description Doctor currently handling the case (active assignment); null = none assigned.
@@ -1359,6 +2428,14 @@ export interface components {
              */
             duty_type: ("MAIN" | "BACKUP") | null;
         };
+        /** DraftCreateIn */
+        DraftCreateIn: {
+            /**
+             * Vessel Id
+             * @description Kapal kasus. Site Medic: kapal scope-nya. Alarm Center (juga Site Medic): default kapal scope aktif, boleh diganti ke kapal dalam cakupannya; scope semua kapal wajib isi
+             */
+            vessel_id?: string | null;
+        };
         /** ErrorBody */
         ErrorBody: {
             /** Code */
@@ -1377,6 +2454,58 @@ export interface components {
             field?: string | null;
             /** Message */
             message: string;
+        };
+        /**
+         * EvacuationReportRow
+         * @description RPT-04.
+         */
+        EvacuationReportRow: {
+            /** Case No */
+            case_no: string;
+            /** Evacuation Type */
+            evacuation_type: string | null;
+            /** Evacuation Status */
+            evacuation_status: string;
+            /** From Location */
+            from_location: string | null;
+            /** Hospital */
+            hospital: string | null;
+            /** Eta */
+            eta: string | null;
+            /** Handover At */
+            handover_at: string | null;
+        };
+        /** EvacuationSection */
+        EvacuationSection: {
+            /** Type */
+            type?: ("AMBULANCE" | "HELICOPTER" | "MARINE_VESSEL") | null;
+            /** From Location */
+            from_location?: string | null;
+            /** To Location */
+            to_location?: string | null;
+            /** Hospital */
+            hospital?: string | null;
+            /** Hospital Contact */
+            hospital_contact?: string | null;
+            /** Eta */
+            eta?: string | null;
+            /** Pic */
+            pic?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** ExportIn */
+        ExportIn: {
+            /**
+             * Report
+             * @enum {string}
+             */
+            report: "cases" | "evacuations" | "sla" | "referrals" | "summary";
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "PDF" | "EXCEL" | "PRINT";
         };
         /** FacilityCreateIn */
         FacilityCreateIn: {
@@ -1536,10 +2665,108 @@ export interface components {
             /** Contacts */
             contacts: components["schemas"]["ContactOut"][];
         };
+        /** FieldSituationSection */
+        FieldSituationSection: {
+            /**
+             * Incident At
+             * @description Waktu kejadian
+             */
+            incident_at?: string | null;
+            /** Condition */
+            condition?: string | null;
+            /** Chronology */
+            chronology?: string | null;
+            /** Env Risk */
+            env_risk?: string | null;
+            /** Evac Access */
+            evac_access?: string | null;
+        };
+        /**
+         * GeoCheckOut
+         * @description Case geo versus the vessel's last known position (GEO-50). A flag, never a block.
+         */
+        GeoCheckOut: {
+            /**
+             * Distance Km
+             * @example 12.4
+             */
+            distance_km: number;
+            /**
+             * Threshold Km
+             * @description GEO_MISMATCH_KM
+             * @example 5
+             */
+            threshold_km: number;
+            /**
+             * Mismatch
+             * @description distance_km > threshold_km
+             */
+            mismatch: boolean;
+            /**
+             * Source
+             * @description geo.source saat dicek (IP_LOCATION/MANUAL = kurang andal)
+             */
+            source: string | null;
+        };
+        /** GeoSection */
+        GeoSection: {
+            /**
+             * Site Name
+             * @description Nama Lokasi / Site Name
+             */
+            site_name?: string | null;
+            /**
+             * Facility Type
+             * @description ref_codes SITE_FACILITY_TYPE
+             */
+            facility_type?: string | null;
+            /**
+             * Source
+             * @description ref_codes LOCATION_SOURCE
+             */
+            source?: string | null;
+            /** Lat */
+            lat?: number | null;
+            /** Lng */
+            lng?: number | null;
+            /** Accuracy M */
+            accuracy_m?: number | null;
+            /**
+             * Measured At
+             * @description Waktu fix lokasi
+             */
+            measured_at?: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * HospitalReferralRow
+         * @description RPT-08.
+         */
+        HospitalReferralRow: {
+            /** Case No */
+            case_no: string;
+            /** Patient Name */
+            patient_name: string | null;
+            /** Hospital */
+            hospital: string | null;
+            /** Hospital Contact */
+            hospital_contact: string | null;
+            /** Evacuation Status */
+            evacuation_status: string;
+            /** Handover At */
+            handover_at: string | null;
+        };
+        /** IntakeCancelIn */
+        IntakeCancelIn: {
+            /**
+             * Reason
+             * @example Laporan ganda, sudah ditelepon
+             */
+            reason: string;
         };
         /**
          * IntakeIn
@@ -1548,8 +2775,12 @@ export interface components {
          *       "channel": "PHONE",
          *       "complaint": "[Ringkasan sintetis] Kru jatuh dari tangga, nyeri paha kanan",
          *       "condition": "NEEDS_DOCTOR",
-         *       "incident_type": "INJURY",
+         *       "incident_types": [
+         *         "INJURY",
+         *         "POISONING"
+         *       ],
          *       "reported_at": "2026-11-29T15:02:00Z",
+         *       "reporter_name": "Site Medic Hendra",
          *       "time_source": "REPORTED",
          *       "vessel_id": "0193a1f2-0000-7000-8000-000000000003"
          *     }
@@ -1572,8 +2803,11 @@ export interface components {
             case_id?: string | null;
             /** Condition */
             condition?: ("CRITICAL" | "NEEDS_DOCTOR" | "STABLE") | null;
-            /** Incident Type */
-            incident_type?: ("INJURY" | "ILLNESS" | "POISONING" | "OTHER") | null;
+            /**
+             * Incident Types
+             * @description Jenis kejadian (boleh lebih dari satu): INJURY, ILLNESS, POISONING, OTHER
+             */
+            incident_types?: ("INJURY" | "ILLNESS" | "POISONING" | "OTHER")[];
             /** Complaint */
             complaint?: string | null;
             /**
@@ -1581,6 +2815,11 @@ export interface components {
              * @description Nama/ciri pasien
              */
             patient_hint?: string | null;
+            /**
+             * Reporter Name
+             * @description Nama pelapor (telepon/radio); null = sama dengan akun
+             */
+            reporter_name?: string | null;
             /** Callback Phone */
             callback_phone?: string | null;
             /**
@@ -1606,19 +2845,28 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Report No
+             * @example LPR-2026-000042
+             */
+            report_no: string;
             /** Case Id */
             case_id: string | null;
+            /** @description Kasus yang dibuka dari laporan ini; null = belum */
+            case?: components["schemas"]["CaseRef"] | null;
             vessel: components["schemas"]["VesselOut"] | null;
             /** Channel */
             channel: string;
             /** Condition */
             condition: string | null;
-            /** Incident Type */
-            incident_type: string | null;
+            /** Incident Types */
+            incident_types: string[];
             /** Complaint */
             complaint: string | null;
             /** Patient Hint */
             patient_hint: string | null;
+            /** Reporter Name */
+            reporter_name: string | null;
             /** Callback Phone */
             callback_phone: string | null;
             /** Incident At */
@@ -1640,6 +2888,41 @@ export interface components {
             entered_at: string;
             /** Time Source */
             time_source: string;
+            /** @description Pengguna yang mengirim/mencatat laporan */
+            reporter: components["schemas"]["ReporterRef"];
+            /**
+             * Edited At
+             * @description Terakhir diubah pelapor; null = belum pernah
+             */
+            edited_at: string | null;
+            /** Cancelled At */
+            cancelled_at: string | null;
+            /** Cancel Reason */
+            cancel_reason: string | null;
+        };
+        /**
+         * IntakeUpdateIn
+         * @description Only the fields sent are changed. Channel, vessel and report/receive times never change.
+         * @example {
+         *       "complaint": "[Ringkasan sintetis] Nyeri bertambah",
+         *       "patient_hint": "Agus"
+         *     }
+         */
+        IntakeUpdateIn: {
+            /** Condition */
+            condition?: ("CRITICAL" | "NEEDS_DOCTOR" | "STABLE") | null;
+            /** Incident Types */
+            incident_types?: ("INJURY" | "ILLNESS" | "POISONING" | "OTHER")[] | null;
+            /** Complaint */
+            complaint?: string | null;
+            /** Patient Hint */
+            patient_hint?: string | null;
+            /** Reporter Name */
+            reporter_name?: string | null;
+            /** Callback Phone */
+            callback_phone?: string | null;
+            /** Incident At */
+            incident_at?: string | null;
         };
         /** LoginIn */
         LoginIn: {
@@ -1654,7 +2937,10 @@ export interface components {
              */
             password: string;
         };
-        /** MyCaseOut */
+        /**
+         * MyCaseOut
+         * @description Doctor's queue row (§6.4 Escalated queue). The doctor reads only cases assigned to them.
+         */
         MyCaseOut: {
             assignment: components["schemas"]["AssignmentOut"];
             /** Case No */
@@ -1663,6 +2949,16 @@ export interface components {
             vessel_name: string | null;
             /** Case Status */
             case_status: string;
+            /** Priority Code */
+            priority_code: string;
+            /** Severity Code */
+            severity_code: string;
+            /** Patient Name */
+            patient_name: string | null;
+            /** Site Name */
+            site_name: string | null;
+            /** Clinical Submitted */
+            clinical_submitted: boolean;
         };
         /** OnDutyOut */
         OnDutyOut: {
@@ -1739,12 +3035,87 @@ export interface components {
             /** Contacts */
             contacts: components["schemas"]["ContactOut"][];
         };
-        /** PageMeta */
+        /**
+         * PageMeta
+         * @description Cursor pagination for every list. `total`/`counts` are filled on the first page only
+         *     (request without `cursor`), so polling later pages costs no extra count query.
+         */
         PageMeta: {
             /** Next Cursor */
             next_cursor?: string | null;
             /** Limit */
             limit: number;
+            /**
+             * Total
+             * @description Baris sesuai filter, semua halaman
+             */
+            total?: number | null;
+            /**
+             * Counts
+             * @description Jumlah per grup/chip untuk filter yang sama, tanpa filter grup
+             */
+            counts?: {
+                [key: string]: number;
+            } | null;
+        };
+        /** PasswordIn */
+        PasswordIn: {
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+        };
+        /** PatientSection */
+        PatientSection: {
+            /**
+             * Name
+             * @description Nama Karyawan
+             */
+            name?: string | null;
+            /**
+             * Employee Id
+             * @description Nomor Induk Pekerja
+             */
+            employee_id?: string | null;
+            /**
+             * Company
+             * @description ref_codes COMPANY
+             */
+            company?: string | null;
+            /** Age */
+            age?: number | null;
+            /** Has Allergies */
+            has_allergies?: boolean | null;
+            /** Allergies */
+            allergies?: string | null;
+            /** Has Medications */
+            has_medications?: boolean | null;
+            /** Medications */
+            medications?: string | null;
+            /** Past History */
+            past_history?: string | null;
+            /** Last Meal */
+            last_meal?: string | null;
+            /**
+             * Events
+             * @description Events / kronologi / mekanisme trauma
+             */
+            events?: string | null;
+        };
+        /** PlaceIn */
+        PlaceIn: {
+            /**
+             * Vessel Id
+             * @description NULL = dilepas dari kapal
+             */
+            vessel_id: string | null;
+            /**
+             * At
+             * Format: date-time
+             * @description Waktu nyata pemasangan/pelepasan
+             */
+            at: string;
         };
         /** PositionIn */
         PositionIn: {
@@ -1857,6 +3228,88 @@ export interface components {
             /** Active */
             active: boolean;
         };
+        /** ReporterRef */
+        ReporterRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Full Name
+             * @example Hendra
+             */
+            full_name: string;
+        };
+        /** ReviewSection */
+        ReviewSection: {
+            /**
+             * Classification
+             * @description ref_codes CASE_CLASSIFICATION
+             */
+            classification?: string | null;
+            /** Priority */
+            priority?: ("P1" | "P2" | "P3" | "P4") | null;
+            /** Severity */
+            severity?: ("CRITICAL" | "OBSERVATION" | "STABLE") | null;
+            /** Case Type */
+            case_type?: string | null;
+            /** Decision */
+            decision?: ("RESOLVE_BY_ALARM_CENTER" | "REQUEST_MORE_INFORMATION" | "ESCALATE_TO_DOCTOR" | "PROCEED_TO_EVACUATION") | null;
+            /** Review Notes */
+            review_notes?: string | null;
+            /** Escalation Reason */
+            escalation_reason?: string | null;
+            /** Assigned Doctor Id */
+            assigned_doctor_id?: string | null;
+            /** Notes For Doctor */
+            notes_for_doctor?: string | null;
+            /** Notes For Site Medic */
+            notes_for_site_medic?: string | null;
+            /** Closure Notes */
+            closure_notes?: string | null;
+        };
+        /** ScopeIn */
+        ScopeIn: {
+            /**
+             * Role Code
+             * @enum {string}
+             */
+            role_code: "SITE_MEDIC" | "ALARM_CENTER" | "DOCTOR" | "PJ_KLINIK" | "ADMIN" | "VIEWER";
+            /**
+             * Vessel Id
+             * @description NULL = semua kapal
+             */
+            vessel_id?: string | null;
+            /**
+             * Starts At
+             * @description Kosong = sekarang
+             */
+            starts_at?: string | null;
+            /** Ends At */
+            ends_at?: string | null;
+        };
+        /** ScopeOut */
+        ScopeOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Role Code */
+            role_code: string;
+            /** Vessel Id */
+            vessel_id: string | null;
+            /** Vessel Name */
+            vessel_name: string | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Ends At */
+            ends_at: string | null;
+        };
         /** SessionOut */
         SessionOut: {
             /**
@@ -1879,6 +3332,153 @@ export interface components {
             context: components["schemas"]["ContextOut"] | null;
             /** Contexts */
             contexts: components["schemas"]["ContextOut"][];
+        };
+        /** ShiftIn */
+        ShiftIn: {
+            /**
+             * Doctor Id
+             * Format: uuid
+             */
+            doctor_id: string;
+            /**
+             * Vessel Id
+             * @description NULL = semua kapal
+             */
+            vessel_id?: string | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Duty Type
+             * @enum {string}
+             */
+            duty_type: "MAIN" | "BACKUP";
+        };
+        /** ShiftOut */
+        ShiftOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Doctor Id
+             * Format: uuid
+             */
+            doctor_id: string;
+            /** Doctor Name */
+            doctor_name: string;
+            /** Vessel Id */
+            vessel_id: string | null;
+            /** Vessel Name */
+            vessel_name: string | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Duty Type */
+            duty_type: string;
+        };
+        /** SummaryOut */
+        SummaryOut: {
+            /** Total */
+            total: number;
+            /** New */
+            new: number;
+            /** Pending Information */
+            pending_information: number;
+            /** Escalated */
+            escalated: number;
+            /** Resolved */
+            resolved: number;
+            /** Closed */
+            closed: number;
+            /** Critical P1 */
+            critical_p1: number;
+            /** Evacuations Running */
+            evacuations_running: number;
+        };
+        /** UploaderOut */
+        UploaderOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Full Name */
+            full_name: string;
+        };
+        /** UserCreateIn */
+        UserCreateIn: {
+            /**
+             * Full Name
+             * @example [Petugas Baru]
+             */
+            full_name: string;
+            /**
+             * Phone
+             * @example +62-000-111
+             */
+            phone?: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Specialty
+             * @description Dokter saja
+             * @example Sp.EM
+             */
+            specialty?: string | null;
+            /**
+             * Username
+             * @example medic6
+             */
+            username: string;
+            /**
+             * Password
+             * Format: password
+             * @example ganti-sandi-awal
+             */
+            password: string;
+        };
+        /** UserIn */
+        UserIn: {
+            /**
+             * Full Name
+             * @example [Petugas Baru]
+             */
+            full_name: string;
+            /**
+             * Phone
+             * @example +62-000-111
+             */
+            phone?: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Specialty
+             * @description Dokter saja
+             * @example Sp.EM
+             */
+            specialty?: string | null;
         };
         /** UserOut */
         UserOut: {
@@ -2010,6 +3610,77 @@ export interface components {
             code: string;
             /** Name */
             name: string;
+        };
+        /**
+         * VitalSection
+         * @description Manual snapshot (live device data = TODO). Free text as typed, e.g. bp "90/60".
+         */
+        VitalSection: {
+            /** Hr */
+            hr?: string | null;
+            /** Bp */
+            bp?: string | null;
+            /** Spo2 */
+            spo2?: string | null;
+            /** Rr */
+            rr?: string | null;
+            /** Temp */
+            temp?: string | null;
+            /**
+             * Ekg
+             * @description EKG channel 1-6
+             */
+            ekg?: string[] | null;
+        };
+        /** WorkLogIn */
+        WorkLogIn: {
+            /**
+             * Entry Type
+             * @enum {string}
+             */
+            entry_type: "ASSESSMENT_UPDATE" | "ALARM_CENTER_REVIEW" | "ESCALATION" | "CLINICAL_DECISION" | "EVACUATION_COORDINATION" | "HOSPITAL_HANDOVER" | "CLOSURE";
+            /**
+             * Notes
+             * @example [Sintetis] Pasien dipantau
+             */
+            notes: string;
+            /**
+             * Event At
+             * @description null = sekarang (SYSTEM)
+             */
+            event_at?: string | null;
+            /** Time Source */
+            time_source?: ("REPORTED" | "ESTIMATED") | null;
+        };
+        /** WorkLogOut */
+        WorkLogOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Entry Type
+             * @enum {string}
+             */
+            entry_type: "ASSESSMENT_UPDATE" | "ALARM_CENTER_REVIEW" | "ESCALATION" | "CLINICAL_DECISION" | "EVACUATION_COORDINATION" | "HOSPITAL_HANDOVER" | "CLOSURE";
+            /** Notes */
+            notes: string;
+            actor: components["schemas"]["UserRef"];
+            /** Role Code */
+            role_code: string;
+            /**
+             * Event At
+             * Format: date-time
+             */
+            event_at: string;
+            /**
+             * Entered At
+             * Format: date-time
+             */
+            entered_at: string;
+            /** Time Source */
+            time_source: string;
         };
     };
     responses: never;
@@ -2253,12 +3924,176 @@ export interface operations {
             };
         };
     };
+    list_my_intakes_v1_intake_reports_mine_get: {
+        parameters: {
+            query?: {
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_IntakeOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_intake_v1_intake_reports__intake_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                intake_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_IntakeOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_intake_v1_intake_reports__intake_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                intake_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_IntakeOut_"];
+                };
+            };
+            /** @description NOT_REPORTER */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description INTAKE_CANCELLED / INTAKE_ALREADY_LINKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_intake_v1_intake_reports__intake_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                intake_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeCancelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_IntakeOut_"];
+                };
+            };
+            /** @description NOT_REPORTER */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description INTAKE_CANCELLED / INTAKE_ALREADY_LINKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_cases_v1_cases_get: {
         parameters: {
             query?: {
-                status?: ("NEW_REPORT" | "AWAITING_PIC" | "IN_PROGRESS" | "READY_TO_CLOSE" | "CLOSED")[] | null;
-                /** @description Cari no. kasus */
+                status?: ("NEW" | "ASSIGNED" | "PENDING_INFORMATION" | "ESCALATED" | "IN_PROGRESS" | "RESOLVED" | "CLOSED")[] | null;
+                /** @description No. kasus, nama pasien, atau lokasi */
                 q?: string | null;
+                /** @description Grup chip My cases; jumlahnya ada di meta.counts (halaman pertama) */
+                group?: ("EDITABLE" | "PENDING" | "LOCKED") | null;
                 /** @description next_cursor dari halaman sebelumnya */
                 cursor?: string | null;
                 limit?: number;
@@ -2322,6 +4157,39 @@ export interface operations {
             };
         };
     };
+    create_draft_v1_cases_drafts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DraftCreateIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CaseDetailOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_case_v1_cases__case_id__get: {
         parameters: {
             query?: never;
@@ -2350,6 +4218,75 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    delete_draft_v1_cases__case_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NoneType_"];
+                };
+            };
+            /** @description CASE_LOCKED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_case_v1_cases__case_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CaseDetailOut_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CASE_LOCKED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -2419,6 +4356,103 @@ export interface operations {
             };
         };
     };
+    list_work_logs_v1_cases__case_id__work_logs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_WorkLogOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_work_log_v1_cases__case_id__work_logs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkLogIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_WorkLogOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_audit_v1_cases__case_id__audit_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_AuditOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     case_action_v1_cases__case_id__actions_post: {
         parameters: {
             query?: never;
@@ -2443,14 +4477,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_CaseOut_"];
                 };
             };
-            /** @description CASE_ALREADY_CLAIMED */
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CASE_ALREADY_CLAIMED / ACTIVE_DOCTOR_EXISTS */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Transisi */
+            /** @description INVALID_TRANSITION / CASE_LOCKED / DOCTOR_REQUIRED / REASON_REQUIRED */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3450,6 +5491,889 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_summary_v1_reports_summary_get: {
+        parameters: {
+            query?: {
+                vessel_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SummaryOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_cases_report_v1_reports_cases_get: {
+        parameters: {
+            query?: {
+                vessel_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+                priority_code?: ("P1" | "P2" | "P3" | "P4") | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_CaseReportRow__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_evacuations_report_v1_reports_evacuations_get: {
+        parameters: {
+            query?: {
+                vessel_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_EvacuationReportRow__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_referrals_report_v1_reports_referrals_get: {
+        parameters: {
+            query?: {
+                vessel_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+                /** @description next_cursor dari halaman sebelumnya */
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_HospitalReferralRow__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_export_v1_reports_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NoneType_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_users_v1_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_AdminUserOut__"];
+                };
+            };
+        };
+    };
+    create_user_v1_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description CONFLICT username */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_user_v1_users__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_password_v1_users__id__password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_scope_v1_users__id__scopes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description SCOPE_OVERLAP */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_scope_v1_users__id__scopes__scope_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                scope_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description SCOPE_OVERLAP */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    end_scope_v1_users__id__scopes__scope_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                scope_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AdminUserOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_shifts_v1_duty_shifts_get: {
+        parameters: {
+            query?: {
+                /** @description Termasuk yang sudah berakhir */
+                include_past?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_ShiftOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_shift_v1_duty_shifts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ShiftOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_shift_v1_duty_shifts__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ShiftOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_shift_v1_duty_shifts__id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NoneType_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_devices_v1_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_DeviceOut__"];
+                };
+            };
+        };
+    };
+    create_device_v1_devices_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeviceOut_"];
+                };
+            };
+            /** @description CONFLICT vendor + external_id */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_device_v1_devices__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeviceOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    place_device_v1_devices__id__placement_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeviceOut_"];
+                };
+            };
+            /** @description PLACEMENT_OVERLAP */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_attachments_v1_cases__case_id__attachments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_AttachmentOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_attachment_v1_cases__case_id__attachments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_attachment_v1_cases__case_id__attachments_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AttachmentOut_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_OWNER */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TYPE_NOT_ALLOWED / ATTACHMENT_LIMIT_REACHED / CASE_LOCKED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    download_attachment_v1_cases__case_id__attachments__attachment_id__content_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_OWNER */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TYPE_NOT_ALLOWED / ATTACHMENT_LIMIT_REACHED / CASE_LOCKED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_attachment_v1_cases__case_id__attachments__attachment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_NoneType_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_OWNER */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TOO_LARGE */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ATTACHMENT_TYPE_NOT_ALLOWED / ATTACHMENT_LIMIT_REACHED / CASE_LOCKED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

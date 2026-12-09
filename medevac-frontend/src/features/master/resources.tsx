@@ -324,7 +324,3 @@ export const refCodes: ResourceDef<RefCodeRow> = {
       refRow(await unwrap(api.PUT('/v1/ref-codes/{code_group}/{code}', { params: { path: { code_group: r.code_group, code: r.code } }, body: { label: str(v, 'label'), sort_order: Number(str(v, 'sort_order')), active: bool(v, 'active') } }))),
   },
 }
-
-// shortcut: the other four sub-menus in the mockup (users, doctor schedule, devices, clinical
-// forms) need dedicated screens; the menu lists them as disabled until their tickets land.
-export const RESOURCES = [vessels, facilities, operators, assets, refCodes] as const

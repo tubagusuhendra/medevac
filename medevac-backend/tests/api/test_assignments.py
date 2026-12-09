@@ -165,7 +165,7 @@ def test_needs_a_pic_and_an_open_case(
     unclaimed = str(make_case(client, alarm, vessel, vessel_id=str(vessel))["id"])  # no PIC yet
     assert err(_assign(client, alarm, unclaimed, doc)) == (422, "CASE_NOT_ASSIGNABLE")
     cid = _open_case(client, alarm, vessel)
-    client.post(f"/v1/cases/{cid}/actions", json={"action": "MARK_READY"}, headers=alarm)
+    client.post(f"/v1/cases/{cid}/actions", json={"action": "RESOLVE"}, headers=alarm)
     assert err(_assign(client, alarm, cid, doc)) == (422, "CASE_NOT_ASSIGNABLE")
 
 
@@ -297,6 +297,7 @@ def test_doctor_sees_only_their_cases_and_loses_access_after_reassign(
 
     rows = client.get("/v1/doctors/me/cases", headers=mine_h).json()["data"]
     assert [r["assignment"]["case_id"] for r in rows] == [cid]
+    assert rows[0]["priority_code"] == "P3" and rows[0]["clinical_submitted"] is False
     assert client.get(f"/v1/cases/{cid}/doctor-assignments", headers=mine_h).status_code == 200
     assert err(client.get(f"/v1/cases/{unrelated}/doctor-assignments", headers=mine_h)) == (
         403,
@@ -311,14 +312,18 @@ def test_doctor_sees_only_their_cases_and_loses_access_after_reassign(
 
 
 @pytest.mark.parametrize("role", ["SITE_MEDIC", "DOCTOR", "PJ_KLINIK", "ADMIN", "VIEWER"])
-def test_only_alarm_center_assigns_and_lists_on_duty(
+def test_only_alarm_center_assigns_and_admin_also_lists_on_duty(
     client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, role: str
 ) -> None:
     doc, _ = doctor(db)
     cid = _open_case(client, alarm, vessel)
     h = auth(db, role, vessel if role == "SITE_MEDIC" else None)
     assert err(_assign(client, h, cid, doc)) == (403, "FORBIDDEN_ROLE")
-    assert err(client.get("/v1/doctors/on-duty", headers=h)) == (403, "FORBIDDEN_ROLE")
+    on_duty = client.get("/v1/doctors/on-duty", headers=h)
+    if role == "ADMIN":  # names for /admin, no RME
+        assert on_duty.status_code == 200
+    else:
+        assert err(on_duty) == (403, "FORBIDDEN_ROLE")
 
 
 @pytest.mark.parametrize("role", ["ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK", "ADMIN", "VIEWER"])
@@ -436,8 +441,9 @@ def test_two_operators_assigning_at_once_leave_exactly_one_active_doctor(engine:
             docs.append(uid)
         cid = c.execute(
             text(
-                "INSERT INTO cases (vessel_id, operational_status, pic_user_id, created_by) "
-                "VALUES (:v, 'IN_PROGRESS', :u, :u) RETURNING id"
+                "INSERT INTO cases (vessel_id, operational_status, workflow, pic_user_id, "
+                "created_by, submitted_at) VALUES (:v, 'IN_PROGRESS', 'EVACUATION', :u, :u, now()) "
+                "RETURNING id"
             ),
             {"v": v, "u": ops[0][0]},
         ).scalar_one()

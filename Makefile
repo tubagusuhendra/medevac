@@ -1,7 +1,7 @@
 BE := cd medevac-backend &&
 FE := cd medevac-frontend &&
 
-.PHONY: up migrate seed seed-cases test lint fmt gen-client
+.PHONY: up migrate seed seed-cases test e2e lint fmt gen-client
 
 # Needs local PostgreSQL running and medevac-backend/.env filled (copy from .env.example).
 up:
@@ -13,12 +13,17 @@ migrate:
 seed:
 	$(BE) uv run python -m seed
 
-seed-cases:  ## synthetic cases for the queue (N=60 by default)
+seed-cases:  ## synthetic web-flow cases (N=24 by default)
 	$(BE) uv run python -m seed_cases $(N)
 
 test:
 	$(BE) uv run pytest
 	$(FE) npm run test
+
+# Full flow in a browser. Resets + seeds TEST_DATABASE_URL, starts its own backend (:8001) and Vite (:5174).
+# First run: cd medevac-frontend && npx playwright install chromium
+e2e:
+	$(FE) npm run e2e
 
 lint:
 	$(BE) uv run ruff check . && uv run ruff format --check . && uv run mypy app tests migrations seed.py seed_cases.py

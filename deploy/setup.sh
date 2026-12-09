@@ -18,6 +18,7 @@ if [ ! -f .env ]; then
   cp deploy/.env.example .env
   pw=$(openssl rand -hex 24)
   sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${pw}|" .env
+  sed -i "s|^MINIO_ROOT_PASSWORD=.*|MINIO_ROOT_PASSWORD=$(openssl rand -hex 24)|" .env
   chmod 600 .env
   echo "created .env  -> edit PUBLIC_URL and COOKIE_SECURE before the first start"
 else

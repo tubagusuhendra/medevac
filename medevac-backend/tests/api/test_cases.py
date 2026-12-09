@@ -1,5 +1,6 @@
 """Intake + cases + actions on real PostgreSQL: state machine, scope, roles, CLAIM race."""
 
+import re
 import threading
 import uuid
 from collections.abc import Iterator
@@ -83,10 +84,10 @@ def _err(resp: Any) -> tuple[int, str]:
 
 
 def test_state_machine_rejects_unknown_pairs() -> None:
-    assert case_transition("CLAIM", "AWAITING_PIC") == "IN_PROGRESS"
-    assert ("CLAIM", "NEW_REPORT") not in CASE_TRANSITIONS
+    assert case_transition("CLAIM", "NEW", "ALARM_REVIEW") == ("ASSIGNED", "ALARM_REVIEW")
+    assert ("CLAIM", "ASSIGNED") not in CASE_TRANSITIONS
     with pytest.raises(AppError) as e:
-        case_transition("CLOSE", "IN_PROGRESS")
+        case_transition("CLOSE", "IN_PROGRESS", "EVACUATION")
     assert e.value.status == 422 and e.value.code == "INVALID_TRANSITION"
 
 
@@ -103,7 +104,7 @@ def test_full_lifecycle_writes_events_audit_outbox(
 
     resp = client.post("/v1/cases", json={"intake_report_id": intake["id"]}, headers=alarm)
     case = resp.json()["data"]
-    assert case["operational_status"] == "NEW_REPORT" and case["case_no"].startswith("MDS-")
+    assert case["operational_status"] == "NEW" and case["case_no"].startswith("MED-")
     assert datetime.fromisoformat(case["reported_at"]) == reported
     assert case["created_at"].endswith("Z") or case["created_at"].endswith("+00:00")
 
@@ -111,32 +112,29 @@ def test_full_lifecycle_writes_events_audit_outbox(
     steps: list[dict[str, Any]] = [
         {"action": "VERIFY_VESSEL", "vessel_id": str(vessel)},
         {"action": "CLAIM"},
-        {"action": "CHANGE_PRIORITY", "priority_code": "RED", "reason": "Memburuk"},
-        {"action": "MARK_READY"},
-        {"action": "RESUME", "reason": "Pasien kembali mengeluh"},
-        {"action": "MARK_READY"},
-        {"action": "CLOSE", "reason": "Selesai", "follow_up": "Kontrol di pelabuhan berikut"},
+        {"action": "RESOLVE"},
+        {"action": "CLOSE", "reason": "Selesai, kontrol di pelabuhan berikut"},
         {"action": "REOPEN", "reason": "Gejala muncul lagi"},
     ]
     for step in steps:
         r = _act(client, alarm, cid, **step)
         assert r.status_code == 200, (step, r.json())
     final = r.json()["data"]
-    assert final["operational_status"] == "IN_PROGRESS" and final["priority_code"] == "RED"
+    assert final["operational_status"] == "ASSIGNED" and final["workflow"] == "ALARM_REVIEW"
     assert final["pic"] is not None and final["vessel"]["id"] == str(vessel)
 
     events = client.get(f"/v1/cases/{cid}/events", headers=alarm).json()["data"]
     assert [e["event_type"] for e in events] == ["CREATE"] + [s["action"] for s in steps]
     case_uuid = uuid.UUID(cid)
     audits = db.scalars(select(AuditEvent.action).where(AuditEvent.entity_id == case_uuid)).all()
-    assert "CASE_CLAIM" in audits and "CASE_CLOSE" in audits
+    assert "CLAIM_CASE" in audits and "CLOSE_CASE" in audits
     outbox = db.scalars(select(OutboxEvent.event_type).where(OutboxEvent.aggregate_id == case_uuid))
     assert "case.claim" in outbox.all()
 
 
 def test_create_case_with_vessel_and_claim(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
     case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
-    assert case["operational_status"] == "IN_PROGRESS" and case["pic"] is not None
+    assert case["operational_status"] == "ASSIGNED" and case["pic"] is not None
 
 
 def test_event_at_separate_from_entered_at(
@@ -167,7 +165,7 @@ def test_invalid_transition_and_reason_required(
     client: TestClient, alarm: H, vessel: uuid.UUID
 ) -> None:
     case = _case(client, alarm, None)
-    assert _err(_act(client, alarm, case["id"], action="CLAIM")) == (422, "INVALID_TRANSITION")
+    assert _err(_act(client, alarm, case["id"], action="RESOLVE")) == (422, "INVALID_TRANSITION")
     _act(client, alarm, case["id"], action="VERIFY_VESSEL", vessel_id=str(vessel))
     _act(client, alarm, case["id"], action="CLAIM")
     assert _err(_act(client, alarm, case["id"], action="TAKEOVER")) == (422, "REASON_REQUIRED")
@@ -183,50 +181,18 @@ def test_claim_twice_is_409(client: TestClient, db: Session, vessel: uuid.UUID) 
     assert _err(_act(client, b, case["id"], action="CLAIM")) == (409, "CASE_ALREADY_CLAIMED")
 
 
-def test_takeover_moves_pic_and_mark_ready_only_by_pic(
-    client: TestClient, db: Session, vessel: uuid.UUID
-) -> None:
+def test_takeover_moves_pic(client: TestClient, db: Session, vessel: uuid.UUID) -> None:
     a, b = _auth(db, "ALARM_CENTER"), _auth(db, "ALARM_CENTER")
     case = _case(client, a, None, vessel_id=str(vessel), claim=True)
-    assert _err(_act(client, b, case["id"], action="MARK_READY")) == (403, "NOT_PIC")
     r = _act(client, b, case["id"], action="TAKEOVER", reason="Serah terima shift")
     assert r.status_code == 200 and r.json()["data"]["pic"]["id"] != case["pic"]["id"]
-    assert _act(client, b, case["id"], action="MARK_READY").status_code == 200
+    assert _act(client, b, case["id"], action="RESOLVE").status_code == 200
 
 
-def test_mark_ready_blocked_by_active_doctor_and_medevac(
-    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
-) -> None:
+def test_close_requires_closure_notes(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
     case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
-    uid, _ = _scope(db, "DOCTOR", None)
-    db.execute(text("INSERT INTO doctor_profiles (user_id) VALUES (:u)"), {"u": uid})
-    db.execute(
-        text("INSERT INTO doctor_assignments (case_id, doctor_id, assigned_by, assigned_at) "
-             "VALUES (:c, :d, :d, now())"), {"c": case["id"], "d": uid},
-    )  # fmt: skip
-    assert _err(_act(client, alarm, case["id"], action="MARK_READY")) == (
-        422, "CONSULTATION_ACTIVE",
-    )  # fmt: skip
-    db.execute(text("UPDATE doctor_assignments SET status = 'COMPLETED' WHERE case_id = :c"),
-               {"c": case["id"]})  # fmt: skip
-    db.execute(text("INSERT INTO medevac_requests (case_id, recommended_by) VALUES (:c, :d)"),
-               {"c": case["id"], "d": uid})  # fmt: skip
-    assert _err(_act(client, alarm, case["id"], action="MARK_READY")) == (422, "MEDEVAC_RUNNING")
-
-
-def test_unknown_priority_rejected(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
-    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
-    r = _act(client, alarm, case["id"], action="CHANGE_PRIORITY", priority_code="PURPLE",
-             reason="x")  # fmt: skip
-    assert _err(r) == (422, "VALIDATION_ERROR")
-
-
-def test_close_requires_follow_up(client: TestClient, alarm: H, vessel: uuid.UUID) -> None:
-    case = _case(client, alarm, None, vessel_id=str(vessel), claim=True)
-    _act(client, alarm, case["id"], action="MARK_READY")
-    assert _err(_act(client, alarm, case["id"], action="CLOSE", reason="ok")) == (
-        422, "VALIDATION_ERROR",
-    )  # fmt: skip
+    _act(client, alarm, case["id"], action="RESOLVE")
+    assert _err(_act(client, alarm, case["id"], action="CLOSE")) == (422, "REASON_REQUIRED")
 
 
 def test_intake_cannot_be_linked_twice(client: TestClient, alarm: H) -> None:
@@ -367,7 +333,7 @@ def test_list_filters_and_cursor(client: TestClient, db: Session, alarm: H) -> N
     assert sorted(got) == sorted(c["id"] for c in made) and len(set(got)) == 3
     assert page2["meta"]["next_cursor"] is None
 
-    waiting = client.get("/v1/cases?status=AWAITING_PIC", headers=scoped).json()["data"]
+    waiting = client.get("/v1/cases?status=NEW", headers=scoped).json()["data"]
     assert {c["id"] for c in waiting} == {made[1]["id"], made[2]["id"]}
     assert _err(client.get("/v1/cases?cursor=bad", headers=scoped)) == (422, "VALIDATION_ERROR")
 
@@ -423,8 +389,8 @@ def test_parallel_claim_one_wins(engine: Engine) -> None:
         v = _vessel(c)
         actors = [_scope(c, "ALARM_CENTER", None) for _ in range(2)]
         creator = actors[0][0]
-        cid = c.execute(text("INSERT INTO cases (vessel_id, operational_status, created_by) "
-                             "VALUES (:v, 'AWAITING_PIC', :u) RETURNING id"),
+        cid = c.execute(text("INSERT INTO cases (vessel_id, created_by, workflow, submitted_at) "
+                             "VALUES (:v, :u, 'ALARM_REVIEW', now()) RETURNING id"),
                         {"v": v, "u": creator}).scalar_one()  # fmt: skip
 
     barrier = threading.Barrier(2)
@@ -465,9 +431,9 @@ def test_closed_at_stops_the_duration_and_reopen_restarts_it(
     assert case["closed_at"] is None
     assert client.get(f"/v1/cases/{cid}", headers=alarm).json()["data"]["closed_at"] is None
 
-    _act(client, alarm, cid, action="MARK_READY")
+    _act(client, alarm, cid, action="RESOLVE")
     closed_at = datetime.now(UTC) - timedelta(minutes=3)  # operator reports it closed 3 min ago
-    r = _act(client, alarm, cid, action="CLOSE", reason="Selesai", follow_up="Kontrol",
+    r = _act(client, alarm, cid, action="CLOSE", reason="Selesai",
              event_at=closed_at.isoformat(), time_source="REPORTED")  # fmt: skip
     assert r.status_code == 200
     # The CLOSE response itself already carries the stop time, not the pre-close value.
@@ -482,8 +448,8 @@ def test_closed_at_stops_the_duration_and_reopen_restarts_it(
     assert client.get(f"/v1/cases/{cid}", headers=alarm).json()["data"]["closed_at"] is None
 
     # Closing a second time uses the latest CLOSE, not the first one.
-    _act(client, alarm, cid, action="MARK_READY")
-    _act(client, alarm, cid, action="CLOSE", reason="Selesai lagi", follow_up="Kontrol")
+    _act(client, alarm, cid, action="RESOLVE")
+    _act(client, alarm, cid, action="CLOSE", reason="Selesai lagi")
     second = client.get(f"/v1/cases/{cid}", headers=alarm).json()["data"]["closed_at"]
     assert datetime.fromisoformat(second) > closed_at
 
@@ -605,3 +571,314 @@ def test_list_does_not_carry_the_position(client: TestClient, alarm: H, vessel: 
     _case(client, alarm, None, vessel_id=str(vessel))
     row = client.get("/v1/cases?limit=1", headers=alarm).json()["data"][0]
     assert "position" not in row
+
+
+# ---------------------------------------------------------------- Lapor Cepat (Site Medic)
+
+
+def _quick(**over: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "channel": "QUICK_REPORT",
+        "condition": "NEEDS_DOCTOR",
+        "incident_types": ["INJURY"],
+        "complaint": "Sintetis: jatuh dari tangga",
+        "callback_phone": "+62-000-1",
+    }
+    return {**body, **over}
+
+
+def _key(h: H) -> H:
+    return {**h, "Idempotency-Key": str(uuid.uuid4())}
+
+
+def test_several_incident_types_are_stored_and_returned_sorted(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic = _key(_auth(db, "SITE_MEDIC", vessel))
+    r = client.post(
+        "/v1/intake-reports",
+        json=_quick(incident_types=["POISONING", "INJURY", "POISONING"]),
+        headers=medic,
+    )
+    assert r.status_code == 201
+    assert r.json()["data"]["incident_types"] == ["INJURY", "POISONING"]  # deduplicated, ordered
+    stored = db.scalar(
+        text("SELECT incident_types FROM intake_reports WHERE id = :i"),
+        {"i": r.json()["data"]["id"]},
+    )
+    assert stored == ["INJURY", "POISONING"]
+
+
+def test_idempotent_replay_ignores_the_order_the_boxes_were_ticked(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic = _key(_auth(db, "SITE_MEDIC", vessel))
+    a = client.post(
+        "/v1/intake-reports", json=_quick(incident_types=["INJURY", "ILLNESS"]), headers=medic
+    )
+    b = client.post(
+        "/v1/intake-reports", json=_quick(incident_types=["ILLNESS", "INJURY"]), headers=medic
+    )
+    assert a.status_code == 201 and b.status_code == 200
+    assert a.json()["data"]["id"] == b.json()["data"]["id"]
+    c = client.post("/v1/intake-reports", json=_quick(incident_types=["ILLNESS"]), headers=medic)
+    assert _err(c) == (409, "DUPLICATE_REQUEST")  # a different set under the same key
+
+
+def test_no_incident_type_is_allowed_and_unknown_codes_are_not(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic = _auth(db, "SITE_MEDIC", vessel)
+    ok = client.post("/v1/intake-reports", json=_quick(incident_types=[]), headers=_key(medic))
+    assert ok.status_code == 201 and ok.json()["data"]["incident_types"] == []
+    bad = client.post(
+        "/v1/intake-reports", json=_quick(incident_types=["FIRE"]), headers=_key(medic)
+    )
+    assert _err(bad) == (422, "VALIDATION_ERROR")
+
+
+def test_db_rejects_an_unknown_incident_type_even_if_the_api_is_bypassed(db: Session) -> None:
+    uid, _ = _scope(db, "SITE_MEDIC", None)
+    with pytest.raises(Exception, match="ck_intake_reports_incident_types"):
+        db.execute(
+            text(
+                "INSERT INTO intake_reports "
+                "(channel, reported_at, received_at, time_source, entered_by, incident_types) "
+                "VALUES ('QUICK_REPORT', now(), now(), 'SYSTEM', :u, ARRAY['FIRE'])"
+            ),
+            {"u": uid},
+        )
+
+
+def test_quick_report_needs_a_condition(client: TestClient, db: Session, vessel: uuid.UUID) -> None:
+    medic = _auth(db, "SITE_MEDIC", vessel)
+    r = client.post("/v1/intake-reports", json=_quick(condition=None), headers=_key(medic))
+    assert _err(r) == (422, "VALIDATION_ERROR")
+    # A phone call logged by Alarm Center may still leave it open (operator asks later).
+    phone = client.post(
+        "/v1/intake-reports",
+        json={"channel": "PHONE", "complaint": "x"},
+        headers=_auth(db, "ALARM_CENTER"),
+    )
+    assert phone.status_code == 201
+
+
+def test_incident_time_cannot_be_in_the_future_and_is_kept_apart_from_sending_time(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic = _auth(db, "SITE_MEDIC", vessel)
+    future = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    assert _err(
+        client.post("/v1/intake-reports", json=_quick(incident_at=future), headers=_key(medic))
+    ) == (
+        422,
+        "VALIDATION_ERROR",
+    )
+    earlier = datetime.now(UTC) - timedelta(minutes=40)
+    r = client.post(
+        "/v1/intake-reports", json=_quick(incident_at=earlier.isoformat()), headers=_key(medic)
+    )
+    data = r.json()["data"]
+    assert datetime.fromisoformat(data["incident_at"]) == earlier  # when it happened
+    assert datetime.fromisoformat(data["received_at"]) > earlier  # when the server got it
+
+
+def test_site_medic_report_lands_in_the_alarm_center_queue_as_unlinked(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    medic = _key(_auth(db, "SITE_MEDIC", vessel))
+    sent = client.post("/v1/intake-reports", json=_quick(), headers=medic).json()["data"]
+    queue = client.get("/v1/intake-reports?unlinked=true&limit=100", headers=alarm).json()["data"]
+    row = next(r for r in queue if r["id"] == sent["id"])
+    assert row["vessel"]["id"] == str(vessel) and row["condition"] == "NEEDS_DOCTOR"
+    assert (
+        row["incident_types"] == ["INJURY"] and row["case_id"] is None
+    )  # Alarm Center opens the case
+
+
+# ---------------------------------------------------------------- Lapor Cepat CRUD (SPEC §15)
+
+
+def _medic_report(client: TestClient, db: Session, vessel: uuid.UUID) -> tuple[H, dict[str, Any]]:
+    medic = _auth(db, "SITE_MEDIC", vessel)
+    r = client.post("/v1/intake-reports", json=_quick(patient_hint="Agus"), headers=_key(medic))
+    assert r.status_code == 201, r.json()
+    return medic, r.json()["data"]
+
+
+def test_report_has_a_number_reporter_and_patient_in_the_alarm_center_queue(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    _, sent = _medic_report(client, db, vessel)
+    assert re.fullmatch(r"LPR-\d{4}-\d{6,}", sent["report_no"])
+    queue = client.get("/v1/intake-reports?limit=100", headers=alarm).json()["data"]
+    row = next(r for r in queue if r["id"] == sent["id"])
+    assert row["report_no"] == sent["report_no"]
+    assert row["patient_hint"] == "Agus" and row["reporter"]["full_name"] == "[Petugas]"
+    other = client.post(
+        "/v1/intake-reports", json=_quick(), headers=_key(_auth(db, "SITE_MEDIC", vessel))
+    )
+    assert other.json()["data"]["report_no"] != sent["report_no"]  # unique
+
+
+def test_report_no_is_unique_and_formatted_in_the_db(db: Session) -> None:
+    uid, _ = _scope(db, "SITE_MEDIC", None)
+    with pytest.raises(Exception, match="ck_intake_reports_report_no"):
+        db.execute(
+            text("INSERT INTO intake_reports (report_no, channel, reported_at, received_at, "
+                 "time_source, entered_by) VALUES ('X-1', 'PHONE', now(), now(), 'SYSTEM', :u)"),
+            {"u": uid},
+        )  # fmt: skip
+
+
+def test_reporter_lists_reads_and_edits_own_report(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic, sent = _medic_report(client, db, vessel)
+    mine = client.get("/v1/intake-reports/mine", headers=medic).json()["data"]
+    assert [r["id"] for r in mine] == [sent["id"]]
+    assert client.get(f"/v1/intake-reports/{sent['id']}", headers=medic).status_code == 200
+
+    r = client.put(
+        f"/v1/intake-reports/{sent['id']}",
+        json={"complaint": "Sintetis: nyeri bertambah", "incident_types": ["ILLNESS", "INJURY"]},
+        headers=medic,
+    )
+    data = r.json()["data"]
+    assert r.status_code == 200 and data["edited_at"] is not None
+    assert data["complaint"] == "Sintetis: nyeri bertambah"
+    assert data["incident_types"] == ["ILLNESS", "INJURY"]
+    assert data["reported_at"] == sent["reported_at"] and data["channel"] == "QUICK_REPORT"
+    audit = db.scalars(
+        select(AuditEvent).where(
+            AuditEvent.entity_id == uuid.UUID(sent["id"]), AuditEvent.action == "INTAKE_UPDATED"
+        )
+    ).one()
+    assert audit.details == {"fields": ["complaint", "incident_types"]}  # names, never content
+
+
+def test_edit_rules(client: TestClient, db: Session, alarm: H, vessel: uuid.UUID) -> None:
+    medic, sent = _medic_report(client, db, vessel)
+    url = f"/v1/intake-reports/{sent['id']}"
+    assert _err(client.put(url, json={"condition": None}, headers=medic)) == (
+        422, "VALIDATION_ERROR",
+    )  # fmt: skip
+    assert _err(client.put(url, json={"complaint": "  "}, headers=medic)) == (
+        422, "VALIDATION_ERROR",
+    )  # fmt: skip
+    future = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    assert _err(client.put(url, json={"incident_at": future}, headers=medic)) == (
+        422, "VALIDATION_ERROR",
+    )  # fmt: skip
+    # Another Site Medic on the same vessel cannot see it; Alarm Center sees but cannot edit.
+    stranger = _auth(db, "SITE_MEDIC", vessel)
+    assert _err(client.get(url, headers=stranger)) == (404, "NOT_FOUND")
+    assert client.get(url, headers=alarm).status_code == 200
+    assert _err(client.put(url, json={"complaint": "x"}, headers=alarm)) == (403, "NOT_REPORTER")
+    # Once Alarm Center opens a case, the report is frozen.
+    client.post("/v1/cases", json={"intake_report_id": sent["id"]}, headers=alarm)
+    assert _err(client.put(url, json={"complaint": "x"}, headers=medic)) == (
+        409, "INTAKE_ALREADY_LINKED",
+    )  # fmt: skip
+    assert _err(client.post(f"{url}/cancel", json={"reason": "x"}, headers=medic)) == (
+        409, "INTAKE_ALREADY_LINKED",
+    )  # fmt: skip
+
+
+def test_cancel_keeps_the_row_and_removes_it_from_the_queue(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    medic, sent = _medic_report(client, db, vessel)
+    url = f"/v1/intake-reports/{sent['id']}"
+    assert _err(client.post(f"{url}/cancel", json={"reason": ""}, headers=medic))[0] == 422
+    r = client.post(f"{url}/cancel", json={"reason": "Laporan ganda"}, headers=medic)
+    assert r.status_code == 200 and r.json()["data"]["cancel_reason"] == "Laporan ganda"
+    queue = client.get("/v1/intake-reports?limit=100", headers=alarm).json()["data"]
+    assert sent["id"] not in [q["id"] for q in queue]
+    assert client.get("/v1/intake-reports/mine", headers=medic).json()["data"][0]["cancelled_at"]
+    assert _err(client.put(url, json={"complaint": "x"}, headers=medic)) == (
+        409, "INTAKE_CANCELLED",
+    )  # fmt: skip
+    assert _err(client.post("/v1/cases", json={"intake_report_id": sent["id"]}, headers=alarm)) == (
+        409, "INTAKE_CANCELLED",
+    )  # fmt: skip
+
+
+def test_db_refuses_a_cancelled_report_linked_to_a_case(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    _, sent = _medic_report(client, db, vessel)
+    case = _case(client, alarm, None)
+    with pytest.raises(Exception, match="ck_intake_reports_cancel"):
+        db.execute(
+            text("UPDATE intake_reports SET cancelled_at = now(), cancelled_by = entered_by, "
+                 "cancel_reason = 'x', case_id = :c WHERE id = :i"),
+            {"c": case["id"], "i": sent["id"]},
+        )  # fmt: skip
+
+
+@pytest.mark.parametrize("role", ["DOCTOR", "ADMIN", "VIEWER", "PJ_KLINIK"])
+def test_only_reporters_use_report_crud(client: TestClient, db: Session, role: str) -> None:
+    h = _auth(db, role)
+    some = uuid.uuid4()
+    assert client.get("/v1/intake-reports/mine", headers=h).status_code == 403
+    assert client.get(f"/v1/intake-reports/{some}", headers=h).status_code == 403
+    assert client.put(f"/v1/intake-reports/{some}", json={}, headers=h).status_code == 403
+    assert (
+        client.post(
+            f"/v1/intake-reports/{some}/cancel", json={"reason": "x"}, headers=h
+        ).status_code
+        == 403
+    )
+
+
+def test_phone_report_carries_the_caller_name_separate_from_the_entering_operator(
+    client: TestClient, alarm: H, vessel: uuid.UUID
+) -> None:
+    """Main.html: "Nama pelapor" is who called, which is usually not the Alarm Center operator
+    typing the report (`entered_by`/`reporter`)."""
+    r = client.post(
+        "/v1/intake-reports",
+        json={
+            "channel": "PHONE",
+            "vessel_id": str(vessel),
+            "reporter_name": "Site Medic Hendra",
+            "callback_phone": "+62-000-1",
+            "complaint": "x",
+        },
+        headers=alarm,
+    )
+    assert r.status_code == 201
+    data = r.json()["data"]
+    assert data["reporter_name"] == "Site Medic Hendra"
+    assert (
+        data["reporter"]["full_name"] == "[Petugas]"
+    )  # entered_by stays the operator, not the caller
+
+
+def test_reporter_name_is_editable_like_other_report_fields(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    medic, sent = _medic_report(client, db, vessel)
+    r = client.put(
+        f"/v1/intake-reports/{sent['id']}",
+        json={"reporter_name": "Hendra Site Medic"},
+        headers=medic,
+    )
+    assert r.status_code == 200 and r.json()["data"]["reporter_name"] == "Hendra Site Medic"
+
+
+def test_report_carries_the_case_once_alarm_center_opens_one(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    """IntakeOut.case: so the UI can say "this report became case X" instead of the row just
+    moving in the list (frontend QuickReportPage toast)."""
+    medic, sent = _medic_report(client, db, vessel)
+    before = client.get(f"/v1/intake-reports/{sent['id']}", headers=medic).json()["data"]
+    assert before["case"] is None
+
+    opened = client.post("/v1/cases", json={"intake_report_id": sent["id"]}, headers=alarm).json()[
+        "data"
+    ]
+    after = client.get(f"/v1/intake-reports/{sent['id']}", headers=medic).json()["data"]
+    assert after["case"] == {"id": opened["id"], "case_no": opened["case_no"]}

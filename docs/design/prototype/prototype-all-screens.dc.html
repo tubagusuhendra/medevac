@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>MEDSA — Emergency Medical Incident Prototype</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@600;700&amp;family=JetBrains+Mono:wght@600&amp;display=swap">
+<style>
+body{margin:0;background:#F1F7F5}
+button{font-family:inherit;cursor:pointer}
+button:disabled{cursor:not-allowed;opacity:.5}
+input,select,textarea{font-family:inherit}
+a{color:#0F5F58}a:hover{color:#0B4A45}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid #2563EB;outline-offset:2px}
+.f{width:100%;box-sizing:border-box;height:40px;border:1px solid #CFDDD8;border-radius:8px;padding:0 10px;font-size:14px;color:#0F172A;background:#fff}
+.f:disabled{background:#F4F7F6;color:#64748B}
+.ta{height:72px;padding:8px 10px;resize:vertical}
+.l{display:block;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#475569;margin-bottom:6px}
+.card{background:#fff;border:1px solid #DCE7E3;border-radius:14px}
+.kv{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #EEF3F1;font-size:13px}
+.kv dt{width:42%;color:#475569;margin:0}.kv dd{margin:0;font-weight:600;color:#0F172A}
+.todo{border:2px dashed #E5B53A;background:#FFFBEB;border-radius:12px;padding:14px 16px;font-size:13px;color:#713F12}
+</style>
+</helmet>
+<div style="min-height:100vh;font-family:Inter,system-ui,sans-serif;color:#0F172A;display:flex;flex-wrap:wrap;align-items:stretch">
+
+  <nav aria-label="Menu utama" style="flex:1 1 232px;max-width:100%;box-sizing:border-box;background:#EAF4F0;border-right:1px solid #D5E6E0;display:flex;flex-direction:column;gap:2px;padding:16px 10px">
+    <div style="display:flex;align-items:center;gap:10px;padding:0 8px 14px;border-bottom:1px solid #D5E6E0;margin-bottom:6px">
+      <div style="width:38px;height:38px;border-radius:10px;background:#0F5F58;color:#fff;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
+      <div><div style="font-family:'Space Grotesk',Inter,sans-serif;font-weight:700;font-size:17px">MEDSA</div><div style="font-size:10px;font-weight:600;letter-spacing:.12em;color:#475569">EMERGENCY OPS</div></div>
+    </div>
+    <sc-for list="{{nav}}" as="g" hint-placeholder-count="3">
+      <div style="font-size:10px;font-weight:600;letter-spacing:.14em;color:#475569;padding:14px 12px 6px">{{g.group}}</div>
+      <sc-for list="{{g.items}}" as="n" hint-placeholder-count="3">
+        <button type="button" onClick="{{ n.go }}" aria-current="{{ n.cur }}" style="display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:0 12px;border:0;border-radius:10px;text-align:left;font-size:14px;font-weight:{{n.fw}};background:{{n.bg}};color:{{n.fg}}"><span style="flex:1">{{n.label}}</span><sc-if value="{{ n.hasBadge }}" hint-placeholder-val="{{ false }}"><span style="min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:999px;background:{{n.bBg}};color:{{n.bFg}};font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center">{{n.badge}}</span></sc-if></button>
+      </sc-for>
+    </sc-for>
+    <div style="flex:1;min-height:16px"></div>
+    <div style="font-size:11px;color:#475569;padding:8px 12px 0">v0.1 · MEDSA · {{caseCount}} cases tersimpan</div>
+  </nav>
+
+  <div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column">
+    <header style="display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px 20px;background:#fff;border-bottom:1px solid #DCE7E3">
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <div style="display:flex;align-items:center;gap:8px"><h1 style="margin:0;font-size:17px;font-weight:700">{{title}}</h1><span style="font-size:11px;font-weight:600;border:1px solid #CFDDD8;border-radius:6px;padding:1px 6px;color:#334155">OPS</span></div>
+        <div style="font-size:12px;color:#475569">Emergency medical incident coordination</div>
+      </div>
+      <div style="flex:1"></div>
+      <div style="font-size:13px;color:#334155">Kam, 03 Des · 21.50</div>
+      <div style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#14532D;border:1px solid #CFDDD8;padding:5px 10px;border-radius:999px"><span style="width:7px;height:7px;border-radius:999px;background:#16A34A" aria-hidden="true"></span>Systems nominal</div>
+      <div style="display:flex;align-items:center;gap:8px;border:1px solid #CFDDD8;border-radius:12px;padding:4px 10px 4px 4px">
+        <div style="width:32px;height:32px;border-radius:8px;background:#0F5F58;color:#fff;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center">{{user.ini}}</div>
+        <div style="font-size:13px;font-weight:600">{{user.name}}</div><span style="font-size:11px;font-weight:600;color:#0F5F58;background:#DDF3EC;padding:2px 6px;border-radius:6px">{{user.role}}</span>
+      </div>
+    </header>
+
+    <sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="margin:12px 20px 0;background:{{toastBg}};border:1px solid {{toastBd}};color:{{toastFg}};border-radius:10px;padding:10px 14px;font-size:14px;display:flex;flex-wrap:wrap;align-items:center;gap:10px"><b style="flex:1">{{toast}}</b><sc-if value="{{ toastGo }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ toastGo }}" style="height:34px;padding:0 12px;border:1px solid currentColor;background:#fff;color:inherit;border-radius:8px;font-size:13px;font-weight:600">{{toastLabel}}</button></sc-if><button type="button" onClick="{{ dismiss }}" aria-label="Tutup notifikasi" style="width:34px;height:34px;border:0;background:none;color:inherit;font-size:18px">×</button></div>
+    </sc-if>
+
+    <!-- ================= ROLES ================= -->
+    <sc-if value="{{ isRoles }}" hint-placeholder-val="{{ true }}">
+      <main style="max-width:1200px;width:100%;box-sizing:border-box;margin:0 auto;padding:28px 24px;display:flex;flex-direction:column;gap:22px">
+        <div>
+          <div style="font-size:11px;font-weight:600;letter-spacing:.14em;color:#475569">MEDSA · {{caseCount}} cases tersimpan</div>
+          <h2 style="margin:8px 0 8px;font-family:'Space Grotesk',Inter,sans-serif;font-size:40px;line-height:1.1">Enter as your<br><span style="color:#0F5F58">operational role</span></h2>
+          <p style="margin:0 0 14px;font-size:15px;color:#334155;max-width:640px">Satu Emergency Case Workspace untuk assessment lapangan, eskalasi klinis, dan koordinasi evakuasi — pilih peran untuk membuka workspace yang sesuai.</p>
+          <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600"><span style="border:1px solid #CFDDD8;border-radius:8px;padding:5px 10px;background:#fff">Site</span>→<span style="border:1px solid #CFDDD8;border-radius:8px;padding:5px 10px;background:#fff">Alarm</span>→<span style="border:1px solid #CFDDD8;border-radius:8px;padding:5px 10px;background:#fff">Doctor</span></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px"><h3 style="margin:0;font-size:17px;flex:1">Pilih role</h3><span style="font-size:12px;color:#475569">3 role dalam cakupan prototype</span></div>
+        <div style="font-size:13px;color:#334155;margin-top:-16px">Saat ini aktif: <b>{{user.role}}</b></div>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px">
+          <sc-for list="{{roleCards}}" as="r" hint-placeholder-count="3">
+            <div style="background:{{r.bg}};color:#fff;border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:12px;min-height:250px;box-shadow:{{r.ring}}">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start"><span style="width:44px;height:44px;border-radius:10px;background:rgba(255,255,255,.15);display:inline-flex;align-items:center;justify-content:center;font-weight:700">{{r.abbr}}</span><span style="text-align:right"><span style="display:block;font-family:'Space Grotesk',Inter,sans-serif;font-size:26px;font-weight:700">{{r.no}}</span><span style="font-size:10px;font-weight:600;letter-spacing:.14em">{{r.stage}}</span></span></div>
+              <div style="font-family:'Space Grotesk',Inter,sans-serif;font-size:22px;font-weight:700">{{r.name}}</div>
+              <div style="font-size:14px;line-height:1.5;opacity:.92;flex:1">{{r.desc}}</div>
+              <div style="border-top:1px solid rgba(255,255,255,.25);padding-top:12px;display:flex;align-items:flex-end;gap:8px"><span style="flex:1"><span style="display:block;font-size:10px;font-weight:600;letter-spacing:.12em;opacity:.8">SIGNED IN AS</span><b>{{r.user}}</b></span><button type="button" onClick="{{ r.enter }}" style="min-height:40px;padding:0 12px;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.1);color:#fff;border-radius:8px;font-size:13px;font-weight:600">{{r.btn}}</button></div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:13px;color:#475569"><span>Tiga role operasional tersedia. Data kasus tersimpan di browser.</span><button type="button" onClick="{{ reset }}" style="height:38px;padding:0 14px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-size:13px;font-weight:600;color:#0F172A">Reset data</button></div>
+      </main>
+    </sc-if>
+
+    <!-- ================= SITE MEDIC ================= -->
+    <sc-if value="{{ isSite }}" hint-placeholder-val="{{ false }}">
+      <main style="display:flex;flex-wrap:wrap;gap:16px;padding:16px 20px 96px;max-width:1480px;width:100%;box-sizing:border-box;margin:0 auto;align-items:flex-start">
+        <section aria-label="My cases" class="card" style="flex:1 1 260px;max-width:300px;min-width:0;overflow:hidden">
+          <div style="display:flex;align-items:center;gap:8px;padding:14px 14px 10px"><h2 style="margin:0;font-size:15px;flex:1">My cases</h2><span style="font-size:12px;background:#E2EEEA;color:#0F172A;padding:2px 8px;border-radius:999px;font-weight:700">{{sm.count}}</span></div>
+          <div role="group" aria-label="Filter kasus" style="display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 12px"><sc-for list="{{sm.chips}}" as="c" hint-placeholder-count="4"><button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height:32px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid {{c.bd}};background:{{c.bg}};color:{{c.fg}}">{{c.label}}</button></sc-for></div>
+          <ul style="list-style:none;margin:0;padding:0;border-top:1px solid #EEF3F1"><sc-for list="{{sm.rows}}" as="r" hint-placeholder-count="4"><li style="border-bottom:1px solid #EEF3F1"><button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="width:100%;text-align:left;border:0;border-left:4px solid {{r.edge}};background:{{r.rowBg}};padding:10px 12px;display:flex;flex-direction:column;gap:4px;color:#0F172A"><span style="display:flex;gap:6px;align-items:center;width:100%"><b style="flex:1;font-size:13px">{{r.name}}</b><span style="font-size:11px;font-weight:700;background:{{r.pBg}};color:{{r.pFg}};padding:1px 6px;border-radius:4px">{{r.priority}}</span></span><span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#475569">{{r.caseNumber}}</span><span style="display:flex;gap:6px;font-size:11px"><span style="background:{{r.sBg}};color:{{r.sFg}};padding:1px 6px;border-radius:999px;font-weight:600">{{r.statusLabel}}</span><span style="color:#475569">{{r.editLabel}}</span></span></button></li></sc-for></ul>
+        </section>
+
+        <section aria-label="Site Medic Workspace" style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px">
+            <div style="flex:1 1 320px">
+              <div style="font-size:12px;color:#334155">Field intake · <b>{{sm.mode}}</b> · {{sm.kind}}</div>
+              <h2 style="margin:6px 0 4px;font-family:'Space Grotesk',Inter,sans-serif;font-size:28px">Site Medic Workspace</h2>
+              <div style="font-size:14px;color:#334155">Buat Emergency Medical Assessment dari lapangan, lalu kirim ke Alarm Center.</div>
+            </div>
+            <button type="button" onClick="{{ newCase }}" style="height:42px;padding:0 16px;border:0;background:#0F5F58;color:#fff;border-radius:10px;font-size:14px;font-weight:600">+ New Emergency Case</button>
+          </div>
+          <sc-if value="{{ hasC }}" hint-placeholder-val="{{ true }}">
+            <div style="background:linear-gradient(135deg,#0B4A45,#0F6B60);color:#fff;border-radius:18px;padding:18px 20px 16px;display:flex;flex-direction:column;gap:14px">
+              <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start"><div style="flex:1 1 260px"><div style="font-size:10px;font-weight:600;letter-spacing:.14em;opacity:.8">EMERGENCY CASE</div><div style="font-family:'JetBrains Mono',monospace;font-size:26px;font-weight:600">{{c.caseNumber}}</div><div style="font-size:14px;opacity:.9">{{c.patientLine}}</div></div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap"><span style="background:{{c.sBg}};color:{{c.sFg}};padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600">{{c.statusLabel}}</span><span style="background:{{c.pBg}};color:{{c.pFg}};padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700">{{c.priorityLabel}}</span><span style="background:{{c.vBg}};color:{{c.vFg}};padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600">{{c.severity}}</span></div></div>
+              <ol aria-label="Workflow" style="list-style:none;margin:0;padding:8px;display:flex;flex-wrap:wrap;gap:4px;background:#fff;border-radius:10px"><sc-for list="{{steps}}" as="s" hint-placeholder-count="6"><li style="font-size:12px;font-weight:600;padding:6px 10px;border-radius:6px;background:{{s.bg}};color:{{s.fg}}">{{s.label}}</li></sc-for></ol>
+            </div>
+            <sc-if value="{{ sm.locked }}" hint-placeholder-val="{{ false }}"><div style="background:#FFF8E6;border:1px solid #F3D08A;color:#7C4A03;border-radius:10px;padding:10px 14px;font-size:13px">Case ini tidak dapat diedit (status: {{c.status}}).</div></sc-if>
+            <sc-if value="{{ sm.pending }}" hint-placeholder-val="{{ false }}"><div style="background:#FEF3C7;border:1px solid #F2D27A;color:#713F12;border-radius:10px;padding:12px 14px;font-size:14px"><b>Alarm Center meminta informasi tambahan.</b> {{c.review.notesForSiteMedic}} — lengkapi form lalu klik Submit to Alarm Center.</div></sc-if>
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px"><sc-for list="{{sm.meta}}" as="m" hint-placeholder-count="4"><div class="card" style="padding:10px 12px"><div class="l" style="margin:0">{{m.k}}</div><div style="font-size:15px;font-weight:600;margin-top:4px">{{m.v}}</div></div></sc-for></div>
+            <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start">
+              <div class="card" style="flex:1 1 360px;min-width:0;padding:16px">
+                <h3 style="margin:0 0 12px;font-size:15px">Patient / SAMPLE history</h3>
+                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px"><sc-for list="{{sm.sample}}" as="f" hint-placeholder-count="6"><div style="grid-column:{{f.col}};min-width:0"><label class="l" for="{{f.id}}">{{f.label}}</label><sc-if value="{{ f.isIn }}" hint-placeholder-val="{{ true }}"><input id="{{f.id}}" class="f" value="{{f.v}}" onChange="{{ f.ch }}" disabled="{{ f.ro }}"></sc-if><sc-if value="{{ f.isTa }}" hint-placeholder-val="{{ false }}"><textarea id="{{f.id}}" class="f ta" value="{{f.v}}" onChange="{{ f.ch }}" disabled="{{ f.ro }}"></textarea></sc-if><sc-if value="{{ f.isSel }}" hint-placeholder-val="{{ false }}"><select id="{{f.id}}" class="f" value="{{f.v}}" onChange="{{ f.ch }}" disabled="{{ f.ro }}"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.l}}</option></sc-for></select></sc-if></div></sc-for></div>
+              </div>
+              <div style="flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:10px">
+                <div class="todo"><b>TODO · Live Patient Monitor (grafik device)</b><br>Feed Contec HL7 / db_monitor: pilih bed, tile vital (HR, SpO₂, PR, RR, NIBP, T1, T2, ST, PVC, ABP, EtCO₂), waveform EKG/PLETH/RESP, daftar alarm, tombol "Pull into case". Badge LIVE / HYBRID. Menunggu integrasi perangkat.</div>
+                <div class="card" style="padding:14px 16px"><h3 style="margin:0 0 10px;font-size:15px">Vital sign (snapshot case)</h3><div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px"><sc-for list="{{c.vit}}" as="v" hint-placeholder-count="5"><div style="border:1px solid #E2EEEA;border-radius:8px;padding:8px"><div style="font-size:11px;font-weight:600;color:#475569">{{v.k}}</div><div style="font-size:18px;font-weight:700">{{v.v}}</div></div></sc-for></div><div style="font-size:12px;color:#475569;margin-top:8px">EKG 6 channel: {{c.ekg}}</div></div>
+              </div>
+            </div>
+            <div class="card" style="padding:16px"><h3 style="margin:0 0 12px;font-size:15px">GPS Location</h3>
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px"><sc-for list="{{sm.geo}}" as="f" hint-placeholder-count="6"><div style="grid-column:{{f.col}};min-width:0"><label class="l" for="{{f.id}}">{{f.label}}</label><sc-if value="{{ f.isIn }}" hint-placeholder-val="{{ true }}"><input id="{{f.id}}" class="f" value="{{f.v}}" onChange="{{ f.ch }}" disabled="{{ f.ro }}"></sc-if><sc-if value="{{ f.isSel }}" hint-placeholder-val="{{ false }}"><select id="{{f.id}}" class="f" value="{{f.v}}" onChange="{{ f.ch }}" disabled="{{ f.ro }}"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.l}}</option></sc-for></select></sc-if></div></sc-for></div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px"><button type="button" onClick="{{ sm.locate }}" disabled="{{ sm.ro }}" style="height:38px;padding:0 12px;border:0;background:#0F5F58;color:#fff;border-radius:8px;font-size:13px;font-weight:600">Ambil Lokasi Saat Ini</button><button type="button" disabled="{{ sm.ro }}" style="height:38px;padding:0 12px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-size:13px;font-weight:600;color:#0F172A">Input Manual</button><button type="button" disabled="{{ sm.ro }}" style="height:38px;padding:0 12px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-size:13px;font-weight:600;color:#0F172A">Refresh</button></div>
+              <div style="font-size:12px;color:#475569;margin-top:8px">Lokasi dari GPS handphone/browser. Jika tidak tersedia, gunakan IP location atau input manual.</div>
+            </div>
+            <div class="card" style="padding:16px"><h3 style="margin:0 0 12px;font-size:15px">Field Situation</h3>
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px"><sc-for list="{{sm.field}}" as="f" hint-placeholder-count="5"><div style="grid-column:{{f.col}};min-width:0"><label class="l" for="{{f.id}}">{{f.label}}</label><sc-if value="{{ f.isIn }}" hint-placeholder-val="{{ true }}"><input id="{{f.id}}" class="f" value="{{f.v}}" onChange="{{ f.ch }}" disabled="{{ f.ro }}"></sc-if><sc-if value="{{ f.isTa }}" hint-placeholder-val="{{ false }}"><textarea id="{{f.id}}" class="f ta" value="{{f.v}}" onChange="{{ f.ch }}" disabled="{{ f.ro }}"></textarea></sc-if></div></sc-for></div>
+            </div>
+            <div class="card" style="padding:16px"><h3 style="margin:0 0 12px;font-size:15px">Attachments</h3><div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" disabled="{{ sm.ro }}" style="height:40px;padding:0 14px;border:1px dashed #9FBFB6;background:#fff;border-radius:8px;font-size:13px;font-weight:600;color:#0F172A">Upload Foto</button><button type="button" disabled="{{ sm.ro }}" style="height:40px;padding:0 14px;border:1px dashed #9FBFB6;background:#fff;border-radius:8px;font-size:13px;font-weight:600;color:#0F172A">Upload Video</button><button type="button" disabled="{{ sm.ro }}" style="height:40px;padding:0 14px;border:1px dashed #9FBFB6;background:#fff;border-radius:8px;font-size:13px;font-weight:600;color:#0F172A">Upload Dokumen</button></div></div>
+            <div class="card" style="padding:16px"><h3 style="margin:0 0 8px;font-size:15px">Medical Work Log</h3>
+              <ol style="list-style:none;margin:0;padding:0"><sc-for list="{{c.wl}}" as="w" hint-placeholder-count="2"><li style="padding:8px 0;border-bottom:1px solid #EEF3F1;font-size:13px"><div style="font-size:12px;color:#475569">{{w.time}} · {{w.user}} · <b>{{w.type}}</b></div><div>{{w.notes}}</div></li></sc-for></ol>
+              <sc-if value="{{ c.noWl }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px;color:#475569">Belum ada work log.</div></sc-if>
+              <div style="display:flex;gap:8px;margin-top:10px"><label for="smwl" style="position:absolute;left:-9999px">Catatan work log</label><input id="smwl" class="f" placeholder="Tambahkan catatan work log..." value="{{wlDraft}}" onChange="{{ setWl }}"><button type="button" onClick="{{ addWlSite }}" style="height:40px;padding:0 14px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-size:13px;font-weight:600;color:#0F172A">Add</button></div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ noC }}" hint-placeholder-val="{{ false }}"><div class="card" style="padding:40px;text-align:center;color:#475569">Pilih case di My cases atau buat New Emergency Case.</div></sc-if>
+        </section>
+      </main>
+      <sc-if value="{{ hasC }}" hint-placeholder-val="{{ true }}">
+        <div style="position:sticky;bottom:0;background:#fff;border-top:1px solid #DCE7E3;padding:10px 20px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px">
+          <button type="button" disabled="{{ true }}" style="height:42px;padding:0 14px;border:1px solid #CFDDD8;background:#fff;border-radius:10px;font-size:14px;font-weight:600;color:#0F172A">Telemedicine (soon)</button>
+          <button type="button" onClick="{{ sm.save }}" disabled="{{ sm.ro }}" style="height:42px;padding:0 14px;border:1px solid #CFDDD8;background:#fff;border-radius:10px;font-size:14px;font-weight:600;color:#0F172A">Save Draft</button>
+          <sc-if value="{{ sm.canDelete }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ sm.del }}" style="height:42px;padding:0 14px;border:1px solid #F3B4B4;background:#fff;border-radius:10px;font-size:14px;font-weight:600;color:#B91C1C">Delete</button></sc-if>
+          <button type="button" onClick="{{ sm.submit }}" disabled="{{ sm.ro }}" style="height:42px;padding:0 18px;border:0;background:#0F5F58;color:#fff;border-radius:10px;font-size:14px;font-weight:600">Submit to Alarm Center</button>
+        </div>
+      </sc-if>
+    </sc-if>
+
+    <!-- ================= ALARM CENTER & DOCTOR ================= -->
+    <sc-if value="{{ isConsole }}" hint-placeholder-val="{{ false }}">
+      <sc-if value="{{ isAlarm }}" hint-placeholder-val="{{ false }}"><div style="margin:12px 20px 0;background:#0B3B37;color:#E2F3EE;border-radius:10px;padding:8px 14px;font-size:12px;display:flex;flex-wrap:wrap;gap:12px;align-items:center"><b>Live monitor</b><span style="background:#FDE68A;color:#713F12;padding:1px 6px;border-radius:4px;font-weight:700">TODO</span><span>Ringkasan device: jumlah klinik, bed, pasien, alarm aktif/unread, 3 alarm teratas, waktu sinkron — menunggu integrasi perangkat.</span></div></sc-if>
+      <main style="display:flex;flex-wrap:wrap;gap:16px;padding:12px 20px 24px;max-width:1480px;width:100%;box-sizing:border-box;margin:0 auto;align-items:flex-start">
+        <section aria-label="{{q.title}}" class="card" style="flex:1 1 300px;max-width:360px;min-width:0;overflow:hidden">
+          <div style="display:flex;align-items:center;gap:8px;padding:14px 14px 8px"><h2 style="margin:0;font-size:15px;flex:1">{{q.title}}</h2><span style="font-size:12px;background:#E2EEEA;padding:2px 8px;border-radius:999px;font-weight:700">{{q.count}}</span></div>
+          <div style="padding:0 14px 8px"><label for="qs" style="position:absolute;left:-9999px">Cari kasus</label><input id="qs" class="f" placeholder="Search name, case, site..." value="{{search}}" onChange="{{ setSearch }}"></div>
+          <sc-if value="{{ isAlarm }}" hint-placeholder-val="{{ false }}">
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:0 14px 8px">
+              <div><label for="qf" class="l">Filter</label><select id="qf" class="f" value="{{fStatus}}" onChange="{{ setFStatus }}"><sc-for list="{{q.statusOpts}}" as="o" hint-placeholder-count="5"><option value="{{o}}">{{o}}</option></sc-for></select></div>
+              <div><label for="qo" class="l">Sort</label><select id="qo" class="f" value="{{fSort}}" onChange="{{ setFSort }}"><option value="Priority">Sort: Priority</option><option value="Severity">Sort: Severity</option><option value="SLA">Sort: SLA</option><option value="Newest">Sort: Newest</option><option value="Oldest">Sort: Oldest</option></select></div>
+            </div>
+            <div role="group" aria-label="Filter cepat" style="display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 12px"><sc-for list="{{q.chips}}" as="c" hint-placeholder-count="4"><button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height:30px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:600;border:1px solid {{c.bd}};background:{{c.bg}};color:{{c.fg}}">{{c.label}} · {{c.n}}</button></sc-for></div>
+          </sc-if>
+          <ul style="list-style:none;margin:0;padding:6px 8px 8px;display:flex;flex-direction:column;gap:6px;border-top:1px solid #EEF3F1"><sc-for list="{{q.rows}}" as="r" hint-placeholder-count="5"><li><button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="width:100%;text-align:left;border:1px solid {{r.bd}};border-left:4px solid {{r.edge}};background:{{r.rowBg}};border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;color:#0F172A"><span style="display:flex;gap:6px;align-items:center;width:100%"><b style="font-size:14px">{{r.name}}</b><span style="font-size:11px;font-weight:700;background:{{r.pBg}};color:{{r.pFg}};padding:1px 6px;border-radius:4px">{{r.priority}}</span><span style="flex:1"></span><span style="font-size:11px;background:{{r.sBg}};color:{{r.sFg}};padding:2px 6px;border-radius:6px;font-weight:600">{{r.statusShort}}</span></span><span style="display:flex;gap:6px;font-size:11px;color:#475569;width:100%"><span style="font-family:'JetBrains Mono',monospace">{{r.caseNumber}}</span><span>· {{r.geo.siteName}}</span><span style="flex:1"></span><span style="color:{{r.breachFg}};font-weight:600">{{r.ago}}</span></span></button></li></sc-for></ul>
+          <sc-if value="{{ q.empty }}" hint-placeholder-val="{{ false }}"><div style="padding:24px 14px;font-size:13px;color:#475569;text-align:center">Tidak ada case untuk filter ini.</div></sc-if>
+        </section>
+
+        <section aria-label="Emergency Case workspace" style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:12px">
+          <sc-if value="{{ noW }}" hint-placeholder-val="{{ false }}"><div class="card" style="min-height:360px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;color:#334155"><div>{{q.empty2}}</div><sc-if value="{{ isDoctor }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ goAlarm }}" style="height:40px;padding:0 14px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-weight:600;color:#0F172A">Ke Alarm Center</button></sc-if></div></sc-if>
+          <sc-if value="{{ hasW }}" hint-placeholder-val="{{ true }}">
+            <div style="background:linear-gradient(135deg,#0B4A45,#0F6B60);color:#fff;border-radius:18px;overflow:hidden">
+              <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;padding:18px 20px 12px">
+                <div style="flex:1 1 280px;min-width:0"><div style="font-size:10px;font-weight:600;letter-spacing:.14em;opacity:.8">{{w.eyebrow}}</div><div style="font-family:'JetBrains Mono',monospace;font-size:12px;opacity:.85">{{c.caseNumber}}</div><div style="font-family:'Space Grotesk',Inter,sans-serif;font-size:26px;font-weight:700">{{c.patient.name}}</div><div style="font-size:13px;opacity:.9">{{c.geo.siteName}} · {{c.classification}} · Workflow {{c.workflow}}</div></div>
+                <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px"><div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end"><span style="background:{{c.pBg}};color:{{c.pFg}};padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700">{{c.priorityLabel}}</span><span style="background:{{c.vBg}};color:{{c.vFg}};padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600">{{c.severity}}</span><span style="background:{{c.sBg}};color:{{c.sFg}};padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600">{{c.statusLabel}}</span><span style="font-size:12px;opacity:.9;padding:3px 0">Doctor: {{c.doctorName}}</span></div>
+                  <sc-if value="{{ w.hasPrimary }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ w.primary }}" style="height:38px;padding:0 14px;border:0;background:#fff;color:#0B4A45;border-radius:8px;font-size:13px;font-weight:700">{{w.primaryLabel}}</button></sc-if><span style="font-size:11px;opacity:.8">Updated {{c.ago}}</span></div>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;padding:0 20px 12px"><sc-for list="{{c.slaChips}}" as="s" hint-placeholder-count="5"><span style="font-size:11px;font-weight:600;background:{{s.bg}};color:{{s.fg}};padding:3px 8px;border-radius:6px">{{s.label}}</span></sc-for></div>
+              <ol aria-label="Workflow" style="list-style:none;margin:0 20px 16px;padding:8px;display:flex;flex-wrap:wrap;gap:4px;background:#fff;border-radius:10px"><sc-for list="{{steps}}" as="s" hint-placeholder-count="6"><li style="font-size:12px;font-weight:600;padding:6px 10px;border-radius:6px;background:{{s.bg}};color:{{s.fg}}">{{s.label}}</li></sc-for></ol>
+            </div>
+
+            <div class="card">
+              <div role="tablist" aria-label="Tab kasus" style="display:flex;gap:2px;padding:0 10px;border-bottom:1px solid #E2EEEA;overflow-x:auto"><sc-for list="{{tabs}}" as="t" hint-placeholder-count="6"><button type="button" role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}" style="white-space:nowrap;min-height:44px;padding:0 12px;border:0;border-bottom:2px solid {{t.bd}};background:none;font-size:13px;font-weight:600;color:{{t.fg}}">{{t.label}}</button></sc-for></div>
+              <div style="padding:16px 18px">
+
+                <sc-if value="{{ T.kv }}" hint-placeholder-val="{{ true }}"><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px"><sc-for list="{{kvCards}}" as="k" hint-placeholder-count="2"><div style="border:1px solid #E2EEEA;border-radius:12px;padding:12px 14px;min-width:0"><h3 style="margin:0 0 6px;font-size:14px">{{k.title}}</h3><dl style="margin:0"><sc-for list="{{k.rows}}" as="r" hint-placeholder-count="6"><div class="kv"><dt>{{r.k}}</dt><dd>{{r.v}}</dd></div></sc-for></dl></div></sc-for></div></sc-if>
+
+                <sc-if value="{{ T.todoMon }}" hint-placeholder-val="{{ false }}"><div class="todo" style="margin-bottom:14px"><b>TODO · {{todoTitle}}</b><br>Grafik device (vital realtime, waveform EKG/PLETH/RESP, alarm) belum dibuat. Snapshot vital case tetap tampil di bawah.</div></sc-if>
+                <sc-if value="{{ T.vit }}" hint-placeholder-val="{{ false }}"><div style="border:1px solid #E2EEEA;border-radius:12px;padding:12px 14px;margin-bottom:14px"><h3 style="margin:0 0 8px;font-size:14px">Vital Sign &amp; EKG (case snapshot)</h3><div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px"><sc-for list="{{c.vit}}" as="v" hint-placeholder-count="5"><div style="border:1px solid #E2EEEA;border-radius:8px;padding:8px"><div style="font-size:11px;font-weight:600;color:#475569">{{v.k}}</div><div style="font-size:18px;font-weight:700">{{v.v}}</div></div></sc-for></div><div style="font-size:12px;color:#475569;margin-top:8px">EKG 6 channel: {{c.ekg}}</div></div></sc-if>
+
+                <sc-if value="{{ T.form }}" hint-placeholder-val="{{ false }}">
+                  <h3 style="margin:0 0 12px;font-size:15px">{{formTitle}}</h3>
+                  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px"><sc-for list="{{formFields}}" as="f" hint-placeholder-count="6"><div style="grid-column:{{f.col}};min-width:0"><label class="l" for="{{f.id}}">{{f.label}}</label><sc-if value="{{ f.isIn }}" hint-placeholder-val="{{ true }}"><input id="{{f.id}}" class="f" value="{{f.v}}" placeholder="{{f.ph}}" onChange="{{ f.ch }}" disabled="{{ f.ro }}"></sc-if><sc-if value="{{ f.isTa }}" hint-placeholder-val="{{ false }}"><textarea id="{{f.id}}" class="f ta" value="{{f.v}}" onChange="{{ f.ch }}" disabled="{{ f.ro }}"></textarea></sc-if><sc-if value="{{ f.isSel }}" hint-placeholder-val="{{ false }}"><select id="{{f.id}}" class="f" value="{{f.v}}" onChange="{{ f.ch }}" disabled="{{ f.ro }}"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.l}}</option></sc-for></select></sc-if></div></sc-for></div>
+                  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px"><sc-for list="{{formBtns}}" as="b" hint-placeholder-count="4"><button type="button" onClick="{{ b.run }}" disabled="{{ b.off }}" style="height:40px;padding:0 14px;border:1px solid {{b.bd}};background:{{b.bg}};color:{{b.fg}};border-radius:8px;font-size:13px;font-weight:600">{{b.label}}</button></sc-for></div>
+                  <sc-if value="{{ formHint }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:#475569;margin-top:10px">{{formHint}}</div></sc-if>
+                  <sc-if value="{{ T.map }}" hint-placeholder-val="{{ false }}"><div style="margin-top:14px;border:1px solid #E2EEEA;border-radius:12px;padding:14px"><h3 style="margin:0 0 8px;font-size:14px">Peta Lokasi Pasien</h3><div style="height:140px;border-radius:8px;background:#EAF4F0;display:flex;align-items:center;justify-content:center;font-size:13px;color:#475569">Peta lokasi pasien · Lat {{c.geo.lat}}, Lng {{c.geo.lng}}</div></div></sc-if>
+                </sc-if>
+
+                <sc-if value="{{ T.msg }}" hint-placeholder-val="{{ false }}"><div style="font-size:14px;color:#334155;padding:20px 0">{{tabMsg}}</div></sc-if>
+
+                <sc-if value="{{ T.table }}" hint-placeholder-val="{{ false }}"><h3 style="margin:0 0 10px;font-size:15px">{{tbl.title}}</h3><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;min-width:620px"><thead><tr style="text-align:left;color:#475569;font-size:11px;letter-spacing:.06em;text-transform:uppercase"><sc-for list="{{tbl.head}}" as="h" hint-placeholder-count="5"><th style="padding:8px 8px;font-weight:600">{{h}}</th></sc-for></tr></thead><tbody><sc-for list="{{tbl.rows}}" as="row" hint-placeholder-count="3"><tr style="border-top:1px solid #EEF3F1"><sc-for list="{{row}}" as="cell" hint-placeholder-count="5"><td style="padding:8px">{{cell}}</td></sc-for></tr></sc-for></tbody></table></div><sc-if value="{{ tbl.empty }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px;color:#475569;padding:10px 8px">{{tbl.emptyText}}</div></sc-if>
+                  <sc-if value="{{ T.addLog }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px"><label for="wlt" style="position:absolute;left:-9999px">Tipe log</label><select id="wlt" class="f" style="width:220px" value="{{wlType}}" onChange="{{ setWlType }}"><sc-for list="{{wlTypes}}" as="o" hint-placeholder-count="4"><option value="{{o}}">{{o}}</option></sc-for></select><label for="wln" style="position:absolute;left:-9999px">Catatan</label><input id="wln" class="f" style="flex:1;min-width:200px" placeholder="Catatan work log..." value="{{wlDraft}}" onChange="{{ setWl }}"><button type="button" onClick="{{ addWl }}" style="height:40px;padding:0 14px;border:0;background:#0F5F58;color:#fff;border-radius:8px;font-size:13px;font-weight:600">Add Work Log</button></div></sc-if>
+                </sc-if>
+
+                <sc-if value="{{ T.timeline }}" hint-placeholder-val="{{ false }}"><h3 style="margin:0 0 10px;font-size:15px">Timeline</h3><ol style="list-style:none;margin:0;padding:0 0 0 14px;border-left:2px solid #CFDDD8"><sc-for list="{{c.tl}}" as="e" hint-placeholder-count="3"><li style="padding:6px 0 10px 12px;font-size:13px"><div style="font-size:12px;color:#475569">{{e.time}} · {{e.user}}</div><div>{{e.message}}</div></li></sc-for></ol></sc-if>
+
+                <sc-if value="{{ T.report }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"><button type="button" style="height:38px;padding:0 12px;border:0;background:#0F5F58;color:#fff;border-radius:8px;font-size:13px;font-weight:600">Generate Final Report</button><button type="button" style="height:38px;padding:0 12px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-size:13px;font-weight:600;color:#0F172A">Download PDF</button><button type="button" style="height:38px;padding:0 12px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-size:13px;font-weight:600;color:#0F172A">Print Report</button></div><h3 style="margin:0 0 10px;font-size:16px">Final Case Report — {{c.caseNumber}}</h3><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px"><sc-for list="{{report}}" as="k" hint-placeholder-count="4"><div style="border:1px solid #E2EEEA;border-radius:10px;padding:10px 12px;min-width:0"><h4 style="margin:0 0 4px;font-size:13px">{{k.title}}</h4><dl style="margin:0"><sc-for list="{{k.rows}}" as="r" hint-placeholder-count="3"><div class="kv"><dt>{{r.k}}</dt><dd>{{r.v}}</dd></div></sc-for></dl></div></sc-for></div></sc-if>
+
+                <sc-if value="{{ T.exec }}" hint-placeholder-val="{{ false }}"><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px"><sc-for list="{{execKpi}}" as="k" hint-placeholder-count="8"><div style="border:1px solid #E2EEEA;border-radius:10px;padding:10px 12px"><div class="l" style="margin:0">{{k.l}}</div><div style="font-size:22px;font-weight:700">{{k.v}}</div></div></sc-for></div><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px"><sc-for list="{{execCharts}}" as="k" hint-placeholder-count="8"><div style="border:1px dashed #CFDDD8;border-radius:10px;padding:10px 12px;min-height:72px"><div style="font-size:12px;font-weight:600">{{k}}</div><div style="font-size:12px;color:#475569">Belum ada chart</div></div></sc-for></div></sc-if>
+              </div>
+            </div>
+          </sc-if>
+        </section>
+      </main>
+    </sc-if>
+
+    <!-- ================= MONITOR ================= -->
+    <sc-if value="{{ isMonitor }}" hint-placeholder-val="{{ false }}">
+      <main style="max-width:1440px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px">
+        <div style="display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px"><sc-for list="{{monKpi}}" as="k" hint-placeholder-count="8"><div class="card" style="padding:10px 12px"><div class="l" style="margin:0">{{k}}</div><div style="font-size:22px;font-weight:700;color:#94A3B8">—</div></div></sc-for></div>
+        <div class="todo" style="padding:22px"><b>TODO · Patient Monitor Dashboard (grafik device)</b><br>Bed board (cari pasien/ruang/klinik; filter All / Occupied / Alarm), Live bedside per bed, tile vital, waveform, alarm, HL7 log dari db_monitor. Dibangun setelah format HL7 Contec dan koneksi vendor tersedia.</div>
+      </main>
+    </sc-if>
+
+    <!-- ================= REPORTS ================= -->
+    <sc-if value="{{ isReports }}" hint-placeholder-val="{{ false }}">
+      <main style="max-width:1440px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px"><div style="flex:1"><div style="font-size:12px;color:#475569">Reporting</div><h2 style="margin:4px 0;font-family:'Space Grotesk',Inter,sans-serif;font-size:26px">Laporan Medical Incident</h2><div style="font-size:14px;color:#334155">KPI kasus, ops monitor, evakuasi, SLA, dan rujukan rumah sakit.</div></div><button type="button" style="height:40px;padding:0 12px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-weight:600;color:#0F172A">Export PDF</button><button type="button" style="height:40px;padding:0 12px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-weight:600;color:#0F172A">Export Excel</button><button type="button" style="height:40px;padding:0 12px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-weight:600;color:#0F172A">Print</button></div>
+        <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px"><sc-for list="{{rptKpi}}" as="k" hint-placeholder-count="7"><div class="card" style="padding:10px 12px"><div class="l" style="margin:0">{{k.l}}</div><div style="font-size:22px;font-weight:700">{{k.v}}</div></div></sc-for></div>
+        <sc-for list="{{rptTables}}" as="tb" hint-placeholder-count="2"><div class="card" style="padding:14px 16px"><h3 style="margin:0 0 10px;font-size:15px">{{tb.title}} <span style="color:#475569;font-weight:500">({{tb.n}})</span></h3><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px;min-width:900px"><thead><tr style="text-align:left;color:#475569;font-size:11px;text-transform:uppercase;letter-spacing:.05em"><sc-for list="{{tb.head}}" as="h" hint-placeholder-count="6"><th style="padding:8px 6px;font-weight:600">{{h}}</th></sc-for></tr></thead><tbody><sc-for list="{{tb.rows}}" as="row" hint-placeholder-count="3"><tr style="border-top:1px solid #EEF3F1"><sc-for list="{{row}}" as="cell" hint-placeholder-count="6"><td style="padding:8px 6px">{{cell}}</td></sc-for></tr></sc-for></tbody></table></div></div></sc-for>
+      </main>
+    </sc-if>
+
+    <!-- ================= ADMIN ================= -->
+    <sc-if value="{{ isAdmin }}" hint-placeholder-val="{{ false }}">
+      <main style="max-width:1440px;width:100%;box-sizing:border-box;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px"><div style="flex:1"><h2 style="margin:0 0 4px;font-family:'Space Grotesk',Inter,sans-serif;font-size:26px">Administrasi</h2><div style="font-size:14px;color:#334155">Master data dan live db_monitor (clinics, beds, users, thresholds).</div></div><button type="button" onClick="{{ reset }}" style="height:40px;padding:0 12px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;font-weight:600;color:#0F172A">Reset data kasus</button><button type="button" style="height:40px;padding:0 12px;border:0;background:#0F5F58;color:#fff;border-radius:8px;font-weight:600">Sync DB</button></div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"><sc-for list="{{admin}}" as="a" hint-placeholder-count="6"><section class="card" style="padding:14px 16px;border-style:{{a.border}}"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><h3 style="margin:0;font-size:15px;flex:1">{{a.t}}</h3><span style="font-size:11px;font-weight:700;padding:2px 6px;border-radius:4px;background:{{a.tagBg}};color:{{a.tagFg}}">{{a.tag}}</span></div><ul style="margin:0;padding:0 0 0 16px;font-size:13px;color:#334155"><sc-for list="{{a.items}}" as="i" hint-placeholder-count="2"><li style="padding:2px 0">{{i}}</li></sc-for></ul></section></sc-for></div>
+      </main>
+    </sc-if>
+
+    <p style="margin:auto 20px 16px;padding-top:12px;font-size:12px;color:#475569">Sistem ini merupakan platform pendukung koordinasi layanan medis darurat dan dokumentasi klinis. Seluruh keputusan medis tetap menjadi tanggung jawab tenaga medis yang berwenang.</p>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1400}}'>
+const DOCTORS = ['Dr. Andi Pratama, Sp.JP', 'Dr. Rina Mahendra, Sp.B', 'Dr. Faisal Hakim, Sp.EM', 'Dr. Maya Lestari, Sp.P'];
+const HOSPITALS = ['RS Pusat Pertamina', 'RS Premier Bintaro', 'RS Siloam', 'RSUD Terdekat', 'Klinik Site Terdekat'];
+const EVAC = ['Belum Dimulai', 'Menunggu Keputusan Klinis', 'Evakuasi Diminta', 'Aset Ditugaskan', 'Dalam Perjalanan', 'Pasien Dijemput', 'Tiba di Rumah Sakit', 'Serah Terima Selesai'];
+const COMPANIES = ['PT Pertamina Hulu Energi', 'PT Pertamina Drilling Services', 'PT Medco Energi', 'PT Chevron Pacific Indonesia', 'PT ExxonMobil Cepu Limited', 'Contractor / Subcontractor', 'Other'];
+const CLASSES = ['Trauma', 'Cardiac', 'Respiratory', 'Heat Stroke', 'Chemical Exposure', 'Burn Injury', 'Occupational Injury', 'Other'];
+const FACIL = ['Offshore', 'Onshore', 'Drilling Rig', 'Production Facility', 'Support Vessel', 'Remote Camp'];
+const LOCSRC = ['Browser GPS', 'Mobile Phone GPS', 'IP Location', 'Manual Input'];
+const DECISIONS = ['Resolve by Alarm Center', 'Request More Information', 'Escalate to Specialist Doctor', 'Proceed to Evacuation Coordination'];
+const STAGES = ['Assessment Masuk', 'Alarm Center Review', 'Clinical Decision', 'Evacuation Coordination', 'Hospital Handover', 'Closed'];
+const blankReview = () => ({ classification: '', priority: '', severity: '', caseType: '', decision: '', reviewNotes: '', escalationReason: '', assignedDoctor: '', notesForDoctor: '', notesForSiteMedic: '', closureNotes: '' });
+const blankClin = () => ({ clinicalNotes: '', remoteExam: '', diagnosisUtama: '', diagnosisBanding: '', riskLevel: '', emergencyClassification: '', medicationInstruction: '', dose: '', adminMethod: '', drugSafety: '', executionInstruction: '', monitoringInstruction: '', stabilizationInstruction: '', evacuationRecommendation: '', hospitalReferralRecommendation: '', priorityNotes: '', submitted: false });
+const blankEvac = (st) => ({ status: st || 'Belum Dimulai', type: '', from: '', to: '', hospital: '', hospitalContact: '', eta: '', pic: '', notes: '' });
+const mk = (o) => ({ source: 'Site Medic', createdBy: 'Budi Hartono', submitted: true, infoReturned: false, review: blankReview(), clinical: blankClin(), evacuation: blankEvac(), workLog: [], timeline: [], audit: [], ...o });
+const SEED = () => ([
+  mk({ caseNumber: 'MED-2026-000001', status: 'Escalated', workflow: 'Clinical Decision', priority: 'P1', severity: 'Kritis', classification: 'Trauma', created: '03 Des 2026, 20.29', ago: '28m lalu', sla: [12, -8, 18, 55, 115],
+    patient: { name: 'Ahmad Suryanto', employeeId: 'PTM-08421', company: 'PT Pertamina Hulu Energi', age: '34', hasAllergies: 'yes', allergies: 'Penicillin', hasMedications: 'no', medications: '', pastHistory: 'Hipertensi ringan', lastMeal: '07:30 - Nasi goreng', events: 'Terjatuh dari scaffolding ketinggian ±4m saat maintenance flare stack.' },
+    vital: { hr: '118', bp: '90/60', spo2: '93', rr: '26', temp: '36.8', ekg: ['ST elevation', 'Normal', 'Normal', 'Normal', 'Normal', 'Normal'] },
+    geo: { siteName: 'Offshore Platform Alpha', facilityType: 'Offshore', lat: '-5.4210', lng: '112.7834', accuracy: '8m', source: 'Browser GPS', timestamp: '03 Des 2026, 20.28' },
+    field: { time: '03/12/2026 20.20', condition: 'Angin kencang, deck basah', chronology: 'Pasien jatuh, sadar, nyeri dada dan tungkai.', envRisk: 'Ketinggian, angin', evacAccess: 'Helideck tersedia' },
+    review: { ...blankReview(), classification: 'Trauma', priority: 'P1', severity: 'Kritis', decision: 'Escalate to Specialist Doctor', assignedDoctor: DOCTORS[0], escalationReason: 'Curiga trauma toraks, hemodinamik tidak stabil.', reviewNotes: 'Case direview, priority P1 Kritis.' },
+    evacuation: blankEvac('Menunggu Keputusan Klinis'),
+    workLog: [{ time: '20.30', user: 'Budi Hartono', role: 'Site Medic', type: 'Assessment Update', notes: 'Assessment awal dikirim ke Alarm Center.' }, { time: '20.54', user: 'Maya Sari', role: 'Alarm Center', type: 'Alarm Center Review', notes: 'Case direview, priority P1 Kritis. Eskalasi ke Sp.JP.' }],
+    timeline: [{ time: '20.29', user: 'Budi Hartono', message: 'Emergency Case dibuat oleh Site Medic' }, { time: '20.54', user: 'Maya Sari', message: 'Case dieskalasi ke Dr. Andi Pratama, Sp.JP' }],
+    audit: [{ time: '20.40', user: 'Maya Sari', role: 'alarm-center', action: 'Claim Case', field: 'status', previous: 'New', next: 'Assigned' }, { time: '20.54', user: 'Maya Sari', role: 'alarm-center', action: 'Escalate', field: 'status', previous: 'Assigned', next: 'Escalated' }] }),
+  mk({ caseNumber: 'MED-2026-000002', status: 'New', workflow: 'Alarm Center Review', priority: 'P2', severity: 'Observasi', classification: 'Heat Stroke', created: '03 Des 2026, 20.59', ago: '37m lalu', sla: [-7, 15, -7, 23, 83],
+    patient: { name: 'Slamet Riyadi', employeeId: 'PTM-09112', company: 'PT Pertamina Drilling Services', age: '41', hasAllergies: 'no', allergies: '', hasMedications: 'no', medications: '', pastHistory: '-', lastMeal: '12:00 - Nasi campur', events: 'Bekerja di deck terbuka selama 4 jam, pingsan sesaat.' },
+    vital: { hr: '108', bp: '128/82', spo2: '97', rr: '20', temp: '38.9', ekg: ['Normal', 'Normal', 'Normal', 'Normal', 'Normal', 'Normal'] },
+    geo: { siteName: 'Drilling Rig Bravo', facilityType: 'Drilling Rig', lat: '-5.5120', lng: '112.9012', accuracy: '12m', source: 'Browser GPS', timestamp: '03 Des 2026, 20.59' },
+    field: { time: '03/12/2026 20.54', condition: 'Suhu ambient 38°C, humidity tinggi', chronology: 'Pasien mengeluh pusing, kemudian kolaps sesaat.', envRisk: 'Heat exposure', evacAccess: 'Helideck tersedia' },
+    timeline: [{ time: '20.59', user: 'Budi Hartono', message: 'Emergency Case dibuat oleh Site Medic' }] }),
+  mk({ caseNumber: 'MED-2026-000003', status: 'In Progress', workflow: 'Evacuation Coordination', priority: 'P1', severity: 'Kritis', classification: 'Cardiac', created: '03 Des 2026, 18.14', ago: '34m lalu', sla: [-20, -35, -10, 25, 65],
+    patient: { name: 'Hendra Wijaya', employeeId: 'PTM-07321', company: 'PT Medco Energi', age: '52', hasAllergies: 'no', allergies: '', hasMedications: 'yes', medications: 'Aspirin', pastHistory: 'Penyakit jantung koroner', lastMeal: '17:00 - Roti', events: 'Nyeri dada kiri menjalar ke lengan, keringat dingin.' },
+    vital: { hr: '124', bp: '150/95', spo2: '92', rr: '24', temp: '36.6', ekg: ['ST elevation', 'ST elevation', 'Normal', 'Normal', 'Normal', 'Normal'] },
+    geo: { siteName: 'Production Facility Delta', facilityType: 'Production Facility', lat: '-6.1102', lng: '113.2201', accuracy: '10m', source: 'Mobile Phone GPS', timestamp: '03 Des 2026, 18.13' },
+    field: { time: '03/12/2026 18.05', condition: 'Indoor control room', chronology: 'Nyeri dada saat shift malam.', envRisk: '-', evacAccess: 'Jalan darat 40 menit' },
+    review: { ...blankReview(), classification: 'Cardiac', priority: 'P1', severity: 'Kritis', decision: 'Escalate to Specialist Doctor', assignedDoctor: DOCTORS[0] },
+    clinical: { ...blankClin(), diagnosisUtama: 'STEMI anterior', riskLevel: 'High', emergencyClassification: 'Immediate', medicationInstruction: 'Aspirin loading', dose: '320 mg', adminMethod: 'Kunyah', evacuationRecommendation: 'Evakuasi segera ke RS dengan cath lab.', submitted: true },
+    evacuation: { ...blankEvac('Dalam Perjalanan'), type: 'Ambulans', from: 'Production Facility Delta', to: 'RS Pusat Pertamina', hospital: 'RS Pusat Pertamina', hospitalContact: 'IGD · [nomor]', eta: '22.20', pic: 'Maya Sari' },
+    timeline: [{ time: '18.14', user: 'Budi Hartono', message: 'Emergency Case dibuat oleh Site Medic' }, { time: '19.40', user: 'Dr. Andi Pratama', message: 'Clinical Decision dikirim' }, { time: '21.04', user: 'Maya Sari', message: 'Evakuasi: Dalam Perjalanan' }] }),
+  mk({ caseNumber: 'MED-2026-000004', status: 'Resolved', workflow: 'Hospital Handover', priority: 'P3', severity: 'Observasi', classification: 'Occupational Injury', created: '02 Des 2026, 23.40', ago: '20j lalu', sla: [999, 999, 999, 999, 999],
+    patient: { name: 'Rudi Prasetyo', employeeId: 'PTM-05510', company: 'Contractor / Subcontractor', age: '29', hasAllergies: 'no', allergies: '', hasMedications: 'no', medications: '', pastHistory: '-', lastMeal: '20:00', events: 'Tangan kiri terjepit pintu palka.' },
+    vital: { hr: '88', bp: '122/80', spo2: '99', rr: '18', temp: '36.7', ekg: ['Normal', 'Normal', 'Normal', 'Normal', 'Normal', 'Normal'] },
+    geo: { siteName: 'Support Vessel Merdeka', facilityType: 'Support Vessel', lat: '-5.3000', lng: '112.6000', accuracy: '15m', source: 'Manual Input', timestamp: '02 Des 2026, 23.38' },
+    field: { time: '02/12/2026 23.30', condition: 'Laut tenang', chronology: 'Terjepit saat menutup palka.', envRisk: '-', evacAccess: 'Sandar di pelabuhan' },
+    evacuation: { ...blankEvac('Serah Terima Selesai'), type: 'Marine Vessel', hospital: 'RSUD Terdekat' } }),
+  mk({ caseNumber: 'MED-2026-000005', status: 'Closed', workflow: 'Closed', priority: 'P4', severity: 'Stabil', classification: 'Other', created: '01 Des 2026, 10.12', ago: '2h lalu', sla: [999, 999, 999, 999, 999],
+    patient: { name: 'Yusuf Pranata', employeeId: 'PTM-06601', company: 'PT Pertamina Hulu Energi', age: '45', hasAllergies: 'no', allergies: '', hasMedications: 'no', medications: '', pastHistory: '-', lastMeal: '07:00', events: 'Pusing ringan setelah kurang tidur.' },
+    vital: { hr: '76', bp: '118/76', spo2: '99', rr: '16', temp: '36.5', ekg: ['Normal', 'Normal', 'Normal', 'Normal', 'Normal', 'Normal'] },
+    geo: { siteName: 'Remote Camp Mahakam', facilityType: 'Remote Camp', lat: '-0.5000', lng: '117.1500', accuracy: '20m', source: 'IP Location', timestamp: '01 Des 2026, 10.10' },
+    field: { time: '01/12/2026 10.00', condition: 'Cerah', chronology: 'Keluhan ringan.', envRisk: '-', evacAccess: 'Jalan darat' },
+    review: { ...blankReview(), decision: 'Resolve by Alarm Center', closureNotes: 'Istirahat, observasi oleh Site Medic.' } })
+]);
+const PRI = { P1: ['P1 Critical', '#DC2626', '#FFFFFF', '#DC2626'], P2: ['P2 High', '#EA580C', '#FFFFFF', '#EA580C'], P3: ['P3 Medium', '#FACC15', '#422006', '#EAB308'], P4: ['P4 Low', '#CBD5E1', '#1E293B', '#94A3B8'] };
+const SEV = { Kritis: ['#FEE2E2', '#B91C1C'], Observasi: ['#FEF3C7', '#92400E'], Stabil: ['#DCFCE7', '#166534'] };
+const STC = { 'New': ['#DBEAFE', '#1E40AF'], 'Assigned': ['#EDE9FE', '#5B21B6'], 'Pending Information': ['#FEF3C7', '#92400E'], 'Info Returned': ['#CCFBF1', '#115E59'], 'Escalated': ['#FEE2E2', '#B91C1C'], 'In Progress': ['#FEF9C3', '#854D0E'], 'Resolved': ['#DCFCE7', '#166534'], 'Closed': ['#E2E8F0', '#334155'] };
+const Ma = (st, wf) => ({ 'New': 'Assessment Masuk', 'Pending Information': 'Assessment Masuk', 'Assigned': 'Alarm Center Review', 'Escalated': 'Clinical Decision', 'In Progress': wf === 'Hospital Handover' ? 'Hospital Handover' : 'Evacuation Coordination', 'Resolved': (wf === 'Assessment Masuk' || wf === 'Alarm Center Review') ? 'Alarm Center Review' : 'Hospital Handover', 'Closed': 'Closed' }[st] || wf);
+const getP = (o, p) => p.split('.').reduce((a, k) => (a == null ? '' : a[k]), o);
+const setP = (o, p, v) => { const ks = p.split('.'); const r = { ...o }; let cur = r; for (let i = 0; i < ks.length - 1; i++) { cur[ks[i]] = { ...cur[ks[i]] }; cur = cur[ks[i]]; } cur[ks[ks.length - 1]] = v; return r; };
+let CLOCK = 51;
+const now = () => '21.' + String((CLOCK = (CLOCK + 1) % 60)).padStart(2, '0');
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { screen: 'roles', role: 'site', cases: SEED(), sel: { site: 'MED-2026-000001', alarm: null, doctor: null }, smChip: 'All', fStatus: 'All', fSort: 'Priority', quick: null, search: '', tab: { alarm: 'Summary', doctor: 'Patient Summary' }, toast: null, toastKind: 'ok', toastTo: null, wlDraft: '', wlType: 'Alarm Center Review' };
+  }
+  who() { return { site: ['Budi Hartono', 'Site Medic', 'site-medic'], alarm: ['Maya Sari', 'Alarm Center', 'alarm-center'], doctor: ['Dr. Faisal Hakim', 'Dokter Spesialis', 'doctor'] }[this.state.role]; }
+  apply(id, fn, extra) { this.setState({ cases: this.state.cases.map(c => c.caseNumber === id ? fn(c) : c), ...(extra || {}) }); }
+  act(id, patch, o) {
+    const [user, roleLabel, role] = this.who(); const t = now();
+    this.apply(id, c => {
+      const n = { ...c, ...patch, ago: 'baru saja' };
+      if (patch.status && !patch.workflow) n.workflow = Ma(patch.status, c.workflow);
+      if (o.tl) n.timeline = c.timeline.concat([{ time: t, user, message: o.tl }]);
+      if (o.wl) n.workLog = c.workLog.concat([{ time: t, user, role: roleLabel, type: o.wl[0], notes: o.wl[1] }]);
+      if (o.audit) n.audit = c.audit.concat([{ time: t, user, role, action: o.audit, field: o.field || 'status', previous: o.prev != null ? o.prev : c.status, next: o.next != null ? o.next : (patch.status || c.status) }]);
+      return n;
+    }, o.extra);
+  }
+  toast(msg, kind, to) { return { toast: msg, toastKind: kind || 'ok', toastTo: to || null }; }
+  renderVals() {
+    const s = this.state; const [uName, uRole] = this.who();
+    const decorate = (c) => {
+      const p = PRI[c.priority] || PRI.P3; const v = SEV[c.severity] || SEV.Observasi;
+      const stLabel = c.infoReturned && c.status === 'New' ? 'Info Returned' : c.status;
+      const st = STC[stLabel];
+      const breach = c.status !== 'Closed' && c.status !== 'Resolved' && c.sla.slice(0, 4).some(x => x < 0);
+      const slaChips = ['Response', 'Review', 'Decision', 'Evac', 'Handover'].map((k, i) => { const m = c.sla[i]; const done = m >= 999 || c.status === 'Closed' || c.status === 'Resolved'; return { label: k + ': ' + (done ? 'Selesai' : m < 0 ? 'Breached ' + (-m) + 'm' : m + 'm left'), bg: done ? '#DCFCE7' : m < 0 ? '#FEE2E2' : '#E0F2FE', fg: done ? '#166534' : m < 0 ? '#B91C1C' : '#075985' }; });
+      const vit = [['HR', c.vital.hr], ['BP', c.vital.bp], ['SPO2', c.vital.spo2], ['RR', c.vital.rr], ['TEMP', c.vital.temp]].map(([k, x]) => ({ k, v: x || '—' }));
+      return { ...c, priorityLabel: p[0], pBg: p[1], pFg: p[2], edgeColor: p[3], vBg: v[0], vFg: v[1], statusLabel: stLabel, statusShort: stLabel === 'In Progress' ? 'In prog.' : stLabel, sBg: st[0], sFg: st[1], breach, breachFg: breach ? '#B91C1C' : '#475569', slaChips, vit, ekg: c.vital.ekg.map((e, i) => 'Ch' + (i + 1) + ': ' + (e || '—')).join(' · '), patientLine: (c.patient.name || 'Untitled patient') + ' · ' + (c.geo.siteName || 'No site yet'), doctorName: c.review.assignedDoctor || '—', wl: c.workLog, noWl: c.workLog.length === 0, tl: c.timeline, editable: c.status === 'Pending Information' || (c.status === 'New' && c.workflow === 'Assessment Masuk') };
+    };
+    const cases = s.cases.map(decorate);
+    const toastC = { ok: ['#DCFCE7', '#86EFAC', '#14532D'], err: ['#FEE2E2', '#FCA5A5', '#7F1D1D'], info: ['#E0F2FE', '#7DD3FC', '#0C4A6E'] }[s.toastKind];
+    const go = (screen, role) => () => this.setState({ screen, role: role || s.role, toast: null });
+    const goTo = (role, id, tab) => () => this.setState({ screen: role, role, toast: null, sel: { ...s.sel, [role]: id }, tab: tab ? { ...s.tab, [role]: tab } : s.tab });
+    const opt = (arr, ph) => (ph ? [{ v: '', l: ph }] : []).concat(arr.map(x => (typeof x === 'string' ? { v: x, l: x } : x)));
+    const F = (c, path, label, kind, o) => { o = o || {}; const id = 'f-' + path.replace(/\./g, '-'); const v = getP(c, path); return { id, label, v: v == null ? '' : String(v), ph: o.ph || '', opts: o.opts || [], col: o.col || 'auto', isIn: kind === 'in', isTa: kind === 'ta', isSel: kind === 'sel', ro: !!o.ro, ch: (e) => { const val = e.target.value; this.apply(c.caseNumber, x => setP(x, path, val)); } }; };
+
+    // ---------- nav ----------
+    const cnt = (fn) => cases.filter(fn).length;
+    const navItem = (label, screen, role, badge) => { const on = s.screen === screen; return { label, cur: on ? 'page' : 'false', fw: on ? '600' : '500', bg: on ? '#0F5F58' : 'transparent', fg: on ? '#fff' : '#1E293B', hasBadge: !!badge, badge, bBg: on ? '#fff' : '#0F5F58', bFg: on ? '#0F5F58' : '#fff', go: go(screen, role) }; };
+    const nav = [
+      { group: 'WORKSPACE', items: [navItem('Roles', 'roles'), navItem('Monitor', 'monitor')] },
+      { group: 'CLINICAL OPS', items: [navItem('Site Medic', 'site', 'site', cnt(c => c.status === 'Pending Information')), navItem('Alarm Center', 'alarm', 'alarm', cnt(c => c.submitted && (c.status === 'New' || c.status === 'Assigned'))), navItem('Doctor', 'doctor', 'doctor', cnt(c => c.status === 'Escalated'))] },
+      { group: 'SYSTEM', items: [navItem('Reports', 'reports'), navItem('Admin', 'admin')] }
+    ];
+    const titles = { roles: 'Role Switcher', monitor: 'Patient Monitor', site: 'Site Medic Workspace', alarm: 'Emergency Medical Incident Console', doctor: 'Medical Decision Workspace', reports: 'Laporan', admin: 'Administrasi' };
+    const RC = [['SM', '01', 'FIELD INTAKE', 'Site Medic', 'Assessment awal di lokasi kerja — triage, vital, dan eskalasi pertama.', 'Budi Hartono', 'site', 'linear-gradient(150deg,#0B4A45,#13806F)'], ['AC', '02', 'OPS CONSOLE', 'Alarm Center', 'Helpdesk medis tingkat satu — review, prioritas, dan koordinasi incident.', 'Maya Sari', 'alarm', 'linear-gradient(150deg,#0B3B57,#0E6475)'], ['DR', '03', 'CLINICAL DECISION', 'Dokter Spesialis', 'Keputusan klinis untuk case yang dieskalasi dari Alarm Center.', 'Dr. Faisal Hakim', 'doctor', 'linear-gradient(150deg,#1D4A2C,#2F6B3C)']];
+    const roleCards = RC.map(([abbr, no, stage, name, desc, user, role, bg]) => { const act = s.role === role; return { abbr, no, stage, name, desc, user, bg, ring: act ? '0 0 0 3px #5EEAD4' : 'none', btn: act ? '✓ Active' : 'Enter →', enter: go(role, role) }; });
+
+    // ---------- steps ----------
+    const stepsFor = (c) => { const idx = c ? STAGES.indexOf(c.workflow) : 0; return STAGES.map((label, i) => ({ label, bg: i === idx ? '#2563EB' : 'transparent', fg: i === idx ? '#fff' : i < idx ? '#1D4ED8' : '#64748B' })); };
+
+    // ---------- site medic ----------
+    const smFilters = { All: () => true, Editable: c => c.editable, Pending: c => !c.editable && c.status !== 'Resolved' && c.status !== 'Closed', Locked: c => c.status === 'Resolved' || c.status === 'Closed' };
+    const smRows = cases.filter(smFilters[s.smChip]).map(c => ({ ...c, on: c.caseNumber === s.sel.site, rowBg: c.caseNumber === s.sel.site ? '#EAF6F2' : '#fff', edge: c.edgeColor, editLabel: c.editable ? 'Editable' : 'Locked', pick: () => this.setState({ sel: { ...s.sel, site: c.caseNumber }, toast: null }) }));
+    const sc = s.screen === 'site' ? cases.find(c => c.caseNumber === s.sel.site) : null;
+    let sm = { count: cases.length, rows: smRows, chips: Object.keys(smFilters).map(k => ({ label: k, on: s.smChip === k, bg: s.smChip === k ? '#0F5F58' : '#fff', fg: s.smChip === k ? '#fff' : '#1E293B', bd: s.smChip === k ? '#0F5F58' : '#CFDDD8', pick: () => this.setState({ smChip: k }) })) };
+    if (sc) {
+      const ro = !sc.editable;
+      sm = { ...sm, ro, locked: ro, pending: sc.status === 'Pending Information', mode: ro ? 'Read-only' : 'Editable', kind: sc.submitted ? 'Existing case' : 'New draft', canDelete: true,
+        meta: [{ k: 'Source', v: sc.source }, { k: 'Created by', v: sc.createdBy }, { k: 'Classification', v: sc.classification }, { k: 'Created at', v: sc.created }],
+        sample: [F(sc, 'patient.name', 'Nama Karyawan', 'in', { ro }), F(sc, 'patient.employeeId', 'Nomor Induk Pekerja', 'in', { ro }), F(sc, 'patient.company', 'Company', 'sel', { ro, col: '1 / -1', opts: opt(COMPANIES, 'Pilih company…') }), F(sc, 'patient.age', 'Usia', 'in', { ro }), F(sc, 'patient.lastMeal', 'Last Meal', 'in', { ro }), F(sc, 'patient.hasAllergies', 'Allergies', 'sel', { ro, opts: opt([{ v: 'yes', l: 'Ya' }, { v: 'no', l: 'Tidak' }], 'Pilih…') }), F(sc, 'patient.allergies', 'Detail alergi', 'in', { ro: ro || sc.patient.hasAllergies !== 'yes' }), F(sc, 'patient.hasMedications', 'Medications', 'sel', { ro, opts: opt([{ v: 'yes', l: 'Ya' }, { v: 'no', l: 'Tidak' }], 'Pilih…') }), F(sc, 'patient.medications', 'Detail obat', 'in', { ro: ro || sc.patient.hasMedications !== 'yes' }), F(sc, 'patient.pastHistory', 'Past Medical History', 'ta', { ro, col: '1 / -1' }), F(sc, 'patient.events', 'Events / Kronologi / Mekanisme Trauma', 'ta', { ro, col: '1 / -1' })],
+        geo: [F(sc, 'geo.siteName', 'Nama Lokasi / Site Name', 'in', { ro }), F(sc, 'geo.facilityType', 'Jenis Fasilitas', 'sel', { ro, opts: opt(FACIL, 'Pilih...') }), F(sc, 'geo.source', 'Location Source', 'sel', { ro, opts: opt(LOCSRC, 'Pilih...') }), F(sc, 'geo.lat', 'GPS Latitude', 'in', { ro }), F(sc, 'geo.lng', 'GPS Longitude', 'in', { ro }), F(sc, 'geo.accuracy', 'Location Accuracy', 'in', { ro }), F(sc, 'geo.timestamp', 'Location Timestamp', 'in', { ro })],
+        field: [F(sc, 'field.time', 'Waktu Kejadian', 'in', { ro }), F(sc, 'field.condition', 'Kondisi Lapangan', 'in', { ro }), F(sc, 'field.chronology', 'Tambahan Kronologi', 'ta', { ro, col: '1 / -1' }), F(sc, 'field.envRisk', 'Risiko Lingkungan', 'in', { ro }), F(sc, 'field.evacAccess', 'Akses Evakuasi', 'in', { ro })],
+        locate: () => this.apply(sc.caseNumber, x => ({ ...x, geo: { ...x.geo, lat: '-5.4800', lng: '112.8100', accuracy: '10m', source: 'Browser GPS', timestamp: '03 Des 2026, ' + now() } })),
+        save: () => this.act(sc.caseNumber, {}, { wl: ['Assessment Update', 'Draft disimpan.'], extra: this.toast('Draft tersimpan.') }),
+        del: () => this.setState({ cases: s.cases.filter(x => x.caseNumber !== sc.caseNumber), sel: { ...s.sel, site: null }, ...this.toast('Case dihapus.', 'info') }),
+        submit: () => {
+          if (!sc.patient.name || !sc.geo.siteName) { this.setState(this.toast('Lengkapi Nama Karyawan dan Nama Lokasi sebelum submit.', 'err')); return; }
+          const resub = sc.status === 'Pending Information';
+          this.act(sc.caseNumber, { status: 'New', workflow: 'Alarm Center Review', submitted: true, infoReturned: resub }, { tl: resub ? 'Site Medic mengirim informasi tambahan' : 'Assessment dikirim ke Alarm Center', wl: ['Assessment Update', resub ? 'Informasi tambahan dikirim ke Alarm Center.' : 'Assessment awal dikirim ke Alarm Center.'], audit: resub ? 'Resubmit Assessment' : 'Update Status', extra: this.toast('Update dikirim ke Alarm Center.', 'ok', { role: 'alarm', id: sc.caseNumber, label: 'Buka sebagai Alarm Center' }) });
+        } };
+    }
+    const newCase = () => { const n = 'MED-2026-' + String(Math.max(0, ...s.cases.map(x => parseInt(x.caseNumber.split('-').pop(), 10))) + 1).padStart(6, '0'); const c = mk({ caseNumber: n, status: 'New', workflow: 'Assessment Masuk', submitted: false, priority: 'P3', severity: 'Observasi', classification: 'Trauma', created: '03 Des 2026, ' + now(), ago: 'baru saja', sla: [30, 15, 30, 60, 120], patient: { name: '', employeeId: '', company: '', age: '', hasAllergies: '', allergies: '', hasMedications: '', medications: '', pastHistory: '', lastMeal: '', events: '' }, vital: { hr: '', bp: '', spo2: '', rr: '', temp: '', ekg: ['', '', '', '', '', ''] }, geo: { siteName: '', facilityType: '', lat: '', lng: '', accuracy: '', source: '', timestamp: '' }, field: { time: '', condition: '', chronology: '', envRisk: '', evacAccess: '' }, timeline: [{ time: now(), user: 'Budi Hartono', message: 'Emergency Case dibuat oleh Site Medic' }] }); this.setState({ cases: [c].concat(s.cases), sel: { ...s.sel, site: n }, smChip: 'All', ...this.toast('Draft ' + n + ' dibuat.', 'info') }); };
+
+    // ---------- console (alarm / doctor) ----------
+    const isAlarm = s.screen === 'alarm', isDoctor = s.screen === 'doctor', isConsole = isAlarm || isDoctor;
+    const ws = s.screen;
+    const PR = { P1: 0, P2: 1, P3: 2, P4: 3 }, SV = { Kritis: 0, Observasi: 1, Stabil: 2 };
+    const statusOpts = ['All', 'New', 'Need Review', 'Info Returned', 'Pending Information', 'Escalated', 'In Progress', 'Evacuation', 'Resolved', 'Closed', 'SLA Breach', 'Critical'];
+    const SF = { 'All': () => true, 'New': c => c.status === 'New' && !c.infoReturned, 'Need Review': c => c.status === 'New' || c.status === 'Assigned', 'Info Returned': c => c.infoReturned, 'Pending Information': c => c.status === 'Pending Information', 'Escalated': c => c.status === 'Escalated', 'In Progress': c => c.status === 'In Progress', 'Evacuation': c => c.status === 'In Progress' && c.workflow === 'Evacuation Coordination', 'Resolved': c => c.status === 'Resolved', 'Closed': c => c.status === 'Closed', 'SLA Breach': c => c.breach, 'Critical': c => (c.priority === 'P1' || c.severity === 'Kritis') && !c.clinical.submitted };
+    let base = isDoctor ? cases.filter(c => c.review.assignedDoctor && (c.status === 'Escalated' || c.status === 'In Progress')) : cases.filter(c => c.submitted);
+    const qs = s.search.trim().toLowerCase();
+    let rowsData = base.filter(c => !qs || (c.patient.name + ' ' + c.caseNumber + ' ' + c.geo.siteName).toLowerCase().includes(qs));
+    if (isAlarm) { rowsData = rowsData.filter(SF[s.fStatus] || SF.All); if (s.quick) rowsData = rowsData.filter(SF[s.quick]); }
+    const sorters = { Priority: (a, b) => PR[a.priority] - PR[b.priority], Severity: (a, b) => SV[a.severity] - SV[b.severity], SLA: (a, b) => Math.min(...a.sla) - Math.min(...b.sla), Newest: (a, b) => b.caseNumber.localeCompare(a.caseNumber), Oldest: (a, b) => a.caseNumber.localeCompare(b.caseNumber) };
+    rowsData = rowsData.slice().sort(sorters[s.fSort]);
+    const selId = s.sel[ws];
+    const openCase = (c) => () => {
+      if (isAlarm && c.status === 'New') {
+        const ir = c.infoReturned;
+        this.act(c.caseNumber, { status: 'Assigned', workflow: 'Alarm Center Review', infoReturned: false }, { tl: ir ? 'Alarm Center menerima update dari Site Medic' : 'Alarm Center membuka case (New → Assigned)', audit: ir ? 'Acknowledge Info Return' : 'Claim Case', prev: 'New', next: 'Assigned', extra: { sel: { ...s.sel, alarm: c.caseNumber }, ...this.toast('Case di-claim (Assigned).') } });
+      } else this.setState({ sel: { ...s.sel, [ws]: c.caseNumber }, toast: null });
+    };
+    const qRows = rowsData.map(c => ({ ...c, on: c.caseNumber === selId, rowBg: c.caseNumber === selId ? '#EAF6F2' : '#fff', bd: c.caseNumber === selId ? '#5FB5A3' : '#E2EEEA', edge: c.edgeColor, pick: openCase(c) }));
+    const quickDefs = ['Need Review', 'Critical', 'Info Returned', 'SLA Breach'];
+    const q = { title: isDoctor ? 'Escalated queue' : 'Case queue', count: base.length, rows: qRows, empty: qRows.length === 0, statusOpts, empty2: isDoctor ? 'Pilih case dari antrian, atau tunggu eskalasi dari Alarm Center.' : 'Pilih incident dari antrian untuk membuka Emergency Case workspace.',
+      chips: quickDefs.map(k => ({ label: k, n: base.filter(SF[k]).length, on: s.quick === k, bg: s.quick === k ? '#0F5F58' : '#fff', fg: s.quick === k ? '#fff' : '#1E293B', bd: s.quick === k ? '#0F5F58' : '#CFDDD8', pick: () => this.setState({ quick: s.quick === k ? null : k }) })) };
+    const c = isConsole ? base.find(x => x.caseNumber === selId) : (sc || null);
+
+    const ALARM_TABS = ['Summary', 'Assessment', 'Alarm Center Review', 'Clinical Decision', 'Evacuation & Referral', 'Medical Work Log', 'Timeline', 'Audit Trail', 'Final Report', 'Executive View'];
+    const DOC_TABS = ['Patient Summary', 'Assessment', 'Vital Sign & EKG', 'Telemedicine', 'Clinical Decision', 'Medical Work Log'];
+    const tabName = isConsole ? s.tab[ws] : '';
+    const tabs = (isDoctor ? DOC_TABS : ALARM_TABS).map(t => ({ label: t, on: tabName === t, bd: tabName === t ? '#0F5F58' : 'transparent', fg: tabName === t ? '#0F5F58' : '#334155', pick: () => this.setState({ tab: { ...s.tab, [ws]: t } }) }));
+    const setTab = (t) => () => this.setState({ tab: { ...s.tab, [ws]: t } });
+    const T = { kv: false, todoMon: false, vit: false, form: false, map: false, msg: false, table: false, addLog: false, timeline: false, report: false, exec: false };
+    let kvCards = [], formFields = [], formBtns = [], formTitle = '', formHint = '', tabMsg = '', tbl = { title: '', head: [], rows: [], empty: false, emptyText: '' }, report = [], todoTitle = '';
+    const B = (label, run, kind, off) => ({ label, run, off: !!off, bg: kind === 'p' ? '#0F5F58' : '#fff', fg: kind === 'p' ? '#fff' : kind === 'd' ? '#B91C1C' : '#0F172A', bd: kind === 'p' ? '#0F5F58' : kind === 'd' ? '#F3B4B4' : '#CFDDD8' });
+    let w = { eyebrow: '', hasPrimary: false, primary: null, primaryLabel: '' };
+
+    if (c && isConsole) {
+      const id = c.caseNumber;
+      const sampleKv = [['Nama', c.patient.name], ['NIP', c.patient.employeeId], ['Company', c.patient.company], ['Usia', c.patient.age], ['Allergies', c.patient.hasAllergies === 'yes' ? 'Ya · ' + c.patient.allergies : 'Tidak'], ['Medications', c.patient.hasMedications === 'yes' ? 'Ya · ' + c.patient.medications : 'Tidak'], ['Past History', c.patient.pastHistory || '-'], ['Last Meal', c.patient.lastMeal], ['Events', c.patient.events]];
+      const geoKv = [['Site', c.geo.siteName], ['Fasilitas', c.geo.facilityType], ['Latitude', c.geo.lat], ['Longitude', c.geo.lng], ['Accuracy', c.geo.accuracy], ['Source', c.geo.source], ['Timestamp', c.geo.timestamp]];
+      const fieldKv = [['Waktu Kejadian', c.field.time], ['Kondisi Lapangan', c.field.condition], ['Kronologi', c.field.chronology], ['Risiko Lingkungan', c.field.envRisk], ['Akses Evakuasi', c.field.evacAccess]];
+      const K = (title, rows) => ({ title, rows: rows.map(([k, v]) => ({ k, v: v || '—' })) });
+      const ro = c.status === 'Closed';
+      if (isAlarm) {
+        w.eyebrow = 'EMERGENCY CASE';
+        const La = c.status === 'Closed' ? ['Case closed', null] : c.status === 'New' ? ['Start review (claim)', openCase(c)] : (c.status === 'Assigned' || c.infoReturned) ? ['Apply review decision', setTab('Alarm Center Review')] : c.status === 'Pending Information' ? ['Waiting on Site Medic', null] : c.status === 'Escalated' ? ['Open Doctor workspace', goTo('doctor', id, 'Clinical Decision')] : c.status === 'In Progress' ? ['Coordinate evacuation', setTab('Evacuation & Referral')] : c.status === 'Resolved' ? ['Close case', setTab('Alarm Center Review')] : ['Review case', null];
+        w.primaryLabel = La[0]; w.primary = La[1]; w.hasPrimary = !!La[1];
+        if (tabName === 'Summary') { T.kv = true; kvCards = [K('Emergency Case Information', [['Case Number', id], ['Patient', c.patient.name + ' · ' + c.patient.employeeId], ['Location', c.geo.siteName + ' · ' + c.geo.facilityType], ['Priority', c.priorityLabel], ['Severity', c.severity], ['Classification', c.classification], ['Status', c.statusLabel], ['Assigned Doctor', c.doctorName], ['Created', c.created], ['Updated', c.ago]]), K('Incident Metadata', [['Source', c.source], ['Channel', 'MEDSA Web (Site Medic)'], ['Location Source', c.geo.source], ['Owner', 'Alarm Center'], ['Assigned Team', c.review.assignedDoctor ? 'Doctor + Alarm Center' : 'Alarm Center'], ['Current Status', c.statusLabel], ['Medical Workflow', c.workflow], ['Evacuation', c.evacuation.status], ['Hospital', c.evacuation.hospital]])]; }
+        if (tabName === 'Assessment') { T.todoMon = true; todoTitle = 'Live Patient Monitor feed'; T.vit = true; T.kv = true; kvCards = [K('Patient / SAMPLE History', sampleKv), K('GPS Location', geoKv), K('Field Situation', fieldKv), K('Attachments', [['Lampiran', 'Belum ada lampiran.']])]; }
+        if (tabName === 'Alarm Center Review') {
+          T.form = true; formTitle = 'Alarm Center Review';
+          const r = { ro: ro || c.status === 'New' };
+          formFields = [F(c, 'review.classification', 'Classification', 'sel', { ...r, opts: opt(CLASSES, 'Pilih...') }), F(c, 'review.priority', 'Priority', 'sel', { ...r, opts: opt(['P1', 'P2', 'P3', 'P4'], 'Pilih...') }), F(c, 'review.severity', 'Severity', 'sel', { ...r, opts: opt(['Stabil', 'Observasi', 'Kritis'], 'Pilih...') }), F(c, 'review.caseType', 'Case Type', 'in', r), F(c, 'review.assignedDoctor', 'Assigned Doctor', 'sel', { ...r, opts: opt(DOCTORS, 'Pilih dokter...') }), F(c, 'review.decision', 'Alarm Center Decision', 'sel', { ...r, opts: opt(DECISIONS, 'Pilih...') }), F(c, 'review.reviewNotes', 'Review Notes', 'ta', { ...r, col: '1 / -1' }), F(c, 'review.escalationReason', 'Escalation Reason', 'ta', { ...r, col: '1 / -1' }), F(c, 'review.notesForDoctor', 'Notes for Doctor', 'ta', r), F(c, 'review.notesForSiteMedic', 'Notes for Site Medic', 'ta', r), F(c, 'review.closureNotes', 'Closure Notes', 'ta', r)];
+          const canDecide = c.status === 'Assigned' || c.status === 'In Progress';
+          const syncReview = (x) => { const rv = x.review; return { ...x, classification: rv.classification || x.classification, priority: rv.priority || x.priority, severity: rv.severity || x.severity }; };
+          const dec = (name, patch, msg, extraTo) => () => { this.apply(id, syncReview); this.act(id, { ...patch, review: { ...c.review, decision: name } }, { tl: msg, wl: ['Alarm Center Review', msg], audit: 'Alarm Decision', extra: this.toast('Keputusan diterapkan: ' + name, 'ok', extraTo) }); };
+          formBtns = [
+            B('Save Review', () => { this.apply(id, syncReview); this.act(id, {}, { wl: ['Alarm Center Review', c.review.reviewNotes || 'Review disimpan.'], extra: this.toast('Review tersimpan.') }); }, 's', ro),
+            B('Resolve by Alarm Center', dec('Resolve by Alarm Center', { status: 'Resolved', workflow: 'Alarm Center Review' }, 'Case diselesaikan oleh Alarm Center (Resolved)'), 's', !(canDecide || c.status === 'Escalated')),
+            B('Request More Information', dec('Request More Information', { status: 'Pending Information' }, 'Alarm Center meminta informasi tambahan (Pending Information)', { role: 'site', id, label: 'Buka sebagai Site Medic' }), 's', !canDecide),
+            B('Escalate to Doctor', () => { if (!c.review.assignedDoctor) { this.setState(this.toast('Pilih dokter di field Assigned Doctor sebelum Escalate.', 'err')); return; } dec('Escalate to Specialist Doctor', { status: 'Escalated', evacuation: { ...c.evacuation, status: c.evacuation.status === 'Belum Dimulai' ? 'Menunggu Keputusan Klinis' : c.evacuation.status } }, 'Case dieskalasi ke ' + c.review.assignedDoctor, { role: 'doctor', id, label: 'Buka sebagai Dokter' })(); }, 's', !canDecide),
+            B('Proceed to Evacuation', dec('Proceed to Evacuation Coordination', { status: 'In Progress', workflow: 'Evacuation Coordination', evacuation: { ...c.evacuation, status: (c.evacuation.status === 'Belum Dimulai' || c.evacuation.status === 'Menunggu Keputusan Klinis') ? 'Evakuasi Diminta' : c.evacuation.status } }, 'Alarm Center melanjutkan ke Evacuation Coordination'), 's', !canDecide),
+            B('Close Case', () => this.act(id, { status: 'Closed', workflow: 'Closed' }, { tl: 'Case ditutup (Closed)', wl: ['Closure', c.review.closureNotes || 'Case ditutup.'], audit: 'Close Case', extra: this.toast('Case ditutup.') }), 'd', c.status !== 'Resolved')
+          ];
+          formHint = c.status === 'New' ? 'Klik "Start review (claim)" untuk mengambil case sebelum review.' : 'Pilih dokter di field Assigned Doctor sebelum Escalate. Serah terima RS ada di tab Evacuation. Telemedicine belum tersedia di versi ini.';
+        }
+        if (tabName === 'Clinical Decision') { if (!c.clinical.submitted) { T.msg = true; tabMsg = c.status === 'Escalated' ? 'Menunggu keputusan dari ' + c.doctorName + '.' : 'Clinical Decision belum diperlukan.'; } else { T.kv = true; const cl = c.clinical; kvCards = [K('Diagnosis', [['Diagnosis Utama', cl.diagnosisUtama], ['Diagnosis Banding', cl.diagnosisBanding], ['Risk Level', cl.riskLevel], ['Emergency Classification', cl.emergencyClassification], ['Clinical Notes', cl.clinicalNotes], ['Remote Examination', cl.remoteExam]]), K('Instruksi dan rekomendasi', [['Medication', cl.medicationInstruction], ['Dose', cl.dose], ['Administration', cl.adminMethod], ['Drug Safety', cl.drugSafety], ['Execution', cl.executionInstruction], ['Monitoring', cl.monitoringInstruction], ['Stabilization', cl.stabilizationInstruction], ['Evacuation Recommendation', cl.evacuationRecommendation], ['Hospital Referral', cl.hospitalReferralRecommendation], ['Priority Notes', cl.priorityNotes]])]; } }
+        if (tabName === 'Evacuation & Referral') {
+          T.form = true; T.map = true; formTitle = 'Evacuation Coordination';
+          const r = { ro };
+          formFields = [F(c, 'evacuation.status', 'Evacuation Status', 'sel', { ...r, opts: opt(EVAC) }), F(c, 'evacuation.type', 'Evacuation Type', 'sel', { ...r, opts: opt(['Ambulans', 'Helikopter', 'Marine Vessel'], 'Pilih...') }), F(c, 'evacuation.from', 'Evacuation From', 'in', r), F(c, 'evacuation.to', 'Evacuation To', 'in', r), F(c, 'evacuation.hospital', 'Hospital Destination', 'sel', { ...r, opts: opt(HOSPITALS, 'Pilih rumah sakit...') }), F(c, 'evacuation.hospitalContact', 'Hospital Contact', 'in', r), F(c, 'evacuation.eta', 'ETA', 'in', r), F(c, 'evacuation.pic', 'Evacuation PIC', 'in', r), F(c, 'evacuation.notes', 'Coordination Notes', 'ta', { ...r, col: '1 / -1' })];
+          const req = (t) => () => this.act(id, { evacuation: { ...c.evacuation, type: t } }, { wl: ['Evacuation Coordination', 'Request ' + t], extra: this.toast('Request ' + t + ' dicatat.') });
+          formBtns = [B('Request Ambulans', req('Ambulans'), 's', ro), B('Request Helikopter', req('Helikopter'), 's', ro), B('Request Marine Vessel', req('Marine Vessel'), 's', ro),
+            B('Update Evacuation Status', () => { const ev = c.evacuation.status; const late = ['Pasien Dijemput', 'Tiba di Rumah Sakit'].includes(ev); this.act(id, late && c.status === 'In Progress' ? { workflow: 'Hospital Handover' } : {}, { tl: 'Evakuasi: ' + ev, wl: ['Evacuation Coordination', 'Status evakuasi: ' + ev], audit: 'Update Evacuation', field: 'evacuation.status', prev: '', next: ev, extra: this.toast('Evakuasi diperbarui.') }); }, 'p', ro),
+            B('Confirm Hospital Handover', () => this.act(id, { status: 'Resolved', workflow: 'Hospital Handover', evacuation: { ...c.evacuation, status: 'Serah Terima Selesai' } }, { tl: 'Serah terima RS dikonfirmasi', wl: ['Hospital Handover', 'Pasien diserahterimakan ke ' + (c.evacuation.hospital || 'RS')], audit: 'Update Status', extra: this.toast('Serah terima RS dikonfirmasi.') }), 's', ro || c.status !== 'In Progress')];
+        }
+        if (tabName === 'Medical Work Log') { T.table = true; T.addLog = true; tbl = { title: 'Medical Work Log', head: ['Timestamp', 'User', 'Role', 'Type', 'Notes'], rows: c.workLog.map(x => [x.time, x.user, x.role, x.type, x.notes]), empty: c.workLog.length === 0, emptyText: 'Belum ada work log.' }; }
+        if (tabName === 'Timeline') T.timeline = true;
+        if (tabName === 'Audit Trail') { T.table = true; tbl = { title: 'Audit Trail', head: ['Timestamp', 'User', 'Role', 'Action', 'Field', 'Previous', 'New', 'IP', 'Device'], rows: c.audit.map(x => [x.time, x.user, x.role, x.action, x.field, x.previous || '—', x.next, '—', '—']), empty: c.audit.length === 0, emptyText: 'Belum ada audit.' }; }
+        if (tabName === 'Final Report') { if (c.status !== 'Resolved' && c.status !== 'Closed') { T.msg = true; tabMsg = 'Final Report hanya dapat dibuat setelah case Resolved atau Closed.'; } else { T.report = true; report = [K('1. Executive Summary', [['Ringkasan', 'Emergency case ' + id + ' untuk ' + c.patient.name + ' (' + c.classification + ') di ' + c.geo.siteName + ' — ' + c.severity + ', ' + c.priority + '. Status akhir: ' + c.status + '.']]), K('2. Emergency Case Information', [['Case Number', id], ['Priority', c.priority], ['Severity', c.severity], ['Classification', c.classification]]), K('3. Patient Information', [['Nama', c.patient.name], ['NIP', c.patient.employeeId], ['Usia', c.patient.age]]), K('4. Medical Assessment', [['Kronologi', c.patient.events]]), K('5. Vital Sign', c.vit.map(v => [v.k, v.v])), K('6. GPS Location & Field Situation', [['Site', c.geo.siteName], ['Koordinat', c.geo.lat + ', ' + c.geo.lng], ['Kondisi', c.field.condition]]), K('7. Alarm Center Review', [['Decision', c.review.decision], ['Review Notes', c.review.reviewNotes]]), K('8. Clinical Decision', [['Diagnosis', c.clinical.diagnosisUtama], ['Risk', c.clinical.riskLevel]]), K('9. Medication Instruction', [['Medication', c.clinical.medicationInstruction], ['Dose', c.clinical.dose]]), K('10. Execution Instruction', [['Execution', c.clinical.executionInstruction]]), K('11. Evacuation Summary', [['Type', c.evacuation.type], ['Status', c.evacuation.status]]), K('12. Hospital Referral', [['Hospital', c.evacuation.hospital], ['Closure Notes', c.review.closureNotes]])]; } }
+        if (tabName === 'Executive View') T.exec = true;
+      }
+      if (isDoctor) {
+        w.eyebrow = 'CLINICAL DECISION';
+        w.hasPrimary = c.status === 'Escalated' && tabName !== 'Clinical Decision'; w.primaryLabel = 'Isi Clinical Decision'; w.primary = setTab('Clinical Decision');
+        if (tabName === 'Patient Summary') { T.kv = true; kvCards = [K('Patient Summary', [['Nama', c.patient.name], ['NIP', c.patient.employeeId], ['Company', c.patient.company], ['Usia', c.patient.age], ['Kronologi', c.patient.events], ['Alergi', c.patient.hasAllergies === 'yes' ? c.patient.allergies : 'Tidak'], ['Obat', c.patient.hasMedications === 'yes' ? c.patient.medications : 'Tidak'], ['Riwayat', c.patient.pastHistory || '-'], ['Lokasi', c.geo.siteName + ' · ' + c.geo.facilityType]]), K('Escalation context', [['Notes dari Alarm Center', c.review.notesForDoctor], ['Escalation Reason', c.review.escalationReason], ['Assigned Doctor', c.review.assignedDoctor], ['Alarm Decision', c.review.decision], ['Priority', c.priorityLabel], ['Severity', c.severity]])]; }
+        if (tabName === 'Assessment') { T.kv = true; kvCards = [K('Patient / SAMPLE History', sampleKv), K('GPS Location', geoKv), K('Field Situation', fieldKv)]; }
+        if (tabName === 'Vital Sign & EKG') { T.todoMon = true; todoTitle = 'Live Patient Monitor'; T.vit = true; }
+        if (tabName === 'Telemedicine') { T.todoMon = true; todoTitle = 'Telemedicine — live bedside strip + sesi video'; T.msg = true; tabMsg = 'Sesi video belum dimulai. Telemedicine belum tersedia di versi ini.'; }
+        if (tabName === 'Clinical Decision') {
+          T.form = true; formTitle = 'Clinical Decision';
+          const r = { ro: c.clinical.submitted };
+          formFields = [F(c, 'clinical.clinicalNotes', 'Clinical Notes', 'ta', { ...r, col: 'span 2' }), F(c, 'clinical.remoteExam', 'Remote Examination Summary', 'ta', r), F(c, 'clinical.diagnosisUtama', 'Diagnosis Utama', 'in', r), F(c, 'clinical.diagnosisBanding', 'Diagnosis Banding', 'in', r), F(c, 'clinical.riskLevel', 'Risk Level', 'in', { ...r, ph: 'Low / Moderate / High' }), F(c, 'clinical.emergencyClassification', 'Emergency Classification', 'in', { ...r, ph: 'Immediate / Urgent / Delayed' }), F(c, 'clinical.medicationInstruction', 'Medication Instruction', 'ta', r), F(c, 'clinical.dose', 'Dose', 'in', r), F(c, 'clinical.adminMethod', 'Administration Method', 'in', r), F(c, 'clinical.drugSafety', 'Drug Safety Notes', 'in', r), F(c, 'clinical.executionInstruction', 'Execution Instruction', 'ta', r), F(c, 'clinical.monitoringInstruction', 'Monitoring Instruction', 'ta', r), F(c, 'clinical.stabilizationInstruction', 'Stabilization Instruction', 'ta', r), F(c, 'clinical.evacuationRecommendation', 'Evacuation Recommendation', 'ta', r), F(c, 'clinical.hospitalReferralRecommendation', 'Hospital Referral Recommendation', 'ta', r), F(c, 'clinical.priorityNotes', 'Priority Notes', 'in', r)];
+          const off = c.clinical.submitted;
+          formBtns = [B('Save Draft', () => this.act(id, {}, { wl: ['Clinical Decision', 'Draft clinical decision disimpan.'], extra: this.toast('Draft tersimpan.') }), 's', off),
+            B('Recommend Evacuation', () => this.apply(id, x => setP(x, 'clinical.evacuationRecommendation', x.clinical.evacuationRecommendation || 'Direkomendasikan evakuasi segera.'), this.toast('Rekomendasi evakuasi ditambahkan.', 'info')), 's', off),
+            B('Recommend Hospital Referral', () => this.apply(id, x => setP(x, 'clinical.hospitalReferralRecommendation', x.clinical.hospitalReferralRecommendation || 'Rujuk ke RS Pusat Pertamina.'), this.toast('Rekomendasi rujukan ditambahkan.', 'info')), 's', off),
+            B('Submit to Alarm Center', () => { const evac = !!c.clinical.evacuationRecommendation; this.act(id, { status: 'In Progress', workflow: 'Evacuation Coordination', clinical: { ...c.clinical, submitted: true }, evacuation: { ...c.evacuation, status: evac ? 'Evakuasi Diminta' : c.evacuation.status } }, { tl: 'Clinical Decision dikirim oleh ' + uName, wl: ['Clinical Decision', 'Diagnosis: ' + (c.clinical.diagnosisUtama || '—')], audit: 'Submit Clinical Decision', extra: this.toast('Clinical Decision dikirim. Melanjutkan ke Alarm Center…', 'ok', { role: 'alarm', id, label: 'Buka sebagai Alarm Center' }) }); }, 'p', off)];
+          formHint = off ? 'Clinical Decision sudah dikirim ke Alarm Center.' : '';
+        }
+        if (tabName === 'Medical Work Log') { T.table = true; T.addLog = true; tbl = { title: 'Medical Work Log', head: ['Timestamp', 'User', 'Role', 'Type', 'Notes'], rows: c.workLog.map(x => [x.time, x.user, x.role, x.type, x.notes]), empty: c.workLog.length === 0, emptyText: 'Belum ada work log.' }; }
+      }
+    }
+    const wlTypes = ['Assessment Update', 'Alarm Center Review', 'Escalation', 'Clinical Decision', 'Evacuation Coordination', 'Hospital Handover', 'Closure'];
+    const addWlFor = (cc, type) => () => { if (!s.wlDraft.trim() || !cc) return; this.act(cc.caseNumber, {}, { wl: [type, s.wlDraft.trim()], extra: { wlDraft: '' } }); };
+
+    // ---------- KPIs ----------
+    const sub = cases.filter(x => x.submitted);
+    const execKpi = [['Kasus hari ini', sub.filter(x => x.created.startsWith('03 Des')).length], ['Kasus kritis', sub.filter(x => x.severity === 'Kritis' && x.status !== 'Closed').length], ['Evakuasi berjalan', sub.filter(x => x.status === 'In Progress').length], ['Telemedicine aktif', 0], ['Rata-rata response time', '8m'], ['Rata-rata review Alarm Center', '12m'], ['Rata-rata keputusan klinis', '22m'], ['Rata-rata waktu evakuasi', '48m']].map(([l, v]) => ({ l, v }));
+    const execCharts = ['Cases by Facility', 'Cases by Classification', 'Cases by Severity', 'Cases by Priority', 'Evacuation by Type', 'Monthly Case Trend', 'Hospital Referral Statistics', 'SLA Compliance'];
+    const rptKpi = [['Total Cases', sub.length], ['New Cases', sub.filter(SF.New).length], ['Pending Info', sub.filter(SF['Pending Information']).length], ['Escalated', sub.filter(SF.Escalated).length], ['Resolved', sub.filter(SF.Resolved).length], ['Closed', sub.filter(SF.Closed).length], ['Critical P1', sub.filter(x => x.priority === 'P1').length], ['SLA Breach', sub.filter(x => x.breach).length], ['Evacuations', sub.filter(x => x.evacuation.type).length], ['Avg Response', '8m'], ['Avg Review', '12m'], ['Avg Clinical', '22m'], ['Avg Evac', '48m'], ['Avg Handover', '1j 05m']].map(([l, v]) => ({ l, v }));
+    const evacs = sub.filter(x => x.evacuation.type);
+    const rptTables = [
+      { title: 'Case Report', head: ['Case #', 'Patient', 'NIP', 'Location', 'Facility', 'Coordinates', 'Location Source', 'Classification', 'Priority', 'Severity', 'Status', 'Assigned Doctor', 'Alarm Decision', 'Hospital', 'Created'], rows: sub.map(x => [x.caseNumber, x.patient.name, x.patient.employeeId, x.geo.siteName, x.geo.facilityType, x.geo.lat + ', ' + x.geo.lng, x.geo.source, x.classification, x.priority, x.severity, x.statusLabel, x.doctorName, x.review.decision || '—', x.evacuation.hospital || '—', x.created]) },
+      { title: 'Evacuation Report', head: ['Case #', 'Type', 'Asset', 'From', 'Hospital', 'ETA', 'Status', 'Handover'], rows: evacs.map(x => [x.caseNumber, x.evacuation.type, '—', x.evacuation.from || x.geo.siteName, x.evacuation.hospital || '—', x.evacuation.eta || '—', x.evacuation.status, x.evacuation.status === 'Serah Terima Selesai' ? 'Ya' : 'Belum']) },
+      { title: 'SLA Report', head: ['Case #', 'Priority', 'Response', 'Review', 'Escalation', 'Decision', 'Evacuation', 'SLA Status'], rows: sub.map(x => [x.caseNumber, x.priority].concat(x.slaChips.slice(0, 5).map(k => k.label.split(': ')[1])).concat([x.breach ? 'Breached' : 'On track'])) },
+      { title: 'Hospital Referral', head: ['Case #', 'Patient', 'Hospital', 'Contact', 'Referral Status', 'Handover Time'], rows: evacs.map(x => [x.caseNumber, x.patient.name, x.evacuation.hospital || '—', x.evacuation.hospitalContact || '—', x.evacuation.status, x.evacuation.status === 'Serah Terima Selesai' ? 'Selesai' : '—']) }
+    ].map(t => ({ ...t, n: t.rows.length }));
+    const TAG = (live) => live ? { tag: 'LIVE · TODO', tagBg: '#FDE68A', tagFg: '#713F12', border: 'dashed' } : { tag: 'STATIC', tagBg: '#E2EEEA', tagFg: '#0F172A', border: 'solid' };
+    const admin = [['Monitor DB', ['TODO: koneksi db_monitor (device). Belum terhubung ke db_monitor.'], 1], ['Users (db_monitor)', ['Tidak tersedia.'], 1], ['Dokter Spesialis', DOCTORS, 0], ['Rumah Sakit Rujukan', HOSPITALS, 0], ['Clinics', ['Belum ada klinik.'], 1], ['Beds', ['Belum ada bed.'], 1], ['Vital parameter thresholds', ['Tidak ada data.'], 1], ['API keys', ['Tidak ada data.'], 1], ['Alarm codes', ['Tidak ada data.'], 1], ['User sessions', ['Tidak ada data.'], 1]].map(([t, items, live]) => ({ t, items, ...TAG(live) }));
+
+    const tt = s.toastTo;
+    return {
+      nav, caseCount: cases.length, title: titles[s.screen], user: { ini: uName.split(' ').filter(x => /^[A-Z]/.test(x) && x !== 'Dr.').map(x => x[0]).join('').slice(0, 2), name: uName, role: uRole },
+      toast: s.toast, toastBg: toastC[0], toastBd: toastC[1], toastFg: toastC[2], toastGo: tt ? goTo(tt.role, tt.id) : null, toastLabel: tt ? tt.label : '', dismiss: () => this.setState({ toast: null }),
+      isRoles: s.screen === 'roles', isSite: s.screen === 'site', isConsole, isAlarm, isDoctor, isMonitor: s.screen === 'monitor', isReports: s.screen === 'reports', isAdmin: s.screen === 'admin',
+      roleCards, reset: () => this.setState({ cases: SEED(), sel: { site: 'MED-2026-000001', alarm: null, doctor: null }, ...this.toast('Data demo direset.', 'info') }),
+      sm, newCase, c: c || {}, hasC: !!sc, noC: s.screen === 'site' && !sc, steps: stepsFor(c),
+      q, hasW: isConsole && !!c, noW: isConsole && !c, w, tabs, T, kvCards, formFields, formBtns, formTitle, formHint, tabMsg, tbl, report, todoTitle,
+      goAlarm: go('alarm', 'alarm'), search: s.search, setSearch: (e) => this.setState({ search: e.target.value }), fStatus: s.fStatus, setFStatus: (e) => this.setState({ fStatus: e.target.value }), fSort: s.fSort, setFSort: (e) => this.setState({ fSort: e.target.value }),
+      wlDraft: s.wlDraft, setWl: (e) => this.setState({ wlDraft: e.target.value }), wlType: s.wlType, setWlType: (e) => this.setState({ wlType: e.target.value }), wlTypes,
+      addWl: addWlFor(c, s.wlType), addWlSite: addWlFor(sc, 'Assessment Update'),
+      execKpi, execCharts, monKpi: ['Clinics', 'Beds', 'Patients', 'Live Vitals', 'Waveforms', 'Active Alarms', 'Unread Alerts', 'HL7 Logs'], rptKpi, rptTables, admin
+    };
+  }
+}
+</script>
+</body>
+</html>

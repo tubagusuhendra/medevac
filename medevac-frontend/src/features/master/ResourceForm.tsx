@@ -10,14 +10,17 @@ import type { FormValues, ResourceDef } from './types'
 
 type Props<Row> = {
   def: ResourceDef<Row>
+  onRemoved: () => void
   /** null = create a new row. */
   row: Row | null
   onSaved: (row: Row) => void
   onClose: () => void
+  /** Frame classes from the screen (side panel). */
+  className?: string
 }
 
 /** Create or edit one row. Field-level API errors (422) are shown under the matching control. */
-export function ResourceForm<Row>({ def, row, onSaved, onClose }: Props<Row>) {
+export function ResourceForm<Row>({ def, row, onSaved, onClose, onRemoved, className = '' }: Props<Row>) {
   const editing = row !== null
   const writes = useMasterWrites(def)
   const [error, setError] = useState<unknown>(null)
@@ -29,7 +32,7 @@ export function ResourceForm<Row>({ def, row, onSaved, onClose }: Props<Row>) {
     setError: setFieldError,
     formState: { errors, isSubmitting, isDirty },
   } = useForm<FormValues>({
-    resolver: zodResolver(def.schema),
+    resolver: zodResolver(typeof def.schema === 'function' ? def.schema(editing) : def.schema),
     defaultValues: row ? def.toForm(row) : def.empty,
   })
 
@@ -57,17 +60,17 @@ export function ResourceForm<Row>({ def, row, onSaved, onClose }: Props<Row>) {
   const checks = def.fields.filter((f) => f.kind === 'checkbox')
 
   return (
-    <form onSubmit={onSubmit} noValidate aria-labelledby="form-title" className="flex flex-col gap-4 rounded-lg border border-line-soft bg-white p-5">
+    <form onSubmit={onSubmit} noValidate aria-labelledby="form-title" className={`@container flex flex-col gap-4 rounded-[14px] border border-card-line bg-white p-5 ${className}`}>
       <div className="flex items-center gap-3">
         <h2 id="form-title" className="flex-1 text-base font-semibold">
           {heading}
         </h2>
-        <button type="button" onClick={onClose} className="text-sm text-muted underline underline-offset-2 hover:text-ink">
-          Tutup
+        <button type="button" onClick={onClose} className="h-9 shrink-0 rounded-lg border border-input-line bg-white px-3 text-sm font-semibold hover:border-primary">
+          Tutup panel
         </button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 @md:grid-cols-2">
         {plain.map((f) => (
           <FieldControl key={f.name} def={f} id={`f-${f.name}`} register={register} errors={errors} editing={editing} />
         ))}
@@ -97,7 +100,7 @@ export function ResourceForm<Row>({ def, row, onSaved, onClose }: Props<Row>) {
         <button
           type="submit"
           disabled={isSubmitting || (editing && !isDirty)}
-          className="h-11 rounded-md bg-action px-4 text-sm font-semibold text-white hover:bg-action-hover disabled:opacity-60"
+          className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
         >
           {isSubmitting ? 'Menyimpan…' : editing ? 'Simpan perubahan' : `Tambah ${def.noun}`}
         </button>
@@ -105,6 +108,7 @@ export function ResourceForm<Row>({ def, row, onSaved, onClose }: Props<Row>) {
           {saved ? 'Tersimpan.' : ''}
         </p>
       </div>
+      {row && def.Extra && <def.Extra row={row} onChange={(r) => (writes.put(r), reset(def.toForm(r)))} onRemoved={onRemoved} />}
     </form>
   )
 }
