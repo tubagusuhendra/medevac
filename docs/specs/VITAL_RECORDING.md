@@ -14,6 +14,9 @@ Fitur ini menambahkan dua hal ke MEDSA Kapal Pertamina: perekaman vital dari mon
 | K-2 | `POST /v1/encounters/{id}/import-monitor`, ingest Contec, dan `monitor_readings` **belum ada**. Fitur ini ikut membangunnya (lihat Gap G-1). |
 | K-3 | Pertanyaan terbuka #4 diputuskan: **Alarm Center boleh melihat riwayat assessment lengkap** (cakupan kapalnya). Matriks hak akses di bawah sudah diperbarui. |
 | K-4 | Kolom waktu ukur di `observations` bernama `measured_at` (skema `001_core`), bukan `observed_at` seperti di ERD PDF. |
+| K-5 | G-2: tab Riwayat fase 1 membaca sumber yang sudah ada (`case_events`, `case_work_logs`, JSONB kasus, `vital_recordings`, `observations`, `monitor_sessions`). RME terstruktur menyusul. |
+| K-6 | G-3: `encounters` (+ `patients` sementara) dibuat otomatis saat sesi monitor pertama; path API berbasis kasus (`/cases/{id}/vital-panel`, `/cases/{id}/monitor-sessions`, `/cases/{id}/vital-recordings`). |
+| K-7 | C-5 (keputusan 9 Des): **Alarm Center boleh mulai rekam kapan saja** dalam cakupan kapalnya, juga sebelum ada dokter, supaya riwayat vital sudah ada saat dokter menerima. **Dokter baru boleh mulai/hentikan rekam setelah menerima** (`ACCEPTED`/`IN_CONSULTATION`); dokter `ASSIGNED` sudah bisa melihat perekaman yang dimulai Alarm Center. |
 
 ## Perbandingan dengan requirement sebelumnya
 
@@ -108,8 +111,8 @@ Tombol perekaman hanya untuk Dokter dan Alarm Center. Semua pengecekan di backen
 
 | Aksi | Site Medic | Alarm Center | Dokter MEDSA | PJ Klinik | Admin Sistem | Viewer Pertamina |
 | --- | --- | --- | --- | --- | --- | --- |
-| Mulai rekam (input durasi) | Tidak | Ya, kapal dalam cakupannya | Ya, hanya dokter dengan penugasan aktif (Diterima atau Konsultasi) di kasus ini | Tidak | Tidak | Tidak |
-| Hentikan rekam (wajib alasan) | Tidak | Ya | Ya | Tidak | Tidak | Tidak |
+| Mulai rekam (input durasi) | Tidak | Ya, kapal dalam cakupannya, kapan saja (juga sebelum ada dokter, K-7) | Ya, setelah menerima penugasan (Diterima atau Konsultasi) | Tidak | Tidak | Tidak |
+| Hentikan rekam (wajib alasan) | Tidak | Ya | Ya, setelah menerima penugasan | Tidak | Tidak | Tidak |
 | Melihat status perekaman berjalan | Ya (banner ponsel, supaya monitor tetap terpasang) | Ya | Ya | Ya | Tidak | Tidak |
 | Melihat grafik dan tabel vital | Ya, kapal sendiri | Ya, ringkasan seperlunya | Ya | Ya | Tidak | Tidak |
 | Melihat riwayat assessment lengkap | Ya, kapal sendiri | Ya, kapal dalam cakupannya (K-3) | Ya | Ya | Tidak | Tidak |

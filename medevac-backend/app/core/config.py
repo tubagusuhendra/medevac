@@ -33,5 +33,10 @@ class Settings(BaseSettings):
     attachment_max_bytes_document: int
     attachment_max_per_case: int
 
+    # Vital recording (docs/specs/VITAL_RECORDING.md VR-02, VR-04). TODO(SOP): PJ Klinik sets these.
+    vital_recording_min_minutes: int
+    vital_recording_max_minutes: int
+    vital_recording_interval_seconds: int
+
 
 settings = Settings()

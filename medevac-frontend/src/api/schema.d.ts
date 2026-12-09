@@ -980,6 +980,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cases/{case_id}/vital-panel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Panel perekaman vital: sesi monitor, perekaman, monitor di kapal */
+        get: operations["vital_panel_v1_cases__case_id__vital_panel_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/monitor-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Site Medic: konfirmasi monitor terpasang pada pasien */
+        post: operations["start_session_v1_cases__case_id__monitor_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitor-sessions/{session_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Site Medic: akhiri sesi monitor (perekaman berjalan ikut berhenti, VR-08) */
+        post: operations["end_session_v1_monitor_sessions__session_id__end_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/vital-recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mulai rekam vital (Alarm Center, atau dokter yang sudah menerima) */
+        post: operations["start_recording_v1_cases__case_id__vital_recordings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/vital-recordings/{recording_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hentikan perekaman lebih awal (wajib alasan) */
+        post: operations["stop_recording_v1_vital_recordings__recording_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1132,6 +1217,19 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[MonitorSessionOut] */
+        ApiResponse_MonitorSessionOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["MonitorSessionOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[NoneType] */
         ApiResponse_NoneType_: {
             /**
@@ -1169,6 +1267,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["PositionOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[RecordingOut] */
+        ApiResponse_RecordingOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["RecordingOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1234,6 +1345,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["VesselDetailOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[VitalPanelOut] */
+        ApiResponse_VitalPanelOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["VitalPanelOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -2937,6 +3061,47 @@ export interface components {
              */
             password: string;
         };
+        /** MonitorOut */
+        MonitorOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Vendor
+             * @example Contec
+             */
+            vendor: string;
+            /**
+             * Model
+             * @example CMS8000
+             */
+            model: string;
+            /**
+             * External Id
+             * @example KPL-001-MONITOR
+             */
+            external_id: string;
+        };
+        /** MonitorSessionOut */
+        MonitorSessionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            device: components["schemas"]["MonitorOut"];
+            /**
+             * Started At
+             * Format: date-time
+             * @description Waktu monitor dikonfirmasi terpasang
+             */
+            started_at: string;
+            confirmer: components["schemas"]["UserRef"];
+            /** Ended At */
+            ended_at: string | null;
+        };
         /**
          * MyCaseOut
          * @description Doctor's queue row (§6.4 Escalated queue). The doctor reads only cases assigned to them.
@@ -3169,6 +3334,96 @@ export interface components {
              */
             entered_at: string;
         };
+        /** RecordingConfigOut */
+        RecordingConfigOut: {
+            /**
+             * Min Minutes
+             * @example 5
+             */
+            min_minutes: number;
+            /**
+             * Max Minutes
+             * @example 240
+             */
+            max_minutes: number;
+            /**
+             * Interval Seconds
+             * @example 60
+             */
+            interval_seconds: number;
+            /**
+             * Quick Options
+             * @example [
+             *       15,
+             *       30,
+             *       60,
+             *       120
+             *     ]
+             */
+            quick_options: number[];
+        };
+        /** RecordingIn */
+        RecordingIn: {
+            /**
+             * Duration Minutes
+             * @description Batas di config (VR-02)
+             * @example 60
+             */
+            duration_minutes: number;
+            /** Note */
+            note?: string | null;
+        };
+        /** RecordingOut */
+        RecordingOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "RUNNING" | "COMPLETED" | "STOPPED";
+            /**
+             * Duration Minutes
+             * @example 60
+             */
+            duration_minutes: number;
+            /**
+             * Interval Seconds
+             * @example 60
+             */
+            interval_seconds: number;
+            /**
+             * Started At
+             * Format: date-time
+             * @description Waktu server saat Mulai rekam
+             */
+            started_at: string;
+            /**
+             * Planned End At
+             * Format: date-time
+             */
+            planned_end_at: string;
+            /** Ended At */
+            ended_at: string | null;
+            starter: components["schemas"]["UserRef"];
+            /**
+             * Started Role
+             * @enum {string}
+             */
+            started_role: "DOCTOR" | "ALARM_CENTER";
+            stopper: components["schemas"]["UserRef"] | null;
+            /** Stop Reason */
+            stop_reason: string | null;
+            /** Note */
+            note: string | null;
+            /** Points Recorded */
+            points_recorded: number;
+            /** Gap Intervals */
+            gap_intervals: number;
+        };
         /** RefCodeCreateIn */
         RefCodeCreateIn: {
             /**
@@ -3310,6 +3565,36 @@ export interface components {
             /** Ends At */
             ends_at: string | null;
         };
+        /** SessionEndIn */
+        SessionEndIn: {
+            /**
+             * Reason
+             * @example Monitor dilepas, pasien dijemput
+             */
+            reason?: string | null;
+            /**
+             * Ended At
+             * @description null = sekarang (SYSTEM)
+             */
+            ended_at?: string | null;
+            /** Time Source */
+            time_source?: ("REPORTED" | "ESTIMATED") | null;
+        };
+        /** SessionIn */
+        SessionIn: {
+            /**
+             * Device Id
+             * Format: uuid
+             */
+            device_id: string;
+            /**
+             * Started At
+             * @description null = sekarang (SYSTEM)
+             */
+            started_at?: string | null;
+            /** Time Source */
+            time_source?: ("REPORTED" | "ESTIMATED") | null;
+        };
         /** SessionOut */
         SessionOut: {
             /**
@@ -3391,6 +3676,14 @@ export interface components {
             ends_at: string;
             /** Duty Type */
             duty_type: string;
+        };
+        /** StopIn */
+        StopIn: {
+            /**
+             * Reason
+             * @example Pasien dipindah ke ruang lain
+             */
+            reason?: string | null;
         };
         /** SummaryOut */
         SummaryOut: {
@@ -3610,6 +3903,25 @@ export interface components {
             code: string;
             /** Name */
             name: string;
+        };
+        /**
+         * VitalPanelOut
+         * @description Everything the Perekaman vital panel needs in one poll.
+         */
+        VitalPanelOut: {
+            /** @description Sesi monitor aktif; null = belum ada */
+            session: components["schemas"]["MonitorSessionOut"] | null;
+            /**
+             * Recordings
+             * @description Terbaru dulu; RUNNING paling atas
+             */
+            recordings: components["schemas"]["RecordingOut"][];
+            /**
+             * Monitors
+             * @description Monitor terpasang di kapal kasus (pilihan SM)
+             */
+            monitors: components["schemas"]["MonitorOut"][];
+            config: components["schemas"]["RecordingConfigOut"];
         };
         /**
          * VitalSection
@@ -6369,6 +6681,272 @@ export interface operations {
                 content?: never;
             };
             /** @description ATTACHMENT_TYPE_NOT_ALLOWED / ATTACHMENT_LIMIT_REACHED / CASE_LOCKED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    vital_panel_v1_cases__case_id__vital_panel_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_VitalPanelOut_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_session_v1_cases__case_id__monitor_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MonitorSessionOut_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    end_session_v1_monitor_sessions__session_id__end_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionEndIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MonitorSessionOut_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_recording_v1_cases__case_id__vital_recordings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecordingOut_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    stop_recording_v1_vital_recordings__recording_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recording_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RecordingOut_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
             422: {
                 headers: {
                     [name: string]: unknown;

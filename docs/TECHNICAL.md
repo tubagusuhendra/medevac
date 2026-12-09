@@ -205,6 +205,10 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `NOTE_INCOMPLETE` | 422 | Sign ditolak, completeness ≠ COMPLETE |
 | `NOTE_LOCKED` | 422 | Catatan SIGNED tidak bisa diubah |
 | `VALIDATION_ERROR` | 422 | Validasi input |
+| `MONITOR_SESSION_REQUIRED` | 422 | Mulai rekam tanpa sesi monitor aktif (Site Medic belum konfirmasi) |
+| `DURATION_OUT_OF_RANGE` | 422 | Durasi rekam di luar `VITAL_RECORDING_MIN/MAX_MINUTES` |
+| `RECORDING_ACTIVE` | 409 | Pasien sudah punya perekaman berjalan |
+| `MONITOR_SESSION_ACTIVE` | 409 | Monitor atau pasien sudah punya sesi monitor aktif |
 | `INTERNAL_ERROR` | 500 | Error tak terduga |
 
 ---
@@ -432,6 +436,18 @@ Belum dibuat: formulir klinis (alur persetujuan PJ Klinik), aturan SLA dan GPS (
 ### Lampiran kasus (`app/api/v1/attachments.py`, P1.02)
 
 `GET/POST /cases/{id}/attachments`, `GET /cases/{id}/attachments/{att_id}/content` (file, bukan amplop), `DELETE /cases/{id}/attachments/{att_id}` (soft delete). File di MinIO/S3 (bucket privat, config `S3_*`), metadata + SHA-256 di `attachments` (migrasi `012`: `category`, `caption`, `event_at`). Jenis file dari isi (magic bytes). Admin dan Viewer tidak bisa membaca lampiran. Unggah = satu transaksi (baris + `case_events` + work log + audit + outbox); gagal di DB = objek dihapus. Unduhan diaudit. Panduan setup dan aturan lengkap: `docs/HOWTO_ATTACHMENTS.md`.
+
+### Perekaman vital (`app/api/v1/vital_recordings.py`, `docs/specs/VITAL_RECORDING.md`)
+
+Migrasi `013`: `monitor_sessions`, `vital_recordings`, `observations.recording_id` + `bucket_start`, user nonaktif `system` (`SYSTEM_USER_ID`, aktor event sistem, disembunyikan dari daftar user Admin). `encounters` + `patients` (sementara, nama dari `cases.patient`) dibuat saat sesi monitor pertama; path API berbasis kasus.
+
+| Method & path | Role |
+| --- | --- |
+| `GET /cases/{id}/vital-panel` (sesi aktif, perekaman, monitor di kapal, config) | Alarm Center, Site Medic, PJ Klinik, Dokter (pernah ditugaskan) |
+| `POST /cases/{id}/monitor-sessions`, `POST /monitor-sessions/{id}/end` | Site Medic |
+| `POST /cases/{id}/vital-recordings`, `POST /vital-recordings/{id}/stop` (alasan wajib) | Alarm Center (cakupan kapal, kapan saja); Dokter hanya `ACCEPTED`/`IN_CONSULTATION` |
+
+Status `RUNNING` → `COMPLETED` (sistem, `planned_end_at`) / `STOPPED` (user + alasan, atau `AUTO_STOP` saat sesi diakhiri). Penutupan otomatis sementara dijalankan saat panel dibaca atau aksi rekam (`close_expired`), sampai job perekaman (VR-06) ada. Satu `RUNNING` per pasien dan per sesi monitor dijaga index unik parsial; dua klik Mulai bersamaan = satu 201, satu 409.
 
 ### Master data frontend (`src/features/master/`)
 
