@@ -15,6 +15,7 @@ import { AssessmentView } from '../alarm-center/tabs'
 import { fromApi, SEVERITY_WEB, STATUS_WEB } from '../cases/adapter'
 import { useCase, useCaseAction, useRefCodes, useUpdateCase, type CaseDetail, type CaseUpdateIn } from '../cases/api'
 import { displayStatus } from '../cases/domain'
+import { VitalRecordingPanel } from '../cases/VitalRecordingPanel'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { useMyCases, type MyCase } from './api'
 
@@ -130,7 +131,7 @@ function VitalSnapshot({ detail: d }: { detail: CaseDetail }) {
   const v = d.vital ?? {}
   return (
     <div className="flex flex-col gap-4">
-      <DeviceTodo title="Live Patient Monitor" />
+      <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
       <KvCard
         title="Snapshot vital sign"
         rows={[

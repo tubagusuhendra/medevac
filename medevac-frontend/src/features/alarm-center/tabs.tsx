@@ -1,7 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { DataTable } from '../../components/DataTable'
-import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
 import { KvCard } from '../../components/KvCard'
@@ -27,6 +26,7 @@ import { displayStatus, isCritical, type CaseState } from '../cases/domain'
 import { formatTime } from '../cases/labels'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { Attachments } from '../cases/Attachments'
+import { VitalRecordingPanel } from '../cases/VitalRecordingPanel'
 import { useAuth } from '../auth/AuthProvider'
 
 export const TABS = [
@@ -117,7 +117,7 @@ export function AssessmentView({ detail: d }: { detail: CaseDetail }) {
   const v = d.vital ?? {}
   return (
     <div className="flex flex-col gap-4">
-      <DeviceTodo title="Live Patient Monitor feed" />
+      <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
       <div className={`${card} grid grid-cols-3 gap-2 text-sm md:grid-cols-6`}>
         {(['hr', 'bp', 'spo2', 'rr', 'temp'] as const).map((k) => (
           <p key={k}>

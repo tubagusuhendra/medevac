@@ -152,3 +152,64 @@ describe('Doctor workspace (§6.4)', () => {
     expect(screen.getByLabelText('Diagnosis Utama')).toBeDisabled()
   })
 })
+
+describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
+  const session = { id: 's1', device: { id: 'm1', vendor: 'Contec', model: 'CMS8000', external_id: 'KPL-1-MON' }, started_at: new Date().toISOString(), confirmer: { id: 'u1', full_name: '[Site Medic 1]' }, ended_at: null }
+  const config = { min_minutes: 5, max_minutes: 240, interval_seconds: 60, quick_options: [15, 30, 60, 120] }
+  const running = {
+    id: 'r1', status: 'RUNNING', duration_minutes: 30, interval_seconds: 60, started_at: new Date().toISOString(),
+    planned_end_at: new Date(Date.now() + 30 * 60_000).toISOString(), ended_at: null, starter: { id: 'ac1', full_name: '[Operator AC]' },
+    started_role: 'ALARM_CENTER', stopper: null, stop_reason: null, note: null, points_recorded: 3, gap_intervals: 0,
+  }
+  const doc = (status: string) => ({ assignment_id: 'a1', doctor_id: 'd1', full_name: 'Dr. Andi Pratama', status, duty_type: null })
+  const openVitals = async () => {
+    render(<App />)
+    await openCase()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Vital Sign & EKG' }))
+  }
+
+  it('an ASSIGNED doctor sees the recording Alarm Center started, but no buttons', async () => {
+    current = { ...current, doctor: doc('ASSIGNED') } as CaseDetail
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [running], monitors: [], config })
+    await openVitals()
+    expect(await screen.findByText(/Sedang merekam · sisa 30 menit/)).toBeInTheDocument()
+    expect(screen.getByText(/oleh \[Operator AC\] \(Alarm Center\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Hentikan' })).not.toBeInTheDocument()
+    expect(screen.getByText('Terima penugasan untuk dapat memulai atau menghentikan perekaman.')).toBeInTheDocument()
+  })
+
+  it('an ACCEPTED doctor starts a recording with a quick duration', async () => {
+    current = { ...current, doctor: doc('ACCEPTED') } as CaseDetail
+    let recordings: unknown[] = []
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings, monitors: [], config })
+    routes['POST /v1/cases/c1/vital-recordings'] = () => ((recordings = [{ ...running, starter: { id: 'd1', full_name: 'Dr. Andi Pratama' }, started_role: 'DOCTOR' }]), ok(recordings[0], 201))
+    await openVitals()
+    const start = await screen.findByRole('button', { name: 'Mulai rekam' })
+    expect(start).toBeDisabled() // no duration yet
+    await userEvent.click(screen.getByRole('button', { name: '60' }))
+    await userEvent.click(start)
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/vital-recordings').map((c) => c.body)).toEqual([{ duration_minutes: 60, note: null }]))
+    expect(await screen.findByText(/oleh Dr. Andi Pratama \(Dokter\)/)).toBeInTheDocument()
+  })
+
+  it('stopping asks for a reason', async () => {
+    current = { ...current, doctor: doc('IN_CONSULTATION') } as CaseDetail
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [running], monitors: [], config })
+    routes['POST /v1/vital-recordings/r1/stop'] = () => ok({ ...running, status: 'STOPPED' })
+    await openVitals()
+    await userEvent.click(await screen.findByRole('button', { name: 'Hentikan' }))
+    const confirmStop = screen.getByRole('button', { name: 'Hentikan perekaman' })
+    expect(confirmStop).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('Alasan menghentikan (wajib)'), 'Pasien dipindah')
+    await userEvent.click(confirmStop)
+    await waitFor(() => expect(sent('POST', '/v1/vital-recordings/r1/stop').map((c) => c.body)).toEqual([{ reason: 'Pasien dipindah' }]))
+  })
+
+  it('without a confirmed monitor there is no start form', async () => {
+    current = { ...current, doctor: doc('ACCEPTED') } as CaseDetail
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: null, recordings: [], monitors: [], config })
+    await openVitals()
+    expect(await screen.findByText(/Monitor belum dikonfirmasi Site Medic/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mulai rekam' })).not.toBeInTheDocument()
+  })
+})
