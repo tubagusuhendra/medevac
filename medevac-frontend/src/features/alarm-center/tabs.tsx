@@ -5,6 +5,7 @@ import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
 import { KvCard } from '../../components/KvCard'
+import { LocationMap } from '../../components/LocationMap'
 import { PRIORITY } from '../../components/tokens'
 import { pushToast } from '../../lib/toast'
 import { roleLabel } from '../auth/labels'
@@ -170,6 +171,13 @@ export function AssessmentView({ detail: d }: { detail: CaseDetail }) {
           <Attachments caseId={d.id} editable={canUpload} />
         </section>
       </Grid>
+      <section className={card} aria-labelledby="assessment-map-title">
+        <h3 id="assessment-map-title" className="mb-3 font-semibold">
+          Peta Lokasi
+        </h3>
+        <GeoCheck detail={d} />
+        <LocationMap lat={g.lat ?? null} lng={g.lng ?? null} accuracyM={g.accuracy_m} />
+      </section>
     </div>
   )
 }
@@ -454,11 +462,25 @@ function Evacuation({ detail: d, state: c }: Props) {
         <h3 id="map-title" className="mb-3 font-semibold">
           Peta Lokasi Pasien
         </h3>
-        <div className="flex h-48 items-center justify-center rounded-lg bg-page text-sm text-label">
-          {d.geo?.lat != null && d.geo?.lng != null ? `${d.geo.lat}, ${d.geo.lng}` : 'Koordinat belum tersedia.'}
-        </div>
+        <GeoCheck detail={d} />
+        <LocationMap lat={d.geo?.lat ?? null} lng={d.geo?.lng ?? null} accuracyM={d.geo?.accuracy_m} />
       </section>
     </Grid>
+  )
+}
+
+/** GEO-50: case location vs the vessel's last position. A flag for the operator, never a block. */
+function GeoCheck({ detail: d }: { detail: CaseDetail }) {
+  const g = d.geo_check
+  if (!g) return null
+  const weak = g.source === 'IP_LOCATION' || g.source === 'MANUAL'
+  if (!g.mismatch)
+    return <p className="mb-2 text-xs text-label">Sesuai posisi kapal terakhir ({g.distance_km} km).</p>
+  return (
+    <p role="status" className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+      Lokasi laporan berjarak <b>{g.distance_km} km</b> dari posisi kapal terakhir (ambang {g.threshold_km} km).
+      {weak && ' Sumber lokasi kurang andal (IP/manual); konfirmasi ke Site Medic.'}
+    </p>
   )
 }
 

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     refresh_token_ttl_days: int
     refresh_idle_hours: int
     cookie_secure: bool
+    # Case location farther than this from the vessel's last position is flagged (GEO-50).
+    geo_mismatch_km: float
 
     # Object storage for case attachments (MinIO / S3-compatible, private bucket). P1.02.
     s3_endpoint: str  # host:port, no scheme

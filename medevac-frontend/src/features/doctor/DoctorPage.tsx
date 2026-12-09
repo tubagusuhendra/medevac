@@ -6,6 +6,7 @@ import { CaseHeader } from '../../components/CaseHeader'
 import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
+import { LocationMap } from '../../components/LocationMap'
 import { KvCard } from '../../components/KvCard'
 import { PRIORITY, type Priority } from '../../components/tokens'
 import { pushToast } from '../../lib/toast'
@@ -112,6 +113,14 @@ function PatientSummary({ detail: d }: { detail: CaseDetail }) {
           ['Severity', SEVERITY_WEB[d.severity_code]],
         ]}
       />
+      {d.geo?.lat != null && (
+        <section className="rounded-[14px] border border-card-line bg-white p-4 xl:col-span-2" aria-labelledby="doctor-map-title">
+          <h3 id="doctor-map-title" className="mb-3 font-semibold">
+            Peta Lokasi
+          </h3>
+          <LocationMap lat={d.geo.lat} lng={d.geo.lng ?? null} accuracyM={d.geo.accuracy_m} />
+        </section>
+      )}
     </div>
   )
 }

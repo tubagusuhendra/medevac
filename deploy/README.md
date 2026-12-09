@@ -58,6 +58,7 @@ Isi `.env` yang harus Anda ubah:
 | `PUBLIC_URL` | Alamat yang dibuka pengguna, tanpa slash akhir. Staging: `http://IP:8080`. Produksi: `https://medevac.contoh.co.id` |
 | `COOKIE_SECURE` | `false` untuk staging lewat HTTP. `true` bila lewat HTTPS (**wajib di produksi**) |
 | `HTTP_PORT` | Port host untuk nginx (default `8080`) |
+| `GEO_MISMATCH_KM` | Ambang (km) jarak lokasi kasus dari posisi kapal terakhir sebelum ditandai di Alarm Center (default `5`) |
 | `SEED_USER_PASSWORD` | Hanya staging: password semua user sintetis. **Kosongkan di produksi** |
 
 Migrasi berjalan otomatis (`migrate` service) sebelum API start, dan aman diulang.
@@ -92,7 +93,8 @@ terpisah; layar "Pengguna dan role" belum ada.
 ## HTTPS
 
 Container nginx hanya melayani HTTP di `HTTP_PORT`. Pasang reverse proxy HTTPS di host, misalnya Caddy
-(sertifikat Let's Encrypt otomatis):
+(sertifikat Let's Encrypt otomatis). **Langkah lengkap (termasuk tanpa domain via sslip.io dan console MinIO):
+[`HTTPS.md`](HTTPS.md), Caddyfile siap pakai: [`Caddyfile.example`](Caddyfile.example).** Ringkasnya:
 
 ```bash
 sudo apt install -y caddy

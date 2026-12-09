@@ -384,6 +384,20 @@ def _check_ref(db: Session, group: str, code: str | None) -> None:
         raise AppError(422, "VALIDATION_ERROR", f"Kode {group} tidak dikenal: {code}")
 
 
+GEO_CLOCK_SKEW = timedelta(minutes=5)  # device clocks drift; a fix slightly ahead is accepted
+
+
+def _check_geo(geo: dict[str, Any], now: datetime) -> None:
+    """GEO-20..22 on the merged section, so a partial PATCH cannot leave half a coordinate."""
+    if (geo.get("lat") is None) != (geo.get("lng") is None):
+        raise AppError(422, "VALIDATION_ERROR", "Latitude dan longitude harus diisi bersama")
+    if geo.get("lat") is not None and not (geo.get("source") and geo.get("measured_at")):
+        raise AppError(422, "VALIDATION_ERROR", "Koordinat wajib disertai sumber dan waktu lokasi")
+    at = geo.get("measured_at")
+    if at and datetime.fromisoformat(at) > now + GEO_CLOCK_SKEW:
+        raise AppError(422, "VALIDATION_ERROR", "Waktu lokasi tidak boleh di masa depan")
+
+
 def visible_case(db: Session, p: Principal, case_id: uuid.UUID, *, lock: bool = False) -> Case:
     """404 for missing, deleted, out-of-scope cases and other people's drafts (no existence leak).
 
@@ -683,6 +697,8 @@ def update_case(db: Session, p: Principal, case_id: uuid.UUID, changes: dict[str
             raise AppError(422, "CASE_LOCKED", "Clinical Decision sudah dikirim")
         log = None
 
+    if "geo" in changes:
+        _check_geo({**case.geo, **changes["geo"]}, when.at)
     for key, value in changes.items():
         current = getattr(case, key)
         setattr(case, key, {**current, **value} if isinstance(current, dict) else value)

@@ -3,7 +3,15 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
 import type { CaseDetail } from '../cases/api'
+import { setPhone } from '../../test-utils'
 import { toBody } from './SiteMedicPage'
+
+// Leaflet needs a real layout engine; the map is replaced by a button that "clicks" a point.
+vi.mock('../../components/LocationMap', () => ({
+  LocationMap: ({ lat, lng, accuracyM, onPick }: { lat: number | null; lng: number | null; accuracyM?: number | null; onPick?: (a: number, b: number) => void }) => (
+    <button type="button" data-testid="map" data-pos={`${lat},${lng},${accuracyM}`} disabled={!onPick} onClick={() => onPick?.(-6.1, 106.8)} />
+  ),
+}))
 
 const RID = '01a22bd7-96c9-7d50-ae68-058daff6b8a9'
 const medic = {
@@ -71,8 +79,12 @@ beforeEach(() => {
     'GET /v1/cases': () => ok([current]),
     'GET /v1/cases/c1': () => ok(current),
     'GET /v1/cases/c1/work-logs': () => ok([]),
-    'GET /v1/ref-codes': (r) =>
-      ok(new URL(r.url).searchParams.get('group') === 'COMPANY' ? [{ code_group: 'COMPANY', code: 'PHE', label: 'PT Pertamina Hulu Energi', sort_order: 1, active: true }] : []),
+    'GET /v1/ref-codes': (r) => {
+      const group = new URL(r.url).searchParams.get('group')
+      const code = (c: string, i: number) => ({ code_group: group, code: c, label: c, sort_order: i, active: true })
+      if (group === 'COMPANY') return ok([{ code_group: 'COMPANY', code: 'PHE', label: 'PT Pertamina Hulu Energi', sort_order: 1, active: true }])
+      return ok(group === 'LOCATION_SOURCE' ? ['BROWSER_GPS', 'MOBILE_GPS', 'IP_LOCATION', 'MANUAL'].map(code) : [])
+    },
     'POST /v1/cases/drafts': () => ok(current, 201),
     'PATCH /v1/cases/c1': async (r) => {
       const body = (await r.json()) as { patient?: { name?: string }; geo?: { site_name?: string } }
@@ -169,6 +181,72 @@ describe('Site Medic workspace (§6.2)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(sent('DELETE', '/v1/cases/c1')).toHaveLength(1))
     expect(window.location.search).toBe('')
+  })
+})
+
+describe('GPS Location (SM-29, docs/specs/GPS_LOCATION.md)', () => {
+  const stubGeo = (impl: (ok: PositionCallback, fail: PositionErrorCallback, opts?: PositionOptions) => void) => {
+    const getCurrentPosition = vi.fn(impl)
+    vi.stubGlobal('navigator', { ...navigator, geolocation: { getCurrentPosition } })
+    return getCurrentPosition
+  }
+  const fix = (accuracy: number) =>
+    ({ coords: { latitude: -5.123456789, longitude: 112.5, accuracy }, timestamp: Date.parse('2026-01-01T00:00:00Z') }) as GeolocationPosition
+  const open = async () => {
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    return screen.findByRole('button', { name: 'Ambil Lokasi Saat Ini' })
+  }
+
+  it('fills the fix with high accuracy options; desktop = BROWSER_GPS, phone = MOBILE_GPS', async () => {
+    const get = stubGeo((ok) => ok(fix(8)))
+    await userEvent.click(await open())
+    expect(get.mock.calls[0][2]).toEqual({ enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
+    expect(screen.getByLabelText('GPS Latitude')).toHaveValue(-5.123457)
+    expect(screen.getByLabelText('Location Source')).toHaveValue('BROWSER_GPS')
+    expect(screen.getByTestId('map')).toHaveAttribute('data-pos', '-5.123457,112.5,8')
+    expect(screen.queryByText(/Akurasi rendah/)).not.toBeInTheDocument()
+
+    setPhone(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(screen.getByLabelText('Location Source')).toHaveValue('MOBILE_GPS')
+  })
+
+  it('warns on low accuracy without rejecting the fix', async () => {
+    stubGeo((ok) => ok(fix(500)))
+    await userEvent.click(await open())
+    expect(screen.getByText('Akurasi rendah (±500 m). Periksa titik di peta atau isi manual.')).toBeInTheDocument()
+  })
+
+  it.each([
+    [1, 'Izin lokasi ditolak. Aktifkan izin lokasi di browser atau isi manual.'],
+    [3, 'Lokasi tidak didapat dalam 15 detik. Coba lagi atau isi manual.'],
+  ])('error code %i shows its message', async (code, msg) => {
+    stubGeo((_, fail) => fail({ code } as GeolocationPositionError))
+    await userEvent.click(await open())
+    expect(await screen.findByText(msg)).toBeInTheDocument()
+  })
+
+  it('plain HTTP: explains geolocation needs HTTPS, does not call the API', async () => {
+    const get = stubGeo((ok) => ok(fix(8)))
+    vi.stubGlobal('isSecureContext', false)
+    await userEvent.click(await open())
+    expect(get).not.toHaveBeenCalled()
+    expect(screen.getAllByText(/hanya tersedia lewat HTTPS/).length).toBeGreaterThan(0)
+  })
+
+  it('a point picked on the map or typed is MANUAL without accuracy', async () => {
+    stubGeo((ok) => ok(fix(8)))
+    await userEvent.click(await open())
+    await userEvent.click(screen.getByTestId('map'))
+    expect(screen.getByLabelText('GPS Latitude')).toHaveValue(-6.1)
+    expect(screen.getByLabelText('Location Source')).toHaveValue('MANUAL')
+    expect(screen.getByLabelText('Location Accuracy (m)')).toHaveValue(null)
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ambil Lokasi Saat Ini' }))
+    await userEvent.type(screen.getByLabelText('GPS Longitude'), '1')
+    expect(screen.getByLabelText('Location Source')).toHaveValue('MANUAL')
   })
 })
 

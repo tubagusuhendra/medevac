@@ -10,10 +10,12 @@ from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.auth.deps import DbDep, Principal, require_role
+from app.core.config import settings
 from app.core.errors import AppError
 from app.core.response import ApiResponse, PageMeta, ok
+from app.domain.geo import distance_km
 from app.domain.state_machines import CaseAction, CaseStatus, EvacuationStatus, Workflow
-from app.models.cases import Case, CaseEvent
+from app.models.cases import Case, CaseEvent, CasePositionSnapshot
 from app.repositories import assignments as assign_repo
 from app.repositories import cases as repo
 from app.repositories import positions as pos_repo
@@ -480,6 +482,17 @@ class PositionOut(BaseModel):
     entered_at: datetime
 
 
+class GeoCheckOut(BaseModel):
+    """Case geo versus the vessel's last known position (GEO-50). A flag, never a block."""
+
+    distance_km: float = Field(examples=[12.4])
+    threshold_km: float = Field(examples=[5.0], description="GEO_MISMATCH_KM")
+    mismatch: bool = Field(description="distance_km > threshold_km")
+    source: str | None = Field(
+        description="geo.source saat dicek (IP_LOCATION/MANUAL = kurang andal)"
+    )
+
+
 class CaseDetailOut(CaseOut):
     """Sections are null for Viewer (no patient identity or clinical content, CLAUDE.md rule 3)."""
 
@@ -493,6 +506,9 @@ class CaseDetailOut(CaseOut):
     review: ReviewSection | None = None
     clinical: ClinicalSection | None = None
     evacuation: EvacuationSection | None = None
+    geo_check: GeoCheckOut | None = Field(
+        None, description="null = koordinat kasus atau posisi kapal belum ada, atau Viewer"
+    )
 
 
 class CaseUpdateIn(BaseModel):
@@ -683,6 +699,16 @@ def list_cases(
     return ok([_case(c, p, active.get(c.id)) for c in rows], meta)
 
 
+def _geo_check(geo: dict[str, Any], snap: CasePositionSnapshot | None) -> GeoCheckOut | None:
+    if snap is None or geo.get("lat") is None or geo.get("lng") is None:
+        return None
+    km = distance_km(geo["lat"], geo["lng"], float(snap.lat), float(snap.lon))
+    limit = settings.geo_mismatch_km
+    return GeoCheckOut(
+        distance_km=round(km, 1), threshold_km=limit, mismatch=km > limit, source=geo.get("source")
+    )
+
+
 def _detail(db: DbDep, p: Principal, c: Case) -> CaseDetailOut:
     snap = pos_repo.latest_snapshot(db, c.id)
     out = CaseDetailOut(
@@ -693,6 +719,7 @@ def _detail(db: DbDep, p: Principal, c: Case) -> CaseDetailOut:
         out.patient = PatientSection.model_validate(c.patient)
         out.vital = VitalSection.model_validate(c.vital)
         out.geo = GeoSection.model_validate(c.geo)
+        out.geo_check = _geo_check(c.geo, snap)
         out.field_situation = FieldSituationSection.model_validate(c.field_situation)
         out.review = ReviewSection.model_validate(c.review)
         out.clinical = ClinicalSection.model_validate(c.clinical)

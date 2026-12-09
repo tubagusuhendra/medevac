@@ -302,3 +302,56 @@ def test_work_log_is_append_only(client: TestClient, db: Session, medic: H) -> N
         with pytest.raises(Exception, match="append-only"):
             with db.begin_nested():
                 db.execute(text(f"{sql} WHERE case_id = :c"), {"c": cid})  # noqa: S608
+
+
+def test_geo_coordinates_validated_on_merged_section(
+    client: TestClient, db: Session, medic: H
+) -> None:
+    cid = _data(client.post("/v1/cases/drafts", headers=medic))["id"]
+    fix = {"source": "BROWSER_GPS", "measured_at": "2026-01-01T00:00:00Z"}
+    # GEO-20: half a coordinate is rejected, completing it in a later PATCH is fine.
+    assert err(_patch(client, medic, cid, geo={"lat": -5.4, **fix})) == (422, "VALIDATION_ERROR")
+    _data(_patch(client, medic, cid, geo={"lat": -5.4, "lng": 112.7, **fix}))
+    geo = _data(_patch(client, medic, cid, geo={"lng": 112.8}))["geo"]
+    assert (geo["lat"], geo["lng"]) == (-5.4, 112.8)
+    # GEO-21: coordinates need source + time.
+    bare = client.post("/v1/cases/drafts", headers=medic).json()["data"]["id"]
+    assert err(_patch(client, medic, bare, geo={"lat": 1, "lng": 1})) == (422, "VALIDATION_ERROR")
+    # GEO-22: a fix in the future is rejected.
+    future = {"measured_at": "2999-01-01T00:00:00Z"}
+    assert err(_patch(client, medic, cid, geo=future)) == (422, "VALIDATION_ERROR")
+    # GEO-31: Viewer never receives the coordinates.
+    _data(_patch(client, medic, cid, **FILLED))
+    _data(_act(client, medic, cid, action="SUBMIT_ASSESSMENT"))
+    assert _data(client.get(f"/v1/cases/{cid}", headers=auth(db, "VIEWER")))["geo"] is None
+
+
+def test_geo_check_flags_location_far_from_vessel(
+    client: TestClient, db: Session, medic: H, alarm: H
+) -> None:
+    from app.core.config import settings
+
+    cid = _submitted(client, medic)
+    _data(_act(client, alarm, cid, action="CLAIM"))
+    pos = {"lat": "-5.400000", "lon": "112.700000", "measured_at": "2026-01-01T00:00:00Z"}
+    pos["time_source"] = "REPORTED"
+    assert client.post(f"/v1/cases/{cid}/position", json=pos, headers=alarm).status_code == 201
+    # Geo of a submitted case is locked for the Site Medic; set it the way a resubmit would.
+    db.execute(
+        text("UPDATE cases SET geo = geo || CAST(:g AS jsonb) WHERE id = :c"),
+        {"g": '{"lat": -5.5, "lng": 112.7, "source": "IP_LOCATION"}', "c": cid},
+    )
+    check = _data(client.get(f"/v1/cases/{cid}", headers=alarm))["geo_check"]
+    # 0.1 degree of latitude ~ 11.1 km.
+    assert check["distance_km"] == pytest.approx(11.1, abs=0.1)
+    assert check["mismatch"] is (11.1 > settings.geo_mismatch_km)
+    assert check["threshold_km"] == settings.geo_mismatch_km and check["source"] == "IP_LOCATION"
+    assert _data(client.get(f"/v1/cases/{cid}", headers=auth(db, "VIEWER")))["geo_check"] is None
+
+
+def test_distance_km_haversine() -> None:
+    from app.domain.geo import distance_km
+
+    assert distance_km(0, 0, 0, 0) == 0
+    assert distance_km(0, 0, 0, 1) == pytest.approx(111.2, abs=0.1)  # 1 degree at the equator
+    assert distance_km(-6.2, 106.8, -7.25, 112.75) == pytest.approx(665, abs=5)  # Jakarta-Surabaya

@@ -2011,6 +2011,8 @@ export interface components {
             review?: components["schemas"]["ReviewSection"] | null;
             clinical?: components["schemas"]["ClinicalSection"] | null;
             evacuation?: components["schemas"]["EvacuationSection"] | null;
+            /** @description null = koordinat kasus atau posisi kapal belum ada, atau Viewer */
+            geo_check?: components["schemas"]["GeoCheckOut"] | null;
         };
         /**
          * CaseEventOut
@@ -2666,6 +2668,33 @@ export interface components {
             env_risk?: string | null;
             /** Evac Access */
             evac_access?: string | null;
+        };
+        /**
+         * GeoCheckOut
+         * @description Case geo versus the vessel's last known position (GEO-50). A flag, never a block.
+         */
+        GeoCheckOut: {
+            /**
+             * Distance Km
+             * @example 12.4
+             */
+            distance_km: number;
+            /**
+             * Threshold Km
+             * @description GEO_MISMATCH_KM
+             * @example 5
+             */
+            threshold_km: number;
+            /**
+             * Mismatch
+             * @description distance_km > threshold_km
+             */
+            mismatch: boolean;
+            /**
+             * Source
+             * @description geo.source saat dicek (IP_LOCATION/MANUAL = kurang andal)
+             */
+            source: string | null;
         };
         /** GeoSection */
         GeoSection: {
