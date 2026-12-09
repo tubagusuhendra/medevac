@@ -18,7 +18,7 @@ Baca **hanya bagian yang dibutuhkan tiket**, bukan seluruh dokumen (hemat kontek
 - `docs/TECHNICAL.md` — desain teknis, state machine, kode error, keputusan terbuka.
 - `docs/Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` — rancangan sumber (alur kerja, SLA).
 
-Skills (`.claude/skills/<nama>/SKILL.md`). Baca hanya bila tugasnya cocok; edit kecil tidak perlu skill:
+Skills proyek ada di `.agents/skills/<nama>/SKILL.md` (sumber tunggal; `.claude/skills/` hanya symlink). Pakai hanya skill proyek ini, abaikan skill global. Baca hanya bila tugasnya cocok; edit kecil tidak perlu skill:
 
 | Tugas | Skill |
 | --- | --- |
@@ -28,6 +28,7 @@ Skills (`.claude/skills/<nama>/SKILL.md`). Baca hanya bila tugasnya cocok; edit 
 
 Gaya kerja selalu: perubahan sekecil mungkin yang menyelesaikan masalah, tanpa abstraksi yang tidak diminta.
 Memori Memex: `memex_recall` di awal tugas, `memex_retro` hanya untuk pelajaran yang tidak jelas dari kode.
+Agent pi: aturan harness pi (system prompt, tool, ponytail) tetap berlaku; file ini menambah aturan proyek, tidak menggantinya.
 Bila aturan skill bertentangan dengan file ini, **CLAUDE.md menang**.
 
 ## Ringkasan proyek
@@ -49,7 +50,7 @@ medevac/
 │   ├── TECHNICAL.md    # desain teknis
 │   ├── Rancangan_Teknis_MEDSA_Kapal_Pertamina.md
 │   └── design/         # HANDOFF_FRONTEND.md + prototype/
-├── .claude/skills/     # skills proyek
+├── .agents/skills/     # skills proyek (.claude/skills = symlink)
 └── CLAUDE.md
 ```
 

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { confirm } from '../../lib/confirm'
 import { roleLabel } from '../auth/labels'
 import { formatTime } from '../cases/labels'
 import { useOptions } from './api'
@@ -173,8 +174,9 @@ const live = (r: ShiftRow) => Date.parse(r.starts_at) <= Date.now()
 function ShiftDelete({ row, onRemoved }: ExtraProps<ShiftRow>) {
   const { busy, error, run } = useRun()
   if (live(row)) return <p className="border-t border-soft-line pt-4 text-xs text-label">Jadwal yang sudah mulai tidak bisa dihapus; ubah jam selesai bila perlu.</p>
-  const del = () =>
-    window.confirm('Hapus jadwal ini?') && run(() => unwrap(api.DELETE('/v1/duty-shifts/{id}', { params: { path: { id: row.id } } })), onRemoved)
+  const del = async () =>
+    (await confirm({ title: 'Hapus jadwal ini?', message: 'Jadwal yang belum mulai akan dihapus dari daftar jaga.', confirmLabel: 'Hapus jadwal', danger: true })) &&
+    run(() => unwrap(api.DELETE('/v1/duty-shifts/{id}', { params: { path: { id: row.id } } })), onRemoved)
   return (
     <div className={card}>
       <div>
@@ -290,7 +292,7 @@ function DevicePlacement({ row, onChange }: ExtraProps<DeviceRow>) {
           {row.vessel_name ? 'Pindahkan' : 'Pasang'}
         </button>
         {row.vessel_name && (
-          <button type="button" disabled={busy || !at} onClick={() => window.confirm(`Lepas dari ${row.vessel_name}?`) && place(null)} className={btnGhost}>
+          <button type="button" disabled={busy || !at} onClick={async () => (await confirm({ title: `Lepas dari ${row.vessel_name}?`, message: 'Perangkat tidak lagi terpasang di kapal ini sejak waktu yang dipilih. Data dari perangkat ini berhenti dikaitkan ke kapal tersebut.', confirmLabel: 'Lepas', danger: true })) && place(null)} className={btnGhost}>
             Lepas dari kapal
           </button>
         )}

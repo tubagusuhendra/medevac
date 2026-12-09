@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ApiError } from './api/client'
+import { ConfirmDialog } from './components/ConfirmDialog'
 import { Toaster } from './components/Toaster'
 import { AuthProvider, useAuth } from './features/auth/AuthProvider'
 import { ContextPage } from './features/auth/ContextPage'
@@ -54,6 +55,7 @@ export default function App() {
       <BrowserRouter>
         <AuthProvider>
           <Toaster />
+          <ConfirmDialog />
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route

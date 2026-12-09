@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Logo } from '../components/Logo'
 import { NavIcon, type NavIconName } from '../components/NavIcon'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { DisclaimerFooter } from '../components/DisclaimerFooter'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { useAuth } from '../features/auth/AuthProvider'
 import { roleLabel } from '../features/auth/labels'
@@ -196,142 +197,143 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
   const initial = initials(session.user.full_name)
 
   return (
-    <div className="flex min-h-dvh flex-col md:flex-row">
-      {drawer && <button type="button" tabIndex={-1} aria-label="Tutup menu" onClick={closeDrawer} className="fixed inset-0 z-30 bg-ink/40 md:hidden" />}
-      {/*
-        The sidebar is as tall as the window and stays put while the page scrolls (sticky + h-dvh):
-        only the menu in the middle scrolls if it is long, the logo stays on top and the user footer
-        stays at the bottom. Collapsed = icon rail; it is a disclosure (aria-expanded), see
-        https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/
-      */}
-      {/* Phone: fixed drawer sliding in from the left; closed = off screen and `invisible` (out of
-          tab order and screen readers). Picking a link closes it. */}
-      <nav
-        id="main-menu"
-        aria-label="Menu utama"
-        onClick={(e) => (e.target as HTMLElement).closest('a') && setDrawer(false)}
-        className={`flex flex-col border-sidebar-line bg-sidebar max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-72 max-md:border-r max-md:shadow-xl max-md:transition-transform md:sticky md:top-0 md:h-dvh md:shrink-0 md:border-r md:transition-[width] ${drawer ? '' : 'max-md:invisible max-md:-translate-x-full'} ${collapsed ? 'md:w-18' : 'md:w-62'}`}
-      >
-        {/* Same fixed height as the header (h-18) so both bottom borders form one line. */}
-        <div className={`flex h-18 shrink-0 items-center gap-3 border-b border-line-soft px-3.5 ${collapsed ? 'md:justify-center md:px-2' : ''}`}>
-          <Logo className="size-10" />
-          <div className={`min-w-0 flex-1 leading-tight ${collapsed ? 'md:hidden' : ''}`}>
-            <div className="font-display text-[17px] font-bold">MEDSA</div>
-            <div className="text-[10px] font-semibold tracking-[.12em] text-label">EMERGENCY OPS</div>
-          </div>
-          <button
-            type="button"
-            onClick={toggle}
-            aria-expanded={!collapsed}
-            aria-controls="sidebar-body"
-            aria-label={collapsed ? 'Buka menu samping' : 'Ciutkan menu samping'}
-            className={`hidden size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-action hover:text-action md:flex ${collapsed ? 'md:absolute md:top-20 md:left-4.5 md:z-10' : ''}`}
-          >
-            <PanelIcon collapsed={collapsed} />
-          </button>
-          <button
-            ref={closeButton}
-            type="button"
-            onClick={closeDrawer}
-            aria-label="Tutup menu"
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-lg text-ink-2 md:hidden"
-          >
-            <span aria-hidden="true">✕</span>
-          </button>
-        </div>
-
-        <div id="sidebar-body" className={`flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3.5 py-3 ${collapsed ? 'md:px-2 md:pt-14' : ''}`}>
-          {groups.map((g) => (
-            <div key={g.title}>
-              <h2 className={`px-2.5 pt-3.5 pb-1.5 text-[10px] font-semibold tracking-[.14em] text-label uppercase ${collapsed ? 'md:sr-only' : ''}`}>{g.title}</h2>
-              {g.items.map((i) => {
-                return i.soon ? (
-                  <span key={i.label} aria-disabled="true" title="Menyusul di tiket berikutnya" className={`flex min-h-10.5 cursor-not-allowed items-center rounded-lg px-2.5 text-sm text-muted ${collapsed ? 'md:justify-center md:px-0' : ''}`}>
-                    <NavIcon name={i.icon} className={`size-5 ${collapsed ? 'md:mr-0' : 'mr-2.5'}`} />
-                    <span className={collapsed ? 'md:sr-only' : ''}>{i.label}</span>
-                  </span>
-                ) : (
-                  <NavLink
-                    key={i.to + i.label}
-                    to={i.to}
-                    end={!i.prefix}
-                    title={collapsed ? i.label : undefined}
-                    className={({ isActive }) =>
-                      `flex min-h-10.5 items-center rounded-lg px-2.5 text-sm ${collapsed ? 'md:justify-center md:px-0' : ''} ` +
-                      (isActive ? 'bg-primary font-semibold text-white' : 'text-body hover:bg-white')
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        <NavIcon name={i.icon} className={`size-5 ${collapsed ? 'md:mr-0' : 'mr-2.5'}`} />
-                        <span className={`flex-1 ${collapsed ? 'md:sr-only' : ''}`}>{i.label}</span>
-                        {i.to === '/doctor' && <ActiveBadge active={isActive} />}
-                      </>
-                    )}
-                  </NavLink>
-                )
-              })}
+    <div className="flex h-dvh flex-col">
+      {/* Window-high frame: footer is the frozen last row under sidebar and content; only the content column scrolls. */}
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {drawer && <button type="button" tabIndex={-1} aria-label="Tutup menu" onClick={closeDrawer} className="fixed inset-0 z-30 bg-ink/40 md:hidden" />}
+        {/*
+          The sidebar is as tall as the window and stays put while the page scrolls (sticky + h-dvh):
+          only the menu in the middle scrolls if it is long, the logo stays on top and the user footer
+          stays at the bottom. Collapsed = icon rail; it is a disclosure (aria-expanded), see
+          https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/
+        */}
+        {/* Phone: fixed drawer sliding in from the left; closed = off screen and `invisible` (out of
+            tab order and screen readers). Picking a link closes it. */}
+        <nav
+          id="main-menu"
+          aria-label="Menu utama"
+          onClick={(e) => (e.target as HTMLElement).closest('a') && setDrawer(false)}
+          className={`flex flex-col border-sidebar-line bg-sidebar max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-72 max-md:border-r max-md:shadow-xl max-md:transition-transform md:shrink-0 md:border-r md:transition-[width] ${drawer ? '' : 'max-md:invisible max-md:-translate-x-full'} ${collapsed ? 'md:w-18' : 'md:w-62'}`}
+        >
+          {/* Same fixed height as the header (h-18) so both bottom borders form one line. */}
+          <div className={`flex h-18 shrink-0 items-center gap-3 border-b border-line-soft px-3.5 ${collapsed ? 'md:justify-center md:px-2' : ''}`}>
+            <Logo className="size-10" />
+            <div className={`min-w-0 flex-1 leading-tight ${collapsed ? 'md:hidden' : ''}`}>
+              <div className="font-display text-[17px] font-bold">MEDSA</div>
+              <div className="text-[10px] font-semibold tracking-[.12em] text-label">EMERGENCY OPS</div>
             </div>
-          ))}
-        </div>
-
-        <p className={`border-t border-line-soft px-3.5 py-3 text-[11px] text-label ${collapsed ? 'md:px-0 md:text-center' : ''}`}>v0.1 · MEDSA</p>
-      </nav>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Frozen while the page scrolls (web reference). Sticky panels below use top-24 to clear it. */}
-        {/* One row, fixed h-18 = logo block height, so both bottom borders are one line at every width. */}
-        <header className="sticky top-0 z-20 flex h-18 shrink-0 items-center gap-3 border-b border-line-soft bg-white px-4 md:gap-4.5 md:px-5">
-          <button
-            ref={menuButton}
-            type="button"
-            onClick={() => setDrawer(true)}
-            aria-expanded={drawer}
-            aria-controls="main-menu"
-            aria-label="Buka menu"
-            className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-input-line bg-white text-ink-2 md:hidden"
-          >
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <div className="flex min-w-0 items-center gap-2">
-              <p className="shrink-0 text-[17px] font-bold">{title ?? roleLabel(ctx.role_code)}</p>
-              <span className="shrink-0 rounded-md border border-input-line px-1.5 text-[11px] font-semibold text-body">OPS</span>
-              {/* Working context chosen at login (FR-01): role and vessel scope. */}
-              <span className="hidden min-w-0 truncate rounded-md bg-chip px-1.5 text-[11px] font-semibold text-primary sm:inline">
-                {roleLabel(ctx.role_code)}, {ctx.vessel_name ?? 'semua kapal'}
-              </span>
-            </div>
-            <p className="truncate text-xs text-label">Emergency medical incident coordination</p>
+            <button
+              type="button"
+              onClick={toggle}
+              aria-expanded={!collapsed}
+              aria-controls="sidebar-body"
+              aria-label={collapsed ? 'Buka menu samping' : 'Ciutkan menu samping'}
+              className={`hidden size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-ink-2 hover:border-action hover:text-action md:flex ${collapsed ? 'md:absolute md:top-20 md:left-4.5 md:z-10' : ''}`}
+            >
+              <PanelIcon collapsed={collapsed} />
+            </button>
+            <button
+              ref={closeButton}
+              type="button"
+              onClick={closeDrawer}
+              aria-label="Tutup menu"
+              className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white text-lg text-ink-2 md:hidden"
+            >
+              <span aria-hidden="true">✕</span>
+            </button>
           </div>
-          <Clock />
-          {/* Clock and status hide on narrow screens to keep the row. */}
-          <p className="hidden items-center gap-1.5 rounded-full border border-input-line px-2.5 py-1 text-xs font-semibold text-ok-text lg:flex">
-            <span aria-hidden="true" className="size-1.75 rounded-full bg-ok-dot" />
-            Systems nominal
-          </p>
-          <ProfileMenu
-            name={session.user.full_name}
-            initial={initial}
-            caption={`${roleCaption(ctx.role_code)} · ${ctx.vessel_name ?? 'semua kapal'}`}
-            onSwitch={canSwitch ? () => navigate('/select-context') : undefined}
-            onLogout={() => logout().then(() => navigate('/login', { replace: true }))}
-          />
-        </header>
-        {/* No max-width cap: a capped, non-centered main left a dead strip of empty canvas on the
-            right on wide monitors. The queue table and detail panel each control their own width. */}
-        <main className="w-full flex-1 p-6">
-          {/* key: leaving a crashed screen clears the error */}
-          <ErrorBoundary key={pathname}>
-            {children ?? <Outlet />}
-          </ErrorBoundary>
-          <p className="mt-6 text-xs text-label">
-            MEDSA mencatat koordinasi kasus. Keputusan medis dan persetujuan evakuasi tetap oleh dokter dan pejabat berwenang.
-          </p>
-        </main>
+
+          <div id="sidebar-body" className={`flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3.5 py-3 ${collapsed ? 'md:px-2 md:pt-14' : ''}`}>
+            {groups.map((g) => (
+              <div key={g.title}>
+                <h2 className={`px-2.5 pt-3.5 pb-1.5 text-[10px] font-semibold tracking-[.14em] text-label uppercase ${collapsed ? 'md:sr-only' : ''}`}>{g.title}</h2>
+                {g.items.map((i) => {
+                  return i.soon ? (
+                    <span key={i.label} aria-disabled="true" title="Menyusul di tiket berikutnya" className={`flex min-h-10.5 cursor-not-allowed items-center rounded-lg px-2.5 text-sm text-muted ${collapsed ? 'md:justify-center md:px-0' : ''}`}>
+                      <NavIcon name={i.icon} className={`size-5 ${collapsed ? 'md:mr-0' : 'mr-2.5'}`} />
+                      <span className={collapsed ? 'md:sr-only' : ''}>{i.label}</span>
+                    </span>
+                  ) : (
+                    <NavLink
+                      key={i.to + i.label}
+                      to={i.to}
+                      end={!i.prefix}
+                      title={collapsed ? i.label : undefined}
+                      className={({ isActive }) =>
+                        `flex min-h-10.5 items-center rounded-lg px-2.5 text-sm ${collapsed ? 'md:justify-center md:px-0' : ''} ` +
+                        (isActive ? 'bg-primary font-semibold text-white' : 'text-body hover:bg-white')
+                      }
+                    >
+                      {({ isActive }) => (
+                        <>
+                          <NavIcon name={i.icon} className={`size-5 ${collapsed ? 'md:mr-0' : 'mr-2.5'}`} />
+                          <span className={`flex-1 ${collapsed ? 'md:sr-only' : ''}`}>{i.label}</span>
+                          {i.to === '/doctor' && <ActiveBadge active={isActive} />}
+                        </>
+                      )}
+                    </NavLink>
+                  )
+                })}
+              </div>
+            ))}
+          </div>
+
+          <p className={`border-t border-line-soft px-3.5 py-3 text-[11px] text-label ${collapsed ? 'md:px-0 md:text-center' : ''}`}>v0.1 · MEDSA</p>
+        </nav>
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+          {/* Frozen while the page scrolls (web reference). Sticky panels below use top-24 to clear it. */}
+          {/* One row, fixed h-18 = logo block height, so both bottom borders are one line at every width. */}
+          <header className="sticky top-0 z-20 flex h-18 shrink-0 items-center gap-3 border-b border-line-soft bg-white px-4 md:gap-4.5 md:px-5">
+            <button
+              ref={menuButton}
+              type="button"
+              onClick={() => setDrawer(true)}
+              aria-expanded={drawer}
+              aria-controls="main-menu"
+              aria-label="Buka menu"
+              className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-input-line bg-white text-ink-2 md:hidden"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <p className="shrink-0 text-[17px] font-bold">{title ?? roleLabel(ctx.role_code)}</p>
+                <span className="shrink-0 rounded-md border border-input-line px-1.5 text-[11px] font-semibold text-body">OPS</span>
+                {/* Working context chosen at login (FR-01): role and vessel scope. */}
+                <span className="hidden min-w-0 truncate rounded-md bg-chip px-1.5 text-[11px] font-semibold text-primary sm:inline">
+                  {roleLabel(ctx.role_code)}, {ctx.vessel_name ?? 'semua kapal'}
+                </span>
+              </div>
+              <p className="truncate text-xs text-label">Emergency medical incident coordination</p>
+            </div>
+            <Clock />
+            {/* Clock and status hide on narrow screens to keep the row. */}
+            <p className="hidden items-center gap-1.5 rounded-full border border-input-line px-2.5 py-1 text-xs font-semibold text-ok-text lg:flex">
+              <span aria-hidden="true" className="size-1.75 rounded-full bg-ok-dot" />
+              Systems nominal
+            </p>
+            <ProfileMenu
+              name={session.user.full_name}
+              initial={initial}
+              caption={`${roleCaption(ctx.role_code)} · ${ctx.vessel_name ?? 'semua kapal'}`}
+              onSwitch={canSwitch ? () => navigate('/select-context') : undefined}
+              onLogout={() => logout().then(() => navigate('/login', { replace: true }))}
+            />
+          </header>
+          {/* No max-width cap: a capped, non-centered main left a dead strip of empty canvas on the
+              right on wide monitors. The queue table and detail panel each control their own width. */}
+          <main className="w-full flex-1 p-6">
+            {/* key: leaving a crashed screen clears the error */}
+            <ErrorBoundary key={pathname}>
+              {children ?? <Outlet />}
+            </ErrorBoundary>
+          </main>
+        </div>
       </div>
+      <DisclaimerFooter />
     </div>
   )
 }

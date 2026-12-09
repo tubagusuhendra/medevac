@@ -2,7 +2,13 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach } from 'vitest'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  // UI preferences (panel widths) must not leak between tests; also keeps the "no tokens in web storage"
+  // assertion about this one test's own writes.
+  localStorage.clear()
+  sessionStorage.clear()
+})
 
 /**
  * jsdom has no matchMedia. Tests run as a desktop browser by default; a test that needs a phone calls

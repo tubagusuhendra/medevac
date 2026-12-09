@@ -3,14 +3,18 @@ import { useSearchParams } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { CaseHeader } from '../../components/CaseHeader'
+import { ResizableAside } from '../../components/ResizableAside'
 import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { PRIORITY, type SlaValue } from '../../components/tokens'
+import { useAuth } from '../auth/AuthProvider'
 import { pushToast } from '../../lib/toast'
 import { fromApi, SEVERITY_WEB, STATUS_WEB, WORKFLOW_WEB } from '../cases/adapter'
-import { useCase, useCaseAction, useCases, type CaseDetail, type CaseOut } from '../cases/api'
+import { useCase, useCaseAction, useCases, useCreateDraft, type CaseDetail, type CaseOut } from '../cases/api'
 import { alarmPrimaryAction, byPriority, displayStatus, isCritical, isSlaBreach, slaRemaining, type SlaKind } from '../cases/domain'
 import { formatTime } from '../cases/labels'
+import { CaseWorkspace } from '../site-medic/SiteMedicPage'
+import { NewCaseDialog } from './NewCaseDialog'
 import { TABS, TabBody, type Tab } from './tabs'
 
 type Filter = 'All' | 'New' | 'Need Review' | 'Info Returned' | 'Pending Information' | 'Escalated' | 'In Progress' | 'Evacuation' | 'Resolved' | 'Closed' | 'SLA Breach' | 'Critical'
@@ -75,13 +79,14 @@ const control = 'h-10 rounded-lg border border-input-line bg-white px-3 text-sm'
 const card = 'rounded-[14px] border border-card-line bg-white p-4'
 
 /** Left column "Case queue" (§6.3): submitted cases only (drafts never reach the API list). */
-function CaseQueue({ selected, onOpen, now }: { selected: string | null; onOpen: (c: CaseOut) => void; now: number }) {
+function CaseQueue({ selected, onOpen, onNew, now }: { selected: string | null; onOpen: (c: CaseOut) => void; onNew?: () => void; now: number }) {
   const cases = useCases('', '')
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<Filter>('All')
   const [quick, setQuick] = useState<Filter | null>(null)
   const [sort, setSort] = useState<Sort>('Priority')
   const base = cases.rows.filter((c) => c.submitted_at)
+  const drafts = cases.rows.filter((c) => !c.submitted_at) // own unsent drafts (ACS-01); the API shows no one else's
   const needle = q.trim().toLowerCase()
   const rows = base
     .filter((c) => !needle || `${c.patient_name ?? ''} ${c.case_no} ${c.site_name ?? ''}`.toLowerCase().includes(needle))
@@ -89,10 +94,32 @@ function CaseQueue({ selected, onOpen, now }: { selected: string | null; onOpen:
     .sort(SORTERS[sort](now))
 
   return (
-    <aside aria-labelledby="queue-title" className={`${card} flex flex-col gap-3 lg:w-80 lg:shrink-0`}>
+    <ResizableAside id="case-queue" label="Case queue" defaultWidth={340} className={card}>
       <h2 id="queue-title" className="flex items-center gap-2 font-semibold">
         Case queue <span className="rounded-full bg-chip px-2 text-xs">{base.length}</span>
       </h2>
+      {onNew && (
+        <button type="button" onClick={onNew} className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover">
+          + New Emergency Case
+        </button>
+      )}
+      {drafts.length > 0 && (
+        <ul aria-label="Draft saya" className="flex flex-col gap-1.5">
+          {drafts.map((c) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                aria-current={c.id === selected ? 'true' : undefined}
+                onClick={() => onOpen(c)}
+                className={`w-full rounded-lg border border-dashed border-input-line px-3 py-2 text-left text-sm ${c.id === selected ? 'bg-[#EAF6F2]' : 'bg-white hover:bg-page'}`}
+              >
+                <span className="font-semibold">{c.patient_name || 'Untitled patient'}</span>
+                <span className="block font-mono text-xs text-label">{c.case_no} · Draft</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <input aria-label="Cari case" placeholder="Cari nama, case, site…" value={q} onChange={(e) => setQ(e.target.value)} className={control} />
       <div className="grid grid-cols-2 gap-2">
         <select aria-label="Filter" value={filter} onChange={(e) => setFilter(e.target.value as Filter)} className={control}>
@@ -131,14 +158,14 @@ function CaseQueue({ selected, onOpen, now }: { selected: string | null; onOpen:
                 onClick={() => onOpen(c)}
                 className={`w-full rounded-lg border border-l-4 px-3 py-2 text-left ${PRIORITY[c.priority_code].edge} ${c.id === selected ? 'border-[#5FB5A3] bg-[#EAF6F2]' : 'border-soft-line bg-white hover:bg-page'}`}
               >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="truncate font-semibold">{c.patient_name || 'Untitled patient'}</span>
-                  <span className="flex gap-1">
+                <span className="flex items-start justify-between gap-2">
+                  <span title={c.patient_name || undefined} className="line-clamp-2 min-w-0 text-[13px] leading-tight font-semibold break-words">{c.patient_name || 'Untitled patient'}</span>
+                  <span className="flex shrink-0 gap-1">
                     <PriorityBadge priority={c.priority_code} />
                     <StatusBadge status={displayStatus(view(c))} short />
                   </span>
                 </span>
-                <span className="mt-1 flex justify-between gap-2 text-xs text-label">
+                <span className="mt-1 flex justify-between gap-2 text-[11px] text-label">
                   <span className="truncate">
                     <span className="font-mono">{c.case_no}</span> · {c.site_name || '—'}
                   </span>
@@ -150,7 +177,7 @@ function CaseQueue({ selected, onOpen, now }: { selected: string | null; onOpen:
         })}
         {!cases.isPending && rows.length === 0 && <li className="text-sm text-label">Tidak ada case.</li>}
       </ul>
-    </aside>
+    </ResizableAside>
   )
 }
 
@@ -178,6 +205,11 @@ export function AlarmCenterPage() {
   const act = useCaseAction()
   const now = useNow()
   const claimed = useRef<string | null>(null)
+  // ACS-01: the account also holds the Site Medic role -> it may start a case itself.
+  const { session } = useAuth()
+  const canStartCase = !!session?.contexts.some((x) => x.role_code === 'SITE_MEDIC')
+  const [newOpen, setNewOpen] = useState(false)
+  const create = useCreateDraft()
 
   const claim = (id: string) => {
     claimed.current = id
@@ -210,11 +242,14 @@ export function AlarmCenterPage() {
     <div className="flex flex-col gap-4">
       <DeviceTodo title="Live monitor" description="Bar live monitor (klinik, bed, pasien, alarm, waktu sinkron) menunggu integrasi Contec HL7." />
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-        <CaseQueue selected={selected} onOpen={open} now={now} />
+        <CaseQueue selected={selected} onOpen={open} onNew={canStartCase ? () => setNewOpen(true) : undefined} now={now} />
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <ErrorNotice error={detail.error} />
           {!d || !c ? (
             <p className={`${card} text-sm text-label`}>Pilih incident dari antrian untuk membuka Emergency Case workspace.</p>
+          ) : !d.submitted_at ? (
+            // Own draft (ACS-02): the full Site Medic form; submitting claims it, then the AC tabs take over.
+            <CaseWorkspace key={d.id} detail={d} onDeleted={() => setParams({})} />
           ) : (
             <>
               <CaseHeader
@@ -266,6 +301,18 @@ export function AlarmCenterPage() {
           )}
         </div>
       </div>
+      {newOpen && (
+        <NewCaseDialog
+          pending={create.isPending}
+          error={create.error}
+          onCancel={() => setNewOpen(false)}
+          onCreate={(vesselId) =>
+            create.mutate(vesselId, {
+              onSuccess: (x) => (setNewOpen(false), pushToast(`Draft ${x.case_no} dibuat.`), setParams({ case: x.id })),
+            })
+          }
+        />
+      )}
     </div>
   )
 }

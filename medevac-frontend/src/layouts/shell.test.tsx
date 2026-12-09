@@ -172,4 +172,20 @@ describe('drawer menu on a phone', () => {
     expect(open).toHaveAttribute('aria-expanded', 'false')
     expect(window.location.pathname).toBe('/reports')
   })
+
+  it('always shows the medical-responsibility footer and no longer prints the old line', async () => {
+    render(<App />)
+    const footer = await screen.findByRole('contentinfo')
+    expect(footer).toHaveTextContent(
+      'Sistem ini merupakan platform pendukung koordinasi layanan medis darurat dan dokumentasi klinis. Seluruh keputusan medis tetap menjadi tanggung jawab tenaga medis yang berwenang.',
+    )
+    expect(screen.queryByText(/MEDSA mencatat koordinasi kasus/)).not.toBeInTheDocument()
+  })
+
+  it('the same footer is on the login screen', async () => {
+    routes['POST /v1/auth/refresh'] = () => fail(401, 'UNAUTHENTICATED', 'Belum login')
+    window.history.pushState({}, '', '/login')
+    render(<App />)
+    expect(await screen.findByRole('contentinfo')).toHaveTextContent('Seluruh keputusan medis tetap menjadi tanggung jawab tenaga medis yang berwenang.')
+  })
 })

@@ -207,13 +207,22 @@ describe('Site Medic workspace (§6.2)', () => {
     expect(within(list).queryByRole('button', { name: /Muat lebih banyak/ })).not.toBeInTheDocument()
   })
 
-  it('delete a draft after confirmation', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  it('delete a draft: modal Batal keeps it, Hapus draft deletes it (no browser confirm)', async () => {
+    const native = vi.spyOn(window, 'confirm')
     window.history.pushState({}, '', '/site-medic?case=c1')
     render(<App />)
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Hapus draft ini?' })
+    expect(within(dialog).getByRole('button', { name: 'Batal' })).toHaveFocus() // Enter never deletes by accident
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(sent('DELETE', '/v1/cases/c1')).toHaveLength(0)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Hapus draft' }))
     await waitFor(() => expect(sent('DELETE', '/v1/cases/c1')).toHaveLength(1))
     expect(window.location.search).toBe('')
+    expect(native).not.toHaveBeenCalled()
   })
 })
 
@@ -325,6 +334,20 @@ describe('attachments (P1.02)', () => {
     expect(form).toMatch(/name="file"; filename=/)
     expect(within(list).getByRole('button', { name: 'Hapus surat.pdf' })).toBeInTheDocument() // own file, editable case
     expect(await screen.findByText('surat.pdf terunggah.')).toBeInTheDocument() // confirmation toast
+  })
+
+  it('Hapus own attachment asks in a modal, then sends DELETE', async () => {
+    let rows: unknown[] = [att()]
+    routes['GET /v1/cases/c1/attachments'] = () => ok(rows)
+    routes['DELETE /v1/cases/c1/attachments/a1'] = () => ((rows = []), ok(null))
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Hapus surat.pdf' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Hapus lampiran surat.pdf?' })
+    expect(sent('DELETE', '/v1/cases/c1/attachments/a1')).toHaveLength(0)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Hapus' }))
+    await waitFor(() => expect(sent('DELETE', '/v1/cases/c1/attachments/a1')).toHaveLength(1))
+    expect(await screen.findByText('Belum ada lampiran.')).toBeInTheDocument()
   })
 
   it('Lihat opens the file in a dialog; HEIC says it is stored but this browser cannot show it', async () => {

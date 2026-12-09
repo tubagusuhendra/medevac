@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { confirm } from '../../lib/confirm'
 import { pushToast } from '../../lib/toast'
 import { uuid } from '../../lib/uuid' // plain-HTTP staging has no crypto.randomUUID
 import { useAuth } from '../auth/AuthProvider'
@@ -290,7 +291,7 @@ export function Attachments({ caseId, editable }: { caseId: string; editable: bo
                     type="button"
                     className={`${small} text-red-text`}
                     disabled={del.isPending}
-                    onClick={() => window.confirm(`Hapus lampiran ${a.file_name}?`) && del.mutate(a.id)}
+                    onClick={async () => (await confirm({ title: `Hapus lampiran ${a.file_name}?`, message: 'File dihapus dari kasus ini. Tindakan ini tidak bisa dibatalkan.', confirmLabel: 'Hapus', danger: true })) && del.mutate(a.id)}
                     aria-label={`Hapus ${a.file_name}`}
                   >
                     Hapus

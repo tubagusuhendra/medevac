@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form'
 import { useSearchParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { CaseHeader } from '../../components/CaseHeader'
+import { ResizableAside } from '../../components/ResizableAside'
 import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
@@ -42,7 +43,7 @@ function EscalatedQueue({ selected, onSelect }: { selected: string | null; onSel
   const needle = q.trim().toLowerCase()
   const rows = base.filter((m) => !needle || `${m.patient_name ?? ''} ${m.case_no} ${m.site_name ?? ''}`.toLowerCase().includes(needle))
   return (
-    <aside aria-labelledby="dq-title" className={`${card} flex flex-col gap-3 lg:w-80 lg:shrink-0`}>
+    <ResizableAside id="escalated-queue" label="Escalated queue" defaultWidth={340} className={card}>
       <h2 id="dq-title" className="flex items-center gap-2 font-semibold">
         Escalated queue <span className="rounded-full bg-chip px-2 text-xs">{base.length}</span>
       </h2>
@@ -60,14 +61,14 @@ function EscalatedQueue({ selected, onSelect }: { selected: string | null; onSel
                 onClick={() => onSelect(id)}
                 className={`w-full rounded-lg border border-l-4 px-3 py-2 text-left ${PRIORITY[p].edge} ${id === selected ? 'border-[#5FB5A3] bg-[#EAF6F2]' : 'border-soft-line bg-white hover:bg-page'}`}
               >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="truncate font-semibold">{m.patient_name || 'Untitled patient'}</span>
-                  <span className="flex gap-1">
+                <span className="flex items-start justify-between gap-2">
+                  <span title={m.patient_name || undefined} className="line-clamp-2 min-w-0 text-[13px] leading-tight font-semibold break-words">{m.patient_name || 'Untitled patient'}</span>
+                  <span className="flex shrink-0 gap-1">
                     <PriorityBadge priority={p} />
                     <StatusBadge status={STATUS_WEB[m.case_status as keyof typeof STATUS_WEB]} short />
                   </span>
                 </span>
-                <span className="mt-1 block truncate text-xs text-label">
+                <span className="mt-1 block truncate text-[11px] text-label">
                   <span className="font-mono">{m.case_no}</span> · {m.site_name || '—'}
                 </span>
               </button>
@@ -76,7 +77,7 @@ function EscalatedQueue({ selected, onSelect }: { selected: string | null; onSel
         })}
         {!mine.isPending && rows.length === 0 && <li className="text-sm text-label">Tidak ada case.</li>}
       </ul>
-    </aside>
+    </ResizableAside>
   )
 }
 

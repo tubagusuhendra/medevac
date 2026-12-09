@@ -117,13 +117,15 @@ const openCase = async () => {
 }
 
 describe('Alarm Center console (§6.3)', () => {
-  it('is the Alarm Center home and lists only submitted cases', async () => {
+  it('is the Alarm Center home; the queue counts submitted cases, an own draft is listed apart as Draft saya', async () => {
     routes['GET /v1/cases'] = () => ok([current, detail({ id: 'd9', case_no: 'MED-2026-000009', patient_name: 'Draft' })])
     window.history.pushState({}, '', '/')
     render(<App />)
     const queue = await screen.findByRole('complementary', { name: /Case queue/ })
     expect(await within(queue).findByText('Ahmad')).toBeInTheDocument()
-    expect(within(queue).queryByText('Draft')).not.toBeInTheDocument()
+    expect(within(queue).getByRole('heading', { name: /Case queue/ })).toHaveTextContent('1') // draft not counted
+    const drafts = within(queue).getByRole('list', { name: 'Draft saya' })
+    expect(within(drafts).getByText('MED-2026-000009 · Draft', { exact: false })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/alarm-center')
   })
 
@@ -210,5 +212,82 @@ describe('Alarm Center console (§6.3)', () => {
     const flag = await screen.findByText(/dari posisi kapal terakhir \(ambang 5 km\)/)
     expect(flag).toHaveTextContent('11.1 km')
     expect(flag).toHaveTextContent('Sumber lokasi kurang andal (IP/manual)')
+  })
+
+  describe('Alarm Center that also holds the Site Medic role (ACS-01..03)', () => {
+    const both = {
+      ...alarm,
+      context: { scope_id: 's2', role_code: 'ALARM_CENTER', vessel_id: 'v1', vessel_name: '[Kapal A]' },
+      contexts: [
+        { scope_id: 's2', role_code: 'ALARM_CENTER', vessel_id: 'v1', vessel_name: '[Kapal A]' },
+        { scope_id: 's3', role_code: 'SITE_MEDIC', vessel_id: 'v1', vessel_name: '[Kapal A]' },
+      ],
+    }
+    const vessels = [
+      { id: 'v1', code: 'VSL-1', name: 'Kapal A' },
+      { id: 'v2', code: 'VSL-2', name: 'Kapal B' },
+    ]
+
+    it('plain Alarm Center has no "+ New Emergency Case" button', async () => {
+      render(<App />)
+      await screen.findByRole('complementary', { name: /Case queue/ })
+      expect(screen.queryByRole('button', { name: '+ New Emergency Case' })).not.toBeInTheDocument()
+    })
+
+    it('creates a draft with the default vessel, changes it when needed, and stays in the Alarm Center', async () => {
+      routes['POST /v1/auth/refresh'] = () => ok(both)
+      routes['GET /v1/vessels'] = () => ok(vessels)
+      const draft = detail({ id: 'c9', case_no: 'MED-2026-000009', source: 'ALARM_CENTER', submitted_at: null, workflow: 'ASSESSMENT', patient: {}, geo: {} })
+      routes['POST /v1/cases/drafts'] = () => ((current = draft), ok(draft, 201))
+      routes['GET /v1/cases/c9'] = () => ok(draft)
+      routes['GET /v1/cases/c9/work-logs'] = () => ok([])
+      routes['GET /v1/cases/c9/attachments'] = () => ok([])
+      render(<App />)
+      await userEvent.click(await screen.findByRole('button', { name: '+ New Emergency Case' }))
+      const dialog = await screen.findByRole('dialog', { name: 'New Emergency Case' })
+      const select = within(dialog).getByLabelText('Kapal / lokasi')
+      await waitFor(() => expect(select).toHaveValue('v1')) // default = vessel of the active scope
+      await userEvent.selectOptions(select, 'v2') // emergency: can be changed
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Buat draft' }))
+      await waitFor(() => expect(sent('POST', '/v1/cases/drafts')).toHaveLength(1))
+      expect(sent('POST', '/v1/cases/drafts')[0].body).toEqual({ vessel_id: 'v2' })
+      // Still on the Alarm Center page, now showing the Site Medic form for its own draft.
+      expect(window.location.pathname).toBe('/alarm-center')
+      expect(window.location.search).toBe('?case=c9')
+      expect(await screen.findByLabelText('Nama Karyawan')).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Submit to Alarm Center' })).toBeInTheDocument()
+    })
+
+    it('deletes its own draft after the modal is confirmed, and returns to the empty workspace', async () => {
+      routes['POST /v1/auth/refresh'] = () => ok(both)
+      const draft = detail({ id: 'c9', case_no: 'MED-2026-000009', source: 'ALARM_CENTER', submitted_at: null, workflow: 'ASSESSMENT', patient: {}, geo: {} })
+      routes['GET /v1/cases'] = () => ok([draft])
+      routes['GET /v1/cases/c9'] = () => ok(draft)
+      routes['GET /v1/cases/c9/work-logs'] = () => ok([])
+      routes['GET /v1/cases/c9/attachments'] = () => ok([])
+      routes['DELETE /v1/cases/c9'] = () => ok(null)
+      window.history.pushState({}, '', '/alarm-center?case=c9')
+      render(<App />)
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+      const dialog = await screen.findByRole('alertdialog', { name: 'Hapus draft ini?' })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Batal' }))
+      expect(sent('DELETE', '/v1/cases/c9')).toHaveLength(0)
+      await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Hapus draft' }))
+      await waitFor(() => expect(sent('DELETE', '/v1/cases/c9')).toHaveLength(1))
+      await waitFor(() => expect(window.location.search).toBe(''))
+    })
+
+    it('a scope for all vessels must pick one before the draft can be created', async () => {
+      routes['POST /v1/auth/refresh'] = () =>
+        ok({ ...both, context: { scope_id: 's2', role_code: 'ALARM_CENTER', vessel_id: null, vessel_name: null }, contexts: both.contexts })
+      routes['GET /v1/vessels'] = () => ok(vessels)
+      render(<App />)
+      await userEvent.click(await screen.findByRole('button', { name: '+ New Emergency Case' }))
+      const dialog = await screen.findByRole('dialog', { name: 'New Emergency Case' })
+      expect(within(dialog).getByRole('button', { name: 'Buat draft' })).toBeDisabled()
+      await userEvent.selectOptions(within(dialog).getByLabelText('Kapal / lokasi'), 'v2')
+      expect(within(dialog).getByRole('button', { name: 'Buat draft' })).toBeEnabled()
+    })
   })
 })

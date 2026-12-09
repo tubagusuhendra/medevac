@@ -617,11 +617,45 @@ def create_case(
     return case
 
 
-def create_draft(db: Session, p: Principal) -> Case:
-    """A1: Site Medic "New Emergency Case". A draft is visible only to its creator."""
+def _holds_site_medic_scope(db: Session, p: Principal) -> bool:
+    """ACS-01: an Alarm Center session may write Site Medic forms only if the same account also
+    holds an active SITE_MEDIC scope (read from the DB scope rows, never from a token claim)."""
+    scopes = access_repo.active_scopes(db, p.user.id, datetime.now(UTC))
+    return any(s.role_code == "SITE_MEDIC" for s in scopes)
+
+
+def _writes_assessment(db: Session, p: Principal, case: Case) -> bool:
+    """Who may fill the Site Medic sections (and submit): a Site Medic, or an Alarm Center that
+    also holds the Site Medic role and is the creator of this very case (ACS-02, ACS-04)."""
+    role = _role(p)
+    if role == "SITE_MEDIC":
+        return True
+    return (
+        role == "ALARM_CENTER" and case.created_by == p.user.id and _holds_site_medic_scope(db, p)
+    )
+
+
+def create_draft(db: Session, p: Principal, vessel_id: uuid.UUID | None = None) -> Case:
+    """A1: "New Emergency Case". A draft is visible only to its creator.
+
+    Site Medic: vessel = their scope. Alarm Center that also holds Site Medic (ACS-01): the vessel
+    defaults to the active scope's and may be changed to any vessel the scope covers (ACS-03); a
+    scope for all vessels must name one, because a case without a vessel cannot be reported on."""
     assert p.scope is not None
+    role = _role(p)
+    if role == "ALARM_CENTER":
+        if not _holds_site_medic_scope(db, p):
+            raise AppError(403, "FORBIDDEN_ROLE", "Akun ini tidak memiliki role Site Medic")
+        target = vessel_id or p.scope.vessel_id
+        if target is None:
+            raise AppError(422, "VALIDATION_ERROR", "Pilih kapal untuk kasus ini")
+        _check_vessel(db, p, target)
+    else:
+        if vessel_id not in (None, p.scope.vessel_id):
+            raise AppError(403, "FORBIDDEN_SCOPE", "Kapal di luar cakupan Anda")
+        target = p.scope.vessel_id
     now = EventTime(datetime.now(UTC), "SYSTEM")
-    case = Case(vessel_id=p.scope.vessel_id, created_by=p.user.id, source="SITE_MEDIC")
+    case = Case(vessel_id=target, created_by=p.user.id, source=role)
     db.add(case)
     db.flush()
     _event(db, p, case, "CREATE", now, None, {"draft": True})
@@ -632,8 +666,11 @@ def create_draft(db: Session, p: Principal) -> Case:
 
 
 def delete_draft(db: Session, p: Principal, case_id: uuid.UUID) -> None:
-    """A4: soft delete, only drafts never sent (HANDOFF §9). TODO(SOP): confirm delete rule."""
+    """A4: soft delete, only drafts never sent (HANDOFF §9). TODO(SOP): confirm delete rule.
+    An Alarm Center session may delete its own draft too (ACS-01), not any other case."""
     case = visible_case(db, p, case_id, lock=True)
+    if _role(p) == "ALARM_CENTER" and not _writes_assessment(db, p, case):
+        raise AppError(403, "FORBIDDEN_ROLE", "Role tidak berwenang untuk aksi ini")
     if case.created_by != p.user.id or case.submitted_at is not None:
         raise AppError(422, "CASE_LOCKED", "Hanya draft yang belum dikirim yang dapat dihapus")
     case.deleted_at = datetime.now(UTC)
@@ -651,15 +688,25 @@ def update_case(db: Session, p: Principal, case_id: uuid.UUID, changes: dict[str
     case = visible_case(db, p, case_id, lock=True)
     when = EventTime(datetime.now(UTC), "SYSTEM")
     sections = set(changes)
+    assessment = {*ASSESSMENT_SECTIONS, "classification_code"}
     allowed = {
-        "SITE_MEDIC": {*ASSESSMENT_SECTIONS, "classification_code"},
+        "SITE_MEDIC": assessment,
         "ALARM_CENTER": {"review", "evacuation"},
         "DOCTOR": {"clinical"},
     }.get(role, set())
+    # ACS-02/04: Alarm Center filling the form of its own draft (also holding the Site Medic role).
+    own_assessment = (
+        role == "ALARM_CENTER"
+        and sections & assessment
+        and editable_by_site_medic(case.operational_status, case.workflow)
+        and _writes_assessment(db, p, case)
+    )
+    if own_assessment:
+        allowed = allowed | assessment
     if not sections <= allowed:
         raise AppError(403, "FORBIDDEN_ROLE", "Role tidak berwenang mengubah bagian ini")
 
-    if role == "SITE_MEDIC":
+    if role == "SITE_MEDIC" or (own_assessment and not sections & {"review", "evacuation"}):
         if not editable_by_site_medic(case.operational_status, case.workflow):
             raise AppError(
                 422, "CASE_LOCKED", f"Kasus tidak dapat diedit (status: {case.operational_status})"
@@ -729,10 +776,21 @@ def add_work_log(
 
 def run_action(db: Session, p: Principal, case_id: uuid.UUID, a: ActionData) -> Case:
     role = _role(p)
-    if ACTION_ROLES.get(a.action, "ALARM_CENTER") != role:
+    # ACS-02: only the Alarm Center creator of a draft (who also holds the Site Medic role) may
+    # submit it; every other action keeps the role check first, so a wrong role is 403, not 404.
+    own_submit = a.action == "SUBMIT_ASSESSMENT" and role == "ALARM_CENTER"
+    if not own_submit and ACTION_ROLES.get(a.action, "ALARM_CENTER") != role:
         raise AppError(403, "FORBIDDEN_ROLE", "Role tidak berwenang untuk aksi ini")
     case = visible_case(db, p, case_id, lock=True)
-    _apply(db, p, case, a)
+    if own_submit:
+        if not _writes_assessment(db, p, case):
+            raise AppError(403, "FORBIDDEN_ROLE", "Role tidak berwenang untuk aksi ini")
+        _apply(db, p, case, a)
+        # Every submit, also the resubmit after REQUEST_INFO (back in NEW), is claimed by the
+        # creator at once: an emergency case must not wait in the shared queue.
+        _apply(db, p, case, ActionData("CLAIM", None, a.when))
+    else:
+        _apply(db, p, case, a)
     db.commit()
     return case
 

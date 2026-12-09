@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.db import get_db
 from app.main import create_app
 from app.models.access import AuditEvent
-from tests.api.helpers import H, auth, doctor, err, vessel_row
+from tests.api.helpers import H, auth, doctor, dual_role, err, vessel_row
 
 
 @pytest.fixture
@@ -408,3 +408,125 @@ def test_my_cases_search_case_no_with_matching_counts(client: TestClient, medic:
     counts = _meta(client, medic, f"/v1/cases?q={no}")["counts"]
     assert counts == {"all": 1, "editable": 0, "pending": 1, "locked": 0}
     assert len(_data_list(client, medic, f"/v1/cases?q={no.lower()}&group=PENDING")) == 1
+
+
+# ------------------------------------------------ Alarm Center as Site Medic (ACS-01..04)
+
+
+def test_alarm_center_without_site_medic_role_cannot_start_a_case(
+    client: TestClient, alarm: H
+) -> None:
+    assert err(client.post("/v1/cases/drafts", headers=alarm)) == (403, "FORBIDDEN_ROLE")
+
+
+def test_alarm_center_with_site_medic_role_creates_fills_submits_and_owns_the_case(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    uid, ac, _ = dual_role(db, ac_vessel=vessel, sm_vessel=vessel)
+    draft = _data(client.post("/v1/cases/drafts", headers=ac))
+    cid = draft["id"]
+    assert draft["source"] == "ALARM_CENTER" and draft["vessel"]["id"] == str(
+        vessel
+    )  # default vessel
+    assert draft["creator"]["id"] == str(uid) and draft["submitted_at"] is None
+
+    # Full Site Medic form from the Alarm Center session; review stays Alarm Center's own part.
+    _data(_patch(client, ac, cid, **FILLED, classification_code="TRAUMA"))
+    assert _act(client, ac, cid, action="SUBMIT_ASSESSMENT").status_code == 200
+    case = _data(client.get(f"/v1/cases/{cid}", headers=ac))
+    # Submitted and claimed in one step: straight to ASSIGNED, owned by the creator.
+    assert (case["operational_status"], case["workflow"]) == ("ASSIGNED", "ALARM_REVIEW")
+    assert case["pic"]["id"] == str(uid) and case["submitted_at"] is not None
+    ev = client.get(f"/v1/cases/{cid}/events", headers=ac).json()["data"]
+    events = [e["event_type"] for e in ev]
+    assert events[:1] == ["CREATE"] and "SUBMIT_ASSESSMENT" in events and "CLAIM" in events
+    # After submit the Site Medic sections lock again (same rule as a Site Medic).
+    assert err(_patch(client, ac, cid, patient={"age": 30})) == (403, "FORBIDDEN_ROLE")
+    # The case now follows the normal Alarm Center flow.
+    _data(_patch(client, ac, cid, review={"notes_for_site_medic": "ok"}))
+
+
+def test_alarm_center_submit_needs_name_and_site_like_a_site_medic(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    _, ac, _ = dual_role(db, ac_vessel=vessel, sm_vessel=vessel)
+    cid = _data(client.post("/v1/cases/drafts", headers=ac))["id"]
+    assert err(_act(client, ac, cid, action="SUBMIT_ASSESSMENT")) == (422, "VALIDATION_ERROR")
+
+
+def test_alarm_center_picks_another_vessel_inside_its_scope(
+    client: TestClient, db: Session
+) -> None:
+    v1, v2 = vessel_row(db), vessel_row(db)
+    _, all_ac, _ = dual_role(db, ac_vessel=None, sm_vessel=None)
+    # Scope = all vessels: a vessel must be named (a case without one cannot be reported on).
+    assert err(client.post("/v1/cases/drafts", headers=all_ac)) == (422, "VALIDATION_ERROR")
+    d = _data(client.post("/v1/cases/drafts", json={"vessel_id": str(v2)}, headers=all_ac))
+    assert d["vessel"]["id"] == str(v2)
+    # Scope = one vessel: default is that vessel; a vessel outside the scope is refused.
+    _, one_ac, _ = dual_role(db, ac_vessel=v1, sm_vessel=v1)
+    assert _data(client.post("/v1/cases/drafts", headers=one_ac))["vessel"]["id"] == str(v1)
+    other = client.post("/v1/cases/drafts", json={"vessel_id": str(v2)}, headers=one_ac)
+    assert err(other) == (403, "FORBIDDEN_SCOPE")
+    # The pick is not limited by the Site Medic scope (emergency: do not block the report).
+    _, ac2, _ = dual_role(db, ac_vessel=None, sm_vessel=v1)
+    assert _data(client.post("/v1/cases/drafts", json={"vessel_id": str(v2)}, headers=ac2))["id"]
+
+
+def test_alarm_center_cannot_touch_site_medic_sections_of_someone_elses_case(
+    client: TestClient, db: Session, vessel: uuid.UUID, medic: H
+) -> None:
+    _, ac, _ = dual_role(db, ac_vessel=vessel, sm_vessel=vessel)
+    theirs = _submitted(client, medic)
+    _data(_act(client, ac, theirs, action="CLAIM"))
+    assert err(_patch(client, ac, theirs, patient={"age": 30})) == (403, "FORBIDDEN_ROLE")
+    submit = _act(client, ac, theirs, action="SUBMIT_ASSESSMENT")
+    assert err(submit) == (403, "FORBIDDEN_ROLE")
+    # A plain Alarm Center cannot write sections even on a draft id it cannot see (404, no leak).
+    own_draft = _data(client.post("/v1/cases/drafts", headers=ac))["id"]
+    plain = auth(db, "ALARM_CENTER", vessel)
+    assert err(_patch(client, plain, own_draft, patient={"age": 30})) == (404, "NOT_FOUND")
+
+
+def test_alarm_center_resubmit_after_request_info_keeps_its_owner(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    uid, ac, _ = dual_role(db, ac_vessel=vessel, sm_vessel=vessel)
+    cid = _data(client.post("/v1/cases/drafts", headers=ac))["id"]
+    _data(_patch(client, ac, cid, **FILLED))
+    _data(_act(client, ac, cid, action="SUBMIT_ASSESSMENT"))
+    other = auth(db, "ALARM_CENTER", vessel)
+    # Another operator cannot just take it (CLAIM 409 for non-owner); takeover needs a reason.
+    assert err(_act(client, other, cid, action="CLAIM")) == (409, "CASE_ALREADY_CLAIMED")
+    _data(_act(client, ac, cid, action="REQUEST_INFO"))
+    _data(_patch(client, ac, cid, vital={"spo2": "91"}))
+    back = _data(_act(client, ac, cid, action="SUBMIT_ASSESSMENT"))
+    # Resubmit goes through the same submit+claim: back to ASSIGNED for its owner, no wait in NEW.
+    assert back["pic"]["id"] == str(uid) and back["operational_status"] == "ASSIGNED"
+    assert back["info_returned_at"] is None
+
+
+def test_alarm_center_deletes_only_its_own_unsent_draft(
+    client: TestClient, db: Session, vessel: uuid.UUID, medic: H
+) -> None:
+    _, ac, _ = dual_role(db, ac_vessel=vessel, sm_vessel=vessel)
+    cid = _data(client.post("/v1/cases/drafts", headers=ac))["id"]
+    assert client.delete(f"/v1/cases/{cid}", headers=ac).status_code == 200
+    assert err(client.get(f"/v1/cases/{cid}", headers=ac)) == (404, "NOT_FOUND")  # soft deleted
+
+    # A sent case cannot be deleted by its Alarm Center owner (append-only history).
+    sent = _data(client.post("/v1/cases/drafts", headers=ac))["id"]
+    _data(_patch(client, ac, sent, **FILLED))
+    _data(_act(client, ac, sent, action="SUBMIT_ASSESSMENT"))
+    assert err(client.delete(f"/v1/cases/{sent}", headers=ac)) == (422, "CASE_LOCKED")
+
+    # A draft is private to its creator: others get 404 (existence not leaked), never a delete.
+    other = auth(db, "ALARM_CENTER", vessel)
+    mine = _data(client.post("/v1/cases/drafts", headers=ac))["id"]
+    assert err(client.delete(f"/v1/cases/{mine}", headers=other)) == (404, "NOT_FOUND")
+    theirs = _data(client.post("/v1/cases/drafts", headers=medic))["id"]
+    assert err(client.delete(f"/v1/cases/{theirs}", headers=ac)) == (404, "NOT_FOUND")
+    # A submitted case of a Site Medic that the Alarm Center can see: not deletable (not its draft).
+    sm_sent = _submitted(client, medic)
+    assert err(client.delete(f"/v1/cases/{sm_sent}", headers=ac)) == (403, "FORBIDDEN_ROLE")
+    assert client.delete(f"/v1/cases/{mine}", headers=ac).status_code == 200

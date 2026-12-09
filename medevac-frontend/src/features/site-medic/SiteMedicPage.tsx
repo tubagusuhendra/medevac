@@ -3,11 +3,13 @@ import { useForm, type UseFormRegister } from 'react-hook-form'
 import { useSearchParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { CaseHeader } from '../../components/CaseHeader'
+import { ResizableAside } from '../../components/ResizableAside'
 import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
 import { LocationMap } from '../../components/LocationMap'
 import { PRIORITY } from '../../components/tokens'
+import { confirm } from '../../lib/confirm'
 import { useIsPhone } from '../../lib/useIsPhone'
 import { pushToast } from '../../lib/toast'
 import { fromApi } from '../cases/adapter'
@@ -107,7 +109,7 @@ function MyCases({ selected, onSelect }: { selected: string | null; onSelect: (i
   const counts = cases.counts
   const rows = cases.rows
   return (
-    <aside aria-labelledby="my-cases" className={`${card} flex flex-col gap-3 lg:w-70 lg:shrink-0`}>
+    <ResizableAside id="my-cases" label="My cases" defaultWidth={300} className={card}>
       <h2 id="my-cases" className="flex items-center gap-2 font-semibold">
         My cases <span className="rounded-full bg-chip px-2 text-xs">{counts?.all ?? '…'}</span>
       </h2>
@@ -137,12 +139,12 @@ function MyCases({ selected, onSelect }: { selected: string | null; onSelect: (i
               onClick={() => onSelect(c.id)}
               className={`w-full rounded-lg border border-l-4 border-card-line px-3 py-2 text-left ${PRIORITY[c.priority_code].edge} ${c.id === selected ? 'bg-[#EAF6F2]' : 'bg-white hover:bg-page'}`}
             >
-              <span className="flex items-center justify-between gap-2">
-                <span className="truncate font-semibold">{c.patient_name || 'Untitled patient'}</span>
-                <PriorityBadge priority={c.priority_code} />
+              <span className="flex items-start justify-between gap-2">
+                <span title={c.patient_name || undefined} className="line-clamp-2 min-w-0 text-[13px] leading-tight font-semibold break-words">{c.patient_name || 'Untitled patient'}</span>
+                <span className="shrink-0"><PriorityBadge priority={c.priority_code} /></span>
               </span>
-              <span className="block font-mono text-xs text-label">{c.case_no}</span>
-              <span className="mt-1 flex items-center justify-between gap-2 text-xs">
+              <span className="block font-mono text-[11px] text-label">{c.case_no}</span>
+              <span className="mt-1 flex items-center justify-between gap-2 text-[11px]">
                 <StatusBadge status={webStatus(c)} short />
                 <span className="text-label">{editable(c) ? 'Editable' : 'Locked'}</span>
               </span>
@@ -156,7 +158,7 @@ function MyCases({ selected, onSelect }: { selected: string | null; onSelect: (i
           {cases.isFetchingNextPage ? 'Memuat…' : `Muat lebih banyak (${rows.length} dari ${counts?.[CHIPS[chip].count] ?? '?'})`}
         </button>
       )}
-    </aside>
+    </ResizableAside>
   )
 }
 
@@ -170,7 +172,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** Site Medic workspace for one case (§6.2): header, meta, SAMPLE, vitals, GPS, field, work log, action bar. */
-function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: () => void }) {
+/** Also rendered inside the Alarm Center for a draft its own user created (ACS-02), same form and rules. */
+export function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: () => void }) {
   const companies = useRefCodes('COMPANY')
   const facilities = useRefCodes('SITE_FACILITY_TYPE')
   const sources = useRefCodes('LOCATION_SOURCE')
@@ -382,7 +385,10 @@ function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDeleted: (
         {!detail.submitted_at && (
           <button
             type="button"
-            onClick={() => window.confirm('Hapus draft ini?') && del.mutate(detail.id, { onSuccess: () => (pushToast('Case dihapus.'), onDeleted()) })}
+            onClick={async () =>
+              (await confirm({ title: 'Hapus draft ini?', message: 'Draft yang belum dikirim akan dihapus beserta isinya.', confirmLabel: 'Hapus draft', danger: true })) &&
+              del.mutate(detail.id, { onSuccess: () => (pushToast('Case dihapus.'), onDeleted()) })
+            }
             disabled={del.isPending}
             className={`${btn} border border-red-text/40 bg-white text-red-text`}
           >
