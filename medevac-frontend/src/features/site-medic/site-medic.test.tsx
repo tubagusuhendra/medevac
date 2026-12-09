@@ -397,3 +397,49 @@ describe('attachments (P1.02)', () => {
   })
 })
 
+
+describe('patient monitor session (VITAL_RECORDING.md VR-01, VR-08)', () => {
+  const config = { min_minutes: 5, max_minutes: 240, interval_seconds: 60, quick_options: [15, 30, 60, 120] }
+  const monitor = { id: 'm1', vendor: 'Contec', model: 'CMS8000', external_id: 'KPL-1-MON' }
+  const session = { id: 's1', device: monitor, started_at: new Date().toISOString(), confirmer: { id: 'u1', full_name: '[Site Medic 1]' }, ended_at: null }
+  const running = {
+    id: 'r1', status: 'RUNNING', duration_minutes: 60, interval_seconds: 60, started_at: new Date().toISOString(),
+    planned_end_at: new Date(Date.now() + 34 * 60_000).toISOString(), ended_at: null, starter: { id: 'ac1', full_name: '[AC]' },
+    started_role: 'ALARM_CENTER', stopper: null, stop_reason: null, note: null, points_recorded: 0, gap_intervals: 0,
+  }
+  const open = () => {
+    current = detail({ workflow: 'ALARM_REVIEW', submitted_at: new Date().toISOString() })
+    routes['GET /v1/cases/c1/attachments'] = () => ok([])
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+  }
+
+  it('a draft cannot confirm a monitor yet', async () => {
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    expect(await screen.findByText('Konfirmasi monitor pasien tersedia setelah kasus dikirim ke Alarm Center.')).toBeInTheDocument()
+    expect(sent('GET', '/v1/cases/c1/vital-panel')).toHaveLength(0)
+  })
+
+  it('confirms the only monitor on the vessel', async () => {
+    let s: unknown = null
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: s, recordings: [], monitors: [monitor], config })
+    routes['POST /v1/cases/c1/monitor-sessions'] = () => ((s = session), ok(session, 201))
+    open()
+    await userEvent.click(await screen.findByRole('button', { name: 'Konfirmasi monitor terpasang pada pasien' }))
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/monitor-sessions').map((c) => c.body)).toEqual([{ device_id: 'm1' }]))
+    expect(await screen.findByRole('button', { name: 'Akhiri sesi monitor' })).toBeInTheDocument()
+  })
+
+  it('warns that ending the session stops the running recording', async () => {
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [running], monitors: [monitor], config })
+    routes['POST /v1/monitor-sessions/s1/end'] = () => ok({ ...session, ended_at: new Date().toISOString() })
+    open()
+    expect(await screen.findByText(/Perekaman vital berjalan · sisa 34 menit · jangan lepas monitor/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Akhiri sesi monitor' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText('Perekaman vital yang sedang berjalan ikut berhenti.')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Akhiri sesi' }))
+    await waitFor(() => expect(sent('POST', '/v1/monitor-sessions/s1/end')).toHaveLength(1))
+  })
+})
