@@ -3,12 +3,12 @@ export const DISCLAIMER =
   'Sistem ini merupakan platform pendukung koordinasi layanan medis darurat dan dokumentasi klinis. Seluruh keputusan medis tetap menjadi tanggung jawab tenaga medis yang berwenang.'
 
 /**
- * Pinned to the bottom edge of the window and kept in the page flow, so it never covers content. The
- * Toaster sits above it (z-50). `contentinfo` landmark for screen readers.
+ * Last element of the page (the shell is `min-h-dvh` flex column with `main flex-1`), not sticky: a
+ * sticky footer covered sticky action bars such as Site Medic save. `contentinfo` landmark for screen readers.
  */
 export function DisclaimerFooter() {
   return (
-    <footer className="sticky bottom-0 z-10 border-t border-line-soft bg-white px-4 py-2 text-center text-[11px] leading-snug text-label md:px-5">
+    <footer className="border-t border-line-soft bg-white px-4 py-2 text-center text-[11px] leading-snug text-label md:px-5">
       {DISCLAIMER}
     </footer>
   )
