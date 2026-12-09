@@ -350,7 +350,7 @@ Tombol hanya tampil untuk Dokter dengan penugasan aktif dan Alarm Center. Role l
 
 ## Koneksi langsung Contec HL7 (MLLP)
 
-Keputusan client (Tb, 12 Des 2026), dasar `docs/device_recording.pdf`:
+Keputusan client (12 Des 2026), dasar `docs/device_recording.pdf`:
 
 - Monitor Contec adalah **client TCP**; di setting monitor diisi IP dan port **server kita**. Server tidak menarik data dari monitor.
 - **Satu port** listener untuk semua monitor.
@@ -439,5 +439,5 @@ Pemetaan backlog: VR-01 s.d. VR-06, VR-13, VR-14 termasuk P0.05 (telemetri Conte
 | 5 | Apakah perekaman boleh diperpanjang tanpa berhenti | PJ Klinik | Belum; user memulai perekaman baru setelah selesai |
 | 6 | Apakah Site Medic juga boleh memulai perekaman, misalnya saat dokter belum menerima | PJ Klinik dan tim operasi | Tidak (hanya Dokter dan Alarm Center) |
 | 7 | Berapa lama `monitor_readings` mentah disimpan di luar RME | PJ Klinik dan Pertamina | Ikut kebijakan retensi yang belum ditetapkan |
-| 8 | Jalur jaringan monitor ke server: LAN kapal langsung, VPN, atau gateway di kapal? | Tb / vendor | Menunggu spek |
-| 9 | Sampel pesan Contec asli (OBX SpO₂/NIBP, isi `MSH-3`/`MSH-4`) untuk mapping kode vital dan ID unik monitor | Tb / vendor | Menunggu hasil Langkah 5 `device_recording.pdf` |
+| 8 | Jalur jaringan monitor ke server: LAN kapal langsung, VPN, atau gateway di kapal? | Client / vendor | Menunggu spek |
+| 9 | Sampel pesan Contec asli (OBX SpO₂/NIBP, isi `MSH-3`/`MSH-4`) untuk mapping kode vital dan ID unik monitor | Client / vendor | Menunggu hasil Langkah 5 `device_recording.pdf` |
