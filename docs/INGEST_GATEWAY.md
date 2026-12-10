@@ -175,13 +175,10 @@ Constraint:
 - `CHECK (status IN (...))`.
 - Index parsial `WHERE status = 'RECEIVED'` untuk polling worker.
 
-Hak akses (migrasi atau script provisioning DB, password dari secret):
+Hak akses: migrasi `015` membuat role `ingest_writer` **NOLOGIN** dengan `CONNECT`, `USAGE` schema, dan `INSERT ON ingest_events` saja (role berlaku se-cluster, tidak di-drop saat downgrade). Saat deploy, aktifkan login dengan password dari secret:
 
 ```sql
-CREATE ROLE ingest_writer LOGIN PASSWORD :'ingest_password';
-GRANT CONNECT ON DATABASE medevac TO ingest_writer;
-GRANT USAGE ON SCHEMA public TO ingest_writer;
-GRANT INSERT ON ingest_events TO ingest_writer;
+ALTER ROLE ingest_writer LOGIN PASSWORD :'ingest_password';
 ```
 
 Catatan: `ON CONFLICT DO NOTHING` **tanpa target kolom** cukup dengan hak `INSERT`. `ON CONFLICT (source_ref, source_event_id) DO NOTHING`, `RETURNING`, dan `DO UPDATE` butuh hak `SELECT` (diuji di PG: `permission denied`). Akibatnya gateway tidak tahu baris baru atau duplikat; log hasil `stored` untuk keduanya (IG-09).

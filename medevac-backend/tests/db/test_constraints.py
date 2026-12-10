@@ -154,3 +154,33 @@ def test_case_queue_indexes_exist(conn: Connection) -> None:
         ).scalars()
     )  # fmt: skip
     assert names == {"ix_cases_created", "ix_intake_reports_case_reported"}
+
+
+INGEST_SQL = (
+    "INSERT INTO ingest_events (id, protocol, source_ref, source_event_id, source_ip, payload_raw) "
+    "VALUES (gen_random_uuid(), 'HL7_MLLP', 'CONTEC-1', 'MSG-1', '203.0.113.10', 'MSH|x') "
+    "ON CONFLICT DO NOTHING"
+)
+
+
+def test_ingest_writer_insert_only(conn: Connection) -> None:
+    """IS-01: the gateway role can insert (dedup without conflict target) and nothing else."""
+    conn.execute(text("SET LOCAL ROLE ingest_writer"))
+    conn.execute(text(INGEST_SQL))
+    conn.execute(text(INGEST_SQL))  # resent message: no error, no second row (IG-06)
+    for sql in (
+        "SELECT 1 FROM ingest_events",
+        "UPDATE ingest_events SET status = 'PROCESSED'",
+        "DELETE FROM ingest_events",
+        "SELECT 1 FROM devices",
+        INGEST_SQL.replace("DO NOTHING", "(source_ref, source_event_id) DO NOTHING"),
+    ):
+        raises(conn, DBAPIError, sql)
+    conn.execute(text("RESET ROLE"))
+    n = conn.execute(text("SELECT count(*) FROM ingest_events WHERE source_event_id = 'MSG-1'"))
+    assert n.scalar_one() == 1
+
+
+def test_ingest_events_status_whitelist(conn: Connection) -> None:
+    raises(conn, IntegrityError, INGEST_SQL.replace(
+        "payload_raw)", "payload_raw, status)").replace("'MSH|x')", "'MSH|x', 'DONE')"))  # fmt: skip
