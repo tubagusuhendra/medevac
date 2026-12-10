@@ -190,19 +190,15 @@ Catatan: `ON CONFLICT DO NOTHING` **tanpa target kolom** cukup dengan hak `INSER
 ```
 medevac-backend/app/
 ├── ingest/
-│   ├── __init__.py
-│   ├── listener.py         # entrypoint: python -m app.ingest.listener (asyncio server)
-│   ├── proxy_protocol.py   # baca header PROXY v1 dari Nginx (IG-13)
-│   ├── mllp.py             # framing MLLP: baca frame, buat ACK (AA/AE)
-│   ├── header.py           # ambil MSH-3/4/10 saja, tanpa parse isi klinis
-│   ├── repository.py       # insert_raw_event() via engine ingest_writer
-│   ├── config.py           # IngestSettings (pydantic-settings, prefix INGEST_)
-│   ├── healthcheck.py      # python -m app.ingest.healthcheck
-│   ├── simulator.py        # python -m app.ingest.simulator
-│   └── protocols/          # adapter per protokol (hl7_contec, gps_<tbd>)
+│   ├── listener.py         # python -m app.ingest.listener: IngestSettings (INGEST_*), PROXY v1, limits, insert, ACK
+│   ├── mllp.py             # framing MLLP, MSH-3/4/9/10/11/12 saja, ACK AA/AE
+│   ├── healthcheck.py      # python -m app.ingest.healthcheck (DB + port; kirim PROXY UNKNOWN)
+│   └── simulator.py        # python -m app.ingest.simulator (tugas 4)
 └── worker/
-    └── ingest_processor.py # IW-01..IW-07, dipanggil dari loop app/worker.py yang sudah ada
+    └── ingest_processor.py # IW-01..IW-10, dipanggil dari loop app/worker.py (tugas 6)
 ```
+
+Status: tugas 1 (`015`), 2, 3 selesai di branch `feat/ingest-gateway`. `make ingest` menjalankan listener lokal. Env tambahan `INGEST_LOG_LEVEL`.
 
 Catatan implementasi:
 
