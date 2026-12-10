@@ -1,27 +1,49 @@
 """Ingest Gateway: MLLP listener that stores raw device messages (docs/INGEST_GATEWAY.md §4.1).
 
-    python -m app.ingest.listener
+    python -m gateway.listener
 
 Behind Nginx stream (TLS, D-8) which sends a PROXY v1 header first (IG-13). Each valid message is
 inserted into ingest_events, then ACKed AA (IG-05). Payloads are never logged (IG-09, rule 5).
-Imports nothing from app.core.config/db: the gateway runs with INGEST_* env only.
+Separate project from medevac-backend (no API code or secrets); schema comes from its migration 015.
 """
 
 import asyncio
 import ipaddress
+import json
 import logging
 import signal
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Engine, create_engine, text
 
-from app.core.logging import setup_logging
-from app.ingest.mllp import FrameTooLarge, Header, ack, parse_header, read_frame
+from gateway.mllp import FrameTooLarge, Header, ack, parse_header, read_frame
 
 log = logging.getLogger("medevac.ingest")
+
+
+class JsonFormatter(logging.Formatter):
+    """One JSON object per line, same shape as the API logs. Never pass payloads in."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        entry = {
+            "ts": datetime.fromtimestamp(record.created, UTC).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "msg": record.getMessage(),
+        }
+        if record.exc_info:
+            entry["exc"] = self.formatException(record.exc_info)
+        return json.dumps(entry, ensure_ascii=False)
+
+
+def setup_logging(level: str) -> None:
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonFormatter())
+    logging.basicConfig(level=level, handlers=[handler], force=True)
 
 
 class IngestSettings(BaseSettings):

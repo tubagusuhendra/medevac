@@ -1,6 +1,6 @@
 """Docker healthcheck for the gateway (IG-10): DB reachable as ingest_writer + port listening.
 
-    python -m app.ingest.healthcheck   # exit 0 = healthy
+    python -m gateway.healthcheck   # exit 0 = healthy
 
 Sends PROXY UNKNOWN so the listener treats it as a probe, not a device (no log, no row).
 """
@@ -10,7 +10,7 @@ import sys
 
 from sqlalchemy import text
 
-from app.ingest.listener import IngestSettings, make_engine
+from gateway.listener import IngestSettings, make_engine
 
 
 def main() -> int:

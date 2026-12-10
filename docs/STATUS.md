@@ -144,6 +144,7 @@ Catatan langkah 6:
 | 9 Des | Alarm Center boleh mulai rekam kapan saja (riwayat ada sebelum dokter menerima); dokter baru boleh rekam setelah `ACCEPTED`/`IN_CONSULTATION`. |
 | 9 Des | Footer disclaimer = baris tetap di bawah layar (shell setinggi jendela, konten yang di-scroll), tidak menutupi bar simpan Site Medic. |
 | 10 Des | Data perangkat lewat Ingest Gateway terpisah (stack Docker sendiri: Nginx TLS + ingest, role DB insert-only), tanpa instalasi di kapal; kapal kirim langsung via internet dengan TLS, VPN tidak wajib. Device dikenali dari header pesan; `devices.ip_address` (IP publik) tetap sebagai pengecekan (beda IP: ditahan `HELD_UNKNOWN_DEVICE`) dan cadangan identitas bila header tanpa serial, dicek worker (gateway tetap insert-only). `docs/INGEST_GATEWAY.md`. |
+| 10 Des | Kode gateway di folder `medevac-gateway/` (project + image sendiri); migrasi `ingest_events` dan worker tetap di `medevac-backend`. |
 | 10 Des | Auth device = mTLS di Nginx (D-11); sampai vendor konfirmasi, auth menyusul dengan kontrol pengganti (firewall IP kapal, device + IP terdaftar, data masuk RME hanya saat sesi terkonfirmasi + perekaman berjalan). |
 
 ## Hutang / belum

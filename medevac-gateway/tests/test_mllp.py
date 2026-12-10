@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from app.ingest.mllp import END, START, FrameTooLarge, ack, parse_header, read_frame
+from gateway.mllp import END, START, FrameTooLarge, ack, parse_header, read_frame
 
 MSG = "MSH|^~\\&|CONTEC|BED1|||20261210100000||ORU^R01|CONTEC1-9999|P|2.4\rPV1||I|^^100\r"
 

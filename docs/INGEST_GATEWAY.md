@@ -28,7 +28,7 @@ Perangkat di kapal mengirim data ke aplikasi lewat **IP + port**. Kalau port apl
 | D-3 | Tahap awal: **satu server, dua stack Docker Compose terpisah** (`app` dan `ingest`) | Biaya rendah, deploy independen |
 | D-4 | Gateway harus bisa **dipindah ke server sendiri** tanpa ubah kode | Persiapan produksi/pilot |
 | D-5 | Gateway hanya menyimpan data mentah ke `ingest_events`. Parsing dan pencocokan dilakukan **worker** | Gateway tipis, cepat ACK, mudah diamankan |
-| D-6 | Kode gateway berada di repo `medevac-backend` dengan entrypoint sendiri | Satu codebase, satu model ORM, tidak perlu repo baru |
+| D-6 | Kode gateway di folder **`medevac-gateway/`** (project Python sendiri: `pyproject.toml`, `uv.lock`, Dockerfile) dalam repo yang sama. Migrasi `ingest_events` dan worker tetap di `medevac-backend` (keputusan 10 Des, menggantikan "di dalam `medevac-backend`") | Image kecil tanpa FastAPI/secret API, batas import jelas, bisa dipindah server (D-4); skema DB tetap satu sumber |
 | D-7 | Kapal mengirim **langsung ke Ingest Gateway lewat internet dengan TLS**. Device sudah dipastikan mendukung TLS. VPN tidak wajib | Data terenkripsi selama melewati internet, tanpa instalasi di kapal |
 | D-8 | TLS diterminasi oleh **Nginx (modul `stream`)** di stack `ingest`. Container `ingest` tidak mem-publish port | TLS standar, allow/deny IP, limit koneksi, rotasi sertifikat tanpa ubah kode |
 | D-9 | Nginx meneruskan IP asli kapal ke `ingest` lewat **PROXY protocol v1** | `source_ip` dan allowlist aplikasi tetap akurat |
@@ -102,9 +102,9 @@ Format kolom mengikuti `REQUIREMENTS.md`. Sumber: **RT** = Rancangan Teknis, **A
 | IG-07 | Pesan tidak bisa dibaca header-nya (MSH rusak): ACK `AE`, tidak disimpan, dicatat sebagai metrik `ingest_rejected` | ARCH | S2+ |
 | IG-08 | Gateway **tidak** mem-parse isi klinis dan tidak membaca tabel lain selain `ingest_events` | ARCH | S2+ |
 | IG-09 | Log JSON berisi `connection_id`, IP sumber, `source_event_id`, hasil (`stored`/`duplicate`/`rejected`). **Payload tidak pernah ditulis ke log** | RT, CLAUDE.md #5 | S2+ |
-| IG-10 | Healthcheck: `python -m app.ingest.healthcheck` (cek koneksi DB + port listen) untuk Docker `healthcheck` | ARCH | S2+ |
+| IG-10 | Healthcheck: `python -m gateway.healthcheck` (cek koneksi DB + port listen) untuk Docker `healthcheck` | ARCH | S2+ |
 | IG-11 | Graceful shutdown: berhenti menerima koneksi baru, selesaikan pesan yang sedang diproses, lalu keluar | ARCH | S2+ |
-| IG-12 | Protokol GPS: adapter terpisah di bawah `app/ingest/protocols/`. `TODO(VENDOR)`: protokol dan interval GPS | RT | S2+ |
+| IG-12 | Protokol GPS: adapter terpisah di bawah `medevac-gateway/gateway/protocols/`. `TODO(VENDOR)`: protokol dan interval GPS | RT | S2+ |
 | IG-13 | Listener membaca header **PROXY protocol v1** di awal koneksi untuk IP asli. Koneksi tanpa header PROXY yang valid langsung ditutup. Bisa dimatikan lewat `INGEST_PROXY_PROTOCOL=false` untuk development lokal | ARCH | S2+ |
 
 ### 4.2 Worker (pemrosesan)
@@ -143,7 +143,7 @@ Format kolom mengikuti `REQUIREMENTS.md`. Sumber: **RT** = Rancangan Teknis, **A
 
 | ID | Requirement | Sumber | Sprint |
 | --- | --- | --- | --- |
-| IM-01 | Script `python -m app.ingest.simulator` mengirim HL7 dan GPS palsu lewat MLLP | RT | S2+ |
+| IM-01 | Script `python -m gateway.simulator` mengirim HL7 dan GPS palsu lewat MLLP | RT | S2+ |
 | IM-02 | Skenario: normal, kiriman ganda, terlambat (waktu ukur lama), alat salah kapal, alat tak dikenal, putus koneksi di tengah frame, pesan terlalu besar | RT, ARCH | S2+ |
 
 ---
@@ -188,17 +188,23 @@ Catatan: `ON CONFLICT DO NOTHING` **tanpa target kolom** cukup dengan hak `INSER
 ## 6. Struktur kode
 
 ```
-medevac-backend/app/
-├── ingest/
-│   ├── listener.py         # python -m app.ingest.listener: IngestSettings (INGEST_*), PROXY v1, limits, insert, ACK
-│   ├── mllp.py             # framing MLLP, MSH-3/4/9/10/11/12 saja, ACK AA/AE
-│   ├── healthcheck.py      # python -m app.ingest.healthcheck (DB + port; kirim PROXY UNKNOWN)
-│   └── simulator.py        # python -m app.ingest.simulator (tugas 4)
-└── worker/
-    └── ingest_processor.py # IW-01..IW-10, dipanggil dari loop app/worker.py (tugas 6)
+medevac-gateway/                 # project sendiri, image sendiri (D-6)
+├── pyproject.toml, uv.lock      # sqlalchemy, psycopg, pydantic-settings saja
+├── Dockerfile                   # HEALTHCHECK + CMD python -m gateway.listener
+├── .env.example                 # INGEST_* + TEST_DATABASE_URL
+├── gateway/
+│   ├── listener.py              # IngestSettings (INGEST_*), log JSON, PROXY v1, limits, insert, ACK
+│   ├── mllp.py                  # framing MLLP, MSH-3/4/9/10/11/12 saja, ACK AA/AE
+│   ├── healthcheck.py           # DB + port; kirim PROXY UNKNOWN
+│   └── simulator.py             # tugas 4
+└── tests/                       # conftest menjalankan migrasi medevac-backend (upgrade saja) ke TEST_DATABASE_URL
+
+medevac-backend/
+├── migrations/versions/015_ingest_events.py   # tabel + role ingest_writer
+└── app/worker/ingest_processor.py             # IW-01..IW-10, dari loop app/worker.py (tugas 6)
 ```
 
-Status: tugas 1 (`015`), 2, 3 selesai di branch `feat/ingest-gateway`. `make ingest` menjalankan listener lokal. Env tambahan `INGEST_LOG_LEVEL`.
+Status: tugas 1 (`015`), 2, 3 selesai di branch `feat/ingest-gateway`. `make ingest` menjalankan listener lokal; `make test`/`lint`/`fmt` ikut mencakup `medevac-gateway`.
 
 Catatan implementasi:
 
@@ -323,16 +329,11 @@ services:
     restart: unless-stopped
 
   ingest:
-    image: medevac-backend:${APP_VERSION}
-    command: python -m app.ingest.listener
+    image: medevac-gateway:${APP_VERSION}   # build dari medevac-gateway/
     env_file: .env
     networks: [ingest_internal, medsa_db_net]   # tanpa "ports"
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "python", "-m", "app.ingest.healthcheck"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+    # healthcheck dari HEALTHCHECK di Dockerfile
     deploy:
       resources:
         limits: { cpus: "0.5", memory: 256M }
