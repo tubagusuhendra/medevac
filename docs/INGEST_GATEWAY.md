@@ -202,7 +202,7 @@ medevac-backend/
 └── app/worker/ingest_processor.py             # IW-01..IW-10, dari loop app/worker.py (tugas 6)
 ```
 
-Status: tugas 1 (`015`), 2, 3, 4, 5 selesai di branch `feat/ingest-gateway`. Stack nyata: `deploy/ingest/` (compose, `nginx.conf.template`, `.env.example`), cara pakai di `deploy/README.md` §Ingest Gateway; contoh di §8 hanya ilustrasi. `make ingest` menjalankan listener lokal; `make test`/`lint`/`fmt` ikut mencakup `medevac-gateway`.
+Status: tugas 1 (`015`), 2, 3, 4, 5 selesai di branch `feat/ingest-gateway`. Stack nyata: `deploy/ingest/` (compose, `nginx.conf.template`, `.env.example`), cara pasang di `deploy/ingest/README.md`. `make ingest` menjalankan listener lokal; `make test`/`lint`/`fmt` ikut mencakup `medevac-gateway`.
 
 Catatan implementasi:
 
@@ -239,7 +239,7 @@ Nilai contoh hanya default awal. Sesuaikan setelah ada data volume nyata.
 
 ### Tahap 1: satu server, dua stack
 
-File nyata, bukan contoh: `docker-compose.yml` (stack app) dan `deploy/ingest/` (`docker-compose.yml`, `nginx.conf.template`, `.env.example`). Cara pasang: `deploy/README.md` §Ingest Gateway.
+File nyata, bukan contoh: `docker-compose.yml` (stack app) dan `deploy/ingest/` (`docker-compose.yml`, `nginx.conf.template`, `.env.example`). Cara pasang: `deploy/ingest/README.md`.
 
 | Network | Anggota | Fungsi |
 | --- | --- | --- |
@@ -329,4 +329,4 @@ Tugas 1–5 bisa dikerjakan sekarang tanpa menunggu vendor.
 - [x] `REQUIREMENTS.md`: MON-07 dan baris Vendor §14 merujuk dokumen ini.
 - [x] `specs/VITAL_RECORDING.md`: HL7-01/02/03/04/07/09, VR-17..19, HL7-UAT, pertanyaan 8 diselaraskan.
 - [x] `STATUS.md`: log keputusan 10 Des + langkah berikutnya.
-- [x] `deploy/README.md`: §Ingest Gateway.
+- [x] `deploy/ingest/README.md`: deploy staging; `deploy/README.md` merujuk ke sana.

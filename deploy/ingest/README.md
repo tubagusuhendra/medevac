@@ -1,0 +1,167 @@
+# Deploy Ingest Gateway di server staging
+
+Gateway menerima data monitor Contec (HL7/MLLP di dalam TLS) dan meneruskannya ke API. Desain: `docs/INGEST_GATEWAY.md`.
+Panduan ini untuk **server staging yang sudah menjalankan aplikasi** (`deploy/README.md` + `deploy/HTTPS.md`, mis.
+`103-54-170-156.sslip.io`). Hanya data sintetis (CLAUDE.md aturan 13).
+
+```
+device / simulator ──TLS :6661──> nginx (stream) ──PROXY v1──> ingest ──HTTP──> api ──> db
+                     stack medsa-ingest (folder ini)                stack medevac (root repo)
+                     network ingest_internal         network medsa_ingest_net (api + ingest saja)
+```
+
+Gateway tidak punya akses DB. Port publik hanya `INGEST_TLS_PORT`; Caddy tidak dipakai (bukan HTTP).
+
+## 0. Prasyarat
+
+- Stack aplikasi jalan dan sehat: `docker compose ps` dari root repo.
+- Kode dari branch yang berisi gateway (`feat/ingest-gateway`, atau `main` setelah di-merge).
+- Port TLS ingest (default `6661/tcp`) bisa dibuka di firewall provider.
+
+Semua perintah dijalankan di server, dari **root repo**. Singkatan yang dipakai di bawah:
+
+```bash
+IC="docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env"
+```
+
+## 1. Update aplikasi
+
+```bash
+git fetch && git switch feat/ingest-gateway && git pull
+docker compose up -d --build        # migrasi 015 (ingest_events) + api ikut network medsa_ingest_net
+docker compose ps                   # api healthy
+docker network ls | grep medsa_ingest_net
+```
+
+`up -d` membuat ulang container yang berubah (api, worker). Data aman di volume.
+
+## 2. API key gateway
+
+Gateway memakai key yang sama dengan `GATEWAY_API_KEY_SHA256` di `.env` aplikasi (hanya SHA-256 yang disimpan di sana).
+`deploy/setup.sh` mencetak key aslinya sekali saat instalasi. Bila key itu tidak tersimpan, buat baru:
+
+```bash
+KEY=$(openssl rand -hex 32)
+sed -i "s|^GATEWAY_API_KEY_SHA256=.*|GATEWAY_API_KEY_SHA256=$(printf %s "$KEY" | sha256sum | cut -d' ' -f1)|" .env
+docker compose up -d api worker     # env baru terbaca setelah container dibuat ulang
+echo "$KEY"                         # dipakai di langkah 3; simulate_monitor.py juga harus pakai key ini
+```
+
+## 3. Konfigurasi `deploy/ingest/.env`
+
+```bash
+cp deploy/ingest/.env.example deploy/ingest/.env
+chmod 600 deploy/ingest/.env
+nano deploy/ingest/.env
+```
+
+| Variabel | Staging |
+| --- | --- |
+| `INGEST_API_KEY` | key dari langkah 2 |
+| `INGEST_API_URL` | `http://api:8000` (biarkan: satu server, lewat `medsa_ingest_net`) |
+| `INGEST_TLS_PORT` | `6661` (atau port yang diminta vendor) |
+| `INGEST_ALLOWED_CIDRS` | kosong saat uji dengan simulator; isi IP publik kapal/kantor saat uji monitor asli |
+
+Sisanya biarkan default.
+
+## 4. Sertifikat TLS
+
+Nginx membaca `deploy/ingest/certs/fullchain.pem` dan `privkey.pem` (tidak masuk git).
+
+**Pilihan A, self-signed** (cukup untuk simulator; monitor asli hanya bila bisa upload CA sendiri):
+
+```bash
+H=103-54-170-156.sslip.io; IP=103.54.170.156     # sesuaikan
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=$H" \
+  -addext "subjectAltName=DNS:$H,IP:$IP" \
+  -keyout deploy/ingest/certs/privkey.pem -out deploy/ingest/certs/fullchain.pem
+```
+
+**Pilihan B, sertifikat Let's Encrypt milik Caddy** (dipercaya device yang memakai CA publik bawaan). Salin dari
+penyimpanan Caddy:
+
+```bash
+D=/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$H
+sudo cp "$D/$H.crt" deploy/ingest/certs/fullchain.pem
+sudo cp "$D/$H.key" deploy/ingest/certs/privkey.pem    # tetap milik root, 600: master nginx membacanya sebagai root
+```
+
+Caddy memperbarui sertifikat tiap ~60 hari; salinan ini **tidak** ikut diperbarui. Ulangi langkah ini lalu reload
+nginx (bagian Operasi) sebelum kedaluwarsa (`openssl x509 -enddate -noout -in deploy/ingest/certs/fullchain.pem`).
+
+Device yang menuju IP (bukan hostname) butuh sertifikat dengan IP di SAN: hanya pilihan A.
+
+## 5. Buka port
+
+```bash
+sudo ufw allow 6661/tcp
+```
+
+Buka juga `6661/tcp` di firewall/Security Group panel provider. Docker mem-publish port melewati ufw, jadi pembatasan IP
+yang pasti ada di `INGEST_ALLOWED_CIDRS` atau firewall provider, bukan ufw.
+
+## 6. Jalankan
+
+```bash
+$IC up -d --build
+$IC ps                                # ingest (healthy), nginx (Up)
+$IC logs --tail 20 ingest             # "ingest listening port=2575 proxy_protocol=True"
+```
+
+`ingest` baru healthy bila port listen **dan** `GET /health` API terjangkau; nginx menunggu ingest healthy.
+
+## 7. Verifikasi
+
+**Dari server**, lewati nginx, cek jalur ingest ke API:
+
+```bash
+$IC exec ingest python -m gateway.simulator --port 2575 --proxy-ip 203.0.113.10 --count 2 --resend
+# 4 baris "SIM-... AA"
+```
+
+**Dari laptop**, lewat internet + TLS (butuh `uv`; `--cafile` hanya untuk self-signed, salin dulu `fullchain.pem`):
+
+```bash
+cd medevac-gateway
+uv run python -m gateway.simulator --tls --cafile fullchain.pem --host 103-54-170-156.sslip.io --port 6661 --count 3
+openssl s_client -connect 103-54-170-156.sslip.io:6661 -tls1_1 </dev/null   # harus gagal (IS-09)
+```
+
+**Hasil di database:**
+
+```bash
+bash deploy/psql.sh -c "select source_ref, host(source_ip), status, received_at from ingest_events order by received_at desc limit 10"
+```
+
+`source_ip` harus IP publik laptop/kapal, bukan IP container. Kirim ulang tidak menambah baris.
+
+| Gejala | Arti |
+| --- | --- |
+| Semua `AA`, baris ada | Lulus |
+| `AE` | API tidak menyimpan: key salah, api mati/restart, atau timeout. Lihat `$IC logs ingest` (`store_failed:<tipe>`) |
+| `closed` tanpa ACK | Ditolak: tanpa TLS, IP di luar `INGEST_ALLOWED_CIDRS`, pesan > `INGEST_MAX_MESSAGE_BYTES` |
+| Timeout dari laptop | Port 6661 belum terbuka di firewall provider |
+| Error sertifikat di simulator | `--cafile` salah atau hostname tidak ada di SAN |
+
+## 8. Uji monitor Contec asli
+
+1. Isi `INGEST_ALLOWED_CIDRS` dengan IP publik lokasi monitor, lalu `$IC up -d`.
+2. Di setting monitor: tujuan = hostname (atau IP) server, port `6661`, TLS aktif. `TODO(VENDOR)`: CA yang dipercaya,
+   apakah monitor mendukung TLS sama sekali.
+3. Pantau `$IC logs -f ingest`; tiap pesan muncul `stored ... source_ref=<MSH-3^MSH-4> event=<MSH-10>`.
+4. Ambil sampel pesan untuk mapping worker (tugas 6): `payload_raw` berisi data pasien, jadi hanya dengan simulator
+   pasien/data sintetis.
+
+Data di `ingest_events` belum masuk RME; worker yang memprosesnya belum dibangun (menunggu sampel vendor).
+
+## Operasi
+
+| Tugas | Perintah |
+| --- | --- |
+| Update | `git pull && docker compose up -d --build && $IC up -d --build` |
+| Log | `$IC logs -f ingest` (pesan) / `$IC logs -f nginx` (koneksi TLS) |
+| Ganti sertifikat | salin file baru ke `certs/`, lalu `$IC exec nginx nginx -s reload` |
+| Ganti key | langkah 2, isi `INGEST_API_KEY`, lalu `$IC up -d` |
+| Hentikan | `$IC down` (aplikasi tidak terpengaruh) |
+
+Log tidak pernah berisi isi pesan (data pasien); hanya koneksi, IP, `source_ref`, dan MSH-10.
