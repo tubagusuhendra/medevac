@@ -96,15 +96,31 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=$H" \
 Caddy sudah punya sertifikat untuk `$H` (dari `deploy/HTTPS.md`). Sertifikat berlaku per hostname, bukan per port, jadi
 bisa dipakai juga untuk port `6661`. Caddy menyimpannya di folder bernama sama dengan hostname:
 
-```bash
-sudo ls /var/lib/caddy/.local/share/caddy/certificates/*/
-# harus ada folder bernama $H, mis. 103-54-170-156.sslip.io/ berisi $H.crt dan $H.key
+1. Cari folder sertifikat. `sudo sh -c` wajib: folder Caddy hanya bisa dibaca root, jadi pola `*` harus diurai oleh
+   root, bukan oleh shell Anda.
 
-D=$(sudo sh -c "ls -d /var/lib/caddy/.local/share/caddy/certificates/*/$H")
-echo "$D"                       # harus mencetak satu path; kosong = hostname salah atau Caddy belum dapat sertifikat
-sudo cp "$D/$H.crt" deploy/ingest/certs/fullchain.pem
-sudo cp "$D/$H.key" deploy/ingest/certs/privkey.pem
-```
+   ```bash
+   D=$(sudo sh -c "ls -d /var/lib/caddy/.local/share/caddy/certificates/*/$H")
+   echo "$D"
+   # contoh: /var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/103-54-170-156.sslip.io
+   ```
+
+2. Bila `echo` kosong, cari di seluruh disk (Caddy bisa menyimpan di lokasi lain, mis. `/root/.local/share/caddy`):
+
+   ```bash
+   sudo find / -name "$H.crt" -not -path "/proc/*" 2>/dev/null
+   D=<folder dari hasil find, tanpa nama file>
+   ```
+
+   Masih kosong: Caddy belum punya sertifikat untuk `$H`. Cek
+   `sudo journalctl -u caddy --no-pager | grep -i "certificate obtained"` dan selesaikan `deploy/HTTPS.md` dulu.
+
+3. Salin:
+
+   ```bash
+   sudo cp "$D/$H.crt" deploy/ingest/certs/fullchain.pem
+   sudo cp "$D/$H.key" deploy/ingest/certs/privkey.pem
+   ```
 
 File salinan milik root dengan mode `600`. Tidak masalah, karena nginx di container membacanya sebagai root.
 
@@ -124,7 +140,7 @@ Caddy memperbarui sertifikatnya sendiri, tetapi file di `deploy/ingest/certs/` t
    ```bash
    H=103-54-170-156.sslip.io
    D=$(sudo sh -c "ls -d /var/lib/caddy/.local/share/caddy/certificates/*/$H")
-   echo "$D"
+   echo "$D"      # kosong? pakai folder yang sama dengan saat pertama memasang (hasil find)
    ```
 
 3. Salin sertifikat terbaru dari Caddy:
