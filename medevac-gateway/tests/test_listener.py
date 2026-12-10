@@ -118,3 +118,26 @@ def test_no_proxy_mode_uses_peer_ip(writer_engine: Engine, engine: Engine) -> No
     acks = run(cfg(proxy_protocol=False), db_insert(writer_engine), frame("T-4"), 1)
     assert acks[0].endswith(b"MSA|AA|T-4\r" + END)
     assert rows(engine, "T-4") == [("CONTEC^BED1", "127.0.0.1", "RECEIVED")]
+
+
+def test_simulator_scenarios(writer_engine: Engine, engine: Engine) -> None:
+    """IM-02 through a real listener: normal, resend (one row), cut frame (no row)."""
+    from gateway import simulator
+
+    async def go() -> list[int]:
+        server = await serve(cfg(), db_insert(writer_engine))
+        port = str(server.sockets[0].getsockname()[1])
+        base = ["--port", port, "--device", "CONTEC-SIMTEST", "--proxy-ip", "203.0.113.7"]
+        codes = [
+            await asyncio.to_thread(simulator.main, base + ["--count", "2", "--every", "0"]),
+            await asyncio.to_thread(simulator.main, base + ["--resend", "--late", "600"]),
+            await asyncio.to_thread(simulator.main, base + ["--cut"]),
+        ]
+        server.close()
+        return codes
+
+    assert asyncio.run(go()) == [0, 0, 0]
+    with engine.connect() as c:
+        n = c.execute(text("SELECT count(*), count(DISTINCT host(source_ip)) FROM ingest_events "
+                           "WHERE source_ref = 'CONTEC-SIMTEST^SIM'")).one()  # fmt: skip
+    assert tuple(n) == (3, 1)  # 2 normal + 1 resent once; cut frame stored nothing
