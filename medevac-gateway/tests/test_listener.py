@@ -110,7 +110,7 @@ def test_api_error_is_ae(api: FakeApi, status: int, caplog: pytest.LogCaptureFix
     api.status = status
     acks = run(cfg(api.url), PROXY + frame("T-2"), 1)
     assert acks[0].endswith(b"MSA|AE|T-2\r" + END)
-    assert "store_failed:HTTPError" in caplog.text and VITAL_LINE not in caplog.text
+    assert f"store_failed:HTTPError:{status}" in caplog.text and VITAL_LINE not in caplog.text
 
 
 def test_api_down_or_wrong_key_is_ae(api: FakeApi) -> None:

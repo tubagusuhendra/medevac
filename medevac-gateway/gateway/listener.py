@@ -12,6 +12,7 @@ import ipaddress
 import json
 import logging
 import signal
+import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable
@@ -177,8 +178,9 @@ class Gateway:
                     await asyncio.to_thread(self.store, h, ip, raw)
                     code, result = "AA", "stored"  # a resend is AA too (IG-06)
                 except Exception as e:
-                    # Type only: never the message or the response body (rule 5).
-                    code, result = "AE", f"store_failed:{type(e).__name__}"
+                    # Type and HTTP status only: never the message or the response body (rule 5).
+                    status = f":{e.code}" if isinstance(e, urllib.error.HTTPError) else ""
+                    code, result = "AE", f"store_failed:{type(e).__name__}{status}"
             ref = h.source_ref if h else "-"
             eid = h.control_id if h else "-"
             log.info(f"{result} conn={cid} ip={ip} source_ref={ref} event={eid}")

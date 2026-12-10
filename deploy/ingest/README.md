@@ -225,7 +225,7 @@ bash deploy/psql.sh -c "select source_ref, host(source_ip), status, received_at 
 | Gejala | Arti |
 | --- | --- |
 | Semua `AA`, baris ada | Lulus |
-| `AE` | API tidak menyimpan: key salah, api mati/restart, atau timeout. Lihat `$IC logs ingest` (`store_failed:<tipe>`) |
+| `AE` | API tidak menyimpan. Lihat `$IC logs ingest`: `store_failed:HTTPError:401` = `INGEST_API_KEY` tidak cocok dengan `GATEWAY_API_KEY_SHA256` (atau `api` belum dibuat ulang setelah `.env` diubah); `:404` = image `api` belum berisi `/v1/ingest/raw`, `docker compose up -d --build api`; `URLError` / `TimeoutError` = api mati atau tidak satu network |
 | `closed` tanpa ACK | Ditolak: tanpa TLS, IP di luar `INGEST_ALLOWED_CIDRS`, pesan > `INGEST_MAX_MESSAGE_BYTES` |
 | Timeout dari laptop | Port 6661 belum terbuka di firewall provider |
 | Error sertifikat di simulator | `--cafile` salah atau hostname tidak ada di SAN |
