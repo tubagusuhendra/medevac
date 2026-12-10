@@ -356,19 +356,19 @@ Keputusan client (12 Des 2026), dasar `docs/device_recording.pdf`:
 - **Satu port** listener untuk semua monitor.
 - IP monitor bisa berubah (dinamis); IP **didaftarkan di master device** dan bisa diganti Admin kapan saja.
 
+> **Digantikan sebagian oleh `docs/INGEST_GATEWAY.md` (10 Des 2026), yang menang bila bertentangan.** Monitor kirim lewat internet dengan TLS ke Nginx stream, lalu Ingest Gateway terpisah (insert-only ke `ingest_events`), lalu worker ke `monitor_readings`. Yang berubah: HL7-01 (env `INGEST_*`), HL7-03/04 (`ip_address` tetap, sebagai pengecekan + cadangan identitas; identitas utama dari header pesan), HL7-07 (gateway hanya simpan mentah), HL7-09 (internet + TLS, VPN tidak wajib), VR-18/19. Detail dan ID IG/IW/IS/IM ada di dokumen itu.
+
 | ID | Requirement |
 | --- | --- |
-| HL7-01 | Service listener terpisah dari API (seperti `worker`), bind `HL7_LISTEN_HOST`:`HL7_LISTEN_PORT` dari config. |
-| HL7-02 | Framing MLLP: awal `0x0B`, akhir `0x1C 0x0D`; HL7 v2.4; frame > 4 MB ditolak dan koneksi ditutup. |
-| HL7-03 | Master device: kolom `ip_address` (unik di antara device aktif, boleh kosong), bisa diubah Admin; perubahan tercatat di audit. |
-| HL7-04 | Device dikenali dari IP sumber koneksi, dicocokkan ke `devices.ip_address` saat pesan diterima. IP tidak terdaftar: pesan tidak diproses, tercatat sebagai `PERANGKAT_TIDAK_DIKENAL` (MON-03), koneksi ditutup. |
+| HL7-01 | Service listener terpisah dari API, stack Docker sendiri (`medsa-ingest`), bind `INGEST_LISTEN_HOST`:`INGEST_MLLP_PORT` di network internal; device menuju `INGEST_TLS_PORT` di Nginx (IG-01, IG-13). |
+| HL7-02 | Framing MLLP: awal `0x0B`, akhir `0x1C 0x0D`; HL7 v2.4; frame > `INGEST_MAX_MESSAGE_BYTES` ditolak dan koneksi ditutup (IG-02). |
+| HL7-03 | Master device: kolom `ip_address` (IP **publik** yang diharapkan, `inet`, boleh kosong), bisa diubah Admin; perubahan tercatat di audit. Admin melihat "IP terakhir" dan "terakhir kirim" dari `ingest_events` (IW-10). Tidak unik: beberapa monitor satu kapal bisa berbagi IP publik di balik NAT. |
+| HL7-04 | Device dikenali **worker** (IW-03, IW-09): (1) `source_ref` dari header pesan (MSH-3/MSH-4, `TODO(VENDOR)`) = `devices.external_id`; (2) cadangan bila header tanpa serial: `source_ip` = `devices.ip_address`, hanya bila tepat satu device aktif memakai IP itu. Bila `ip_address` terisi dan tidak sama dengan `source_ip`: ditahan. Tidak dikenal, ambigu, atau IP beda: `HELD_UNKNOWN_DEVICE`, diproses ulang setelah Admin memperbaiki master (IW-06). |
 | HL7-05 | OBX dipetakan ke vital (HR, BP sistol/diastol, SpO₂, RR, suhu) lalu masuk pipeline `monitor_readings` yang sama dengan `POST /v1/ingest/monitor-readings`. |
 | HL7-06 | Dedup: `source_event_id` = device + `MSH-10` (Message Control ID). Kiriman ulang tidak membuat data ganda. |
-| HL7-07 | ACK `MSA\|AA\|<MSH-10>` dikirim **setelah** data tersimpan. Gagal simpan: ACK `AE` atau tanpa ACK supaya monitor kirim ulang. Pesan tidak valid: `AR`. |
+| HL7-07 | ACK `MSA\|AA\|<MSH-10>` dikirim **setelah** pesan mentah tersimpan di `ingest_events` (bukan setelah `monitor_readings`). Kode ACK gagal ikut IG-05/IG-07. |
 | HL7-08 | Log per koneksi dan pesan: IP sumber, device, `MSH-10`, status ingest. Isi pesan (data pasien) tidak ditulis ke log. |
-| HL7-09 | Keamanan: port HL7 tidak dibuka ke internet; hanya dari jaringan kapal/VPN (firewall). MLLP plaintext tanpa autentikasi; allowlist IP bukan pengganti firewall. |
-
-Shortcut IP dinamis: bila IP berubah sebelum Admin memperbarui master, data monitor ditolak (HL7-04), bukan salah masuk ke device lain. Bila dua monitor bergantian memakai IP yang sama, data bisa salah device; mitigasi menunggu ID unik dari pesan (pertanyaan terbuka 9).
+| HL7-09 | Keamanan: port publik hanya TLS 1.2+ di Nginx (IS-09), firewall ke IP publik kapal bila statis (IS-05), mTLS bila device mendukung (IS-12). Port MLLP polos tidak pernah dibuka ke internet. VPN tidak wajib (D-7). |
 
 ## Kriteria penerimaan
 
@@ -388,10 +388,11 @@ Shortcut IP dinamis: bila IP berubah sebelum Admin memperbarui master, data moni
 | VR-UAT-12 | Kiriman terlambat masuk setelah selesai, waktu ukur masih di rentang | Ikut terekam; ringkasan diperbarui |
 | VR-UAT-13 | Site Medic mengakhiri sesi monitor saat perekaman berjalan | STOPPED otomatis dengan alasan sesi diakhiri |
 | HL7-UAT-01 | Monitor dengan IP terdaftar mengirim ORU berisi SpO₂ dan NIBP | Tersimpan di `monitor_readings`, ACK `AA` dengan `MSH-10` yang sama |
-| HL7-UAT-02 | Kirim dari IP tidak terdaftar | Tidak tersimpan, status `PERANGKAT_TIDAK_DIKENAL`, koneksi ditutup |
-| HL7-UAT-03 | Admin ganti IP device, monitor kirim dari IP baru | Tersimpan ke device yang sama; IP lama ditolak |
+| HL7-UAT-02 | Kirim dari monitor yang belum terdaftar | ACK `AA`; `ingest_events` status `HELD_UNKNOWN_DEVICE`; tidak masuk `monitor_readings` |
+| HL7-UAT-03 | Admin ganti `ip_address` device, monitor kirim dari IP baru; lalu kirim dari IP lama | IP baru tersimpan ke device yang sama; IP lama `HELD_UNKNOWN_DEVICE` (`error_code = IP_MISMATCH`); setelah master diperbaiki dan diproses ulang, kiriman tertahan masuk `monitor_readings` |
 | HL7-UAT-04 | Pesan dengan `MSH-10` sama dikirim ulang | ACK `AA`, tidak ada data ganda |
-| HL7-UAT-05 | Dua monitor kirim bersamaan ke port yang sama | Keduanya tersimpan ke device masing-masing |
+| HL7-UAT-05 | Dua monitor satu kapal (IP publik sama) kirim bersamaan ke port yang sama | Keduanya tersimpan ke device masing-masing |
+| HL7-UAT-06 | Koneksi TCP polos atau TLS 1.0/1.1 ke port ingest | Ditolak Nginx, tidak ada baris di `ingest_events` |
 | RA-UAT-01 | Dokter membuka tab Riwayat, filter 1 jam terakhir | Semua item 1 jam terakhir tampil berurutan, dengan waktu kejadian, waktu input, pelaku |
 | RA-UAT-02 | Catatan dikoreksi dengan addendum | Catatan asli tetap tampil, bertaut ke addendum |
 | RA-UAT-03 | Catatan Draft milik dokter lain | Tidak tampil kecuali untuk penulis dan PJ Klinik |
@@ -420,9 +421,9 @@ Estimasi hari kerja satu orang, urut dependensi.
 | VR-14 | Simulator Contec: skenario perekaman, offline, kiriman ulang, kiriman terlambat | Uji | VR-06 | 1 |
 | VR-15 | Uji integrasi dan UAT VR-UAT-01 s.d. RA-UAT-05 dengan bukti per ID | Uji | Semua | 2 |
 | VR-16 | Perbarui mockup, ERD di Rancangan Teknis, dan kontrak OpenAPI | Dokumen | — | 1 |
-| VR-17 | Migrasi `devices.ip_address` + form Admin master device (HL7-03) | Database, Backend, Frontend | — | 1 |
-| VR-18 | Listener MLLP: framing, lookup IP, parse OBX, dedup, ACK, log (HL7-01..08); simulator kirim HL7 asli | Backend | VR-17, sampel pesan Contec | 2 |
-| VR-19 | Deploy: buka port di firewall/VPN kapal, UAT HL7-UAT-01..05 dengan monitor uji | Infra, Uji | VR-18, jawaban jaringan | 1 |
+| VR-17 | Migrasi `devices.ip_address` + form Admin master device (HL7-03), kolom IP terakhir/terakhir kirim (`INGEST_GATEWAY.md` §10 tugas 1b) | Database, Backend, Frontend | — | 1 |
+| VR-18 | Ingest Gateway + worker HL7: `INGEST_GATEWAY.md` §10 tugas 1–6 | Backend, Infra | sampel pesan Contec (tugas 6) | lihat §10 |
+| VR-19 | Deploy: sertifikat, firewall IP kapal, tujuan di device; UAT HL7-UAT-01..05 dengan monitor uji (`INGEST_GATEWAY.md` §10 tugas 9) | Infra, Uji | VR-18, jawaban vendor + infra | 1 |
 
 Total sekitar 22 hari kerja satu orang; backend dan frontend bisa paralel setelah VR-05 dan VR-07 selesai.
 
@@ -439,5 +440,5 @@ Pemetaan backlog: VR-01 s.d. VR-06, VR-13, VR-14 termasuk P0.05 (telemetri Conte
 | 5 | Apakah perekaman boleh diperpanjang tanpa berhenti | PJ Klinik | Belum; user memulai perekaman baru setelah selesai |
 | 6 | Apakah Site Medic juga boleh memulai perekaman, misalnya saat dokter belum menerima | PJ Klinik dan tim operasi | Tidak (hanya Dokter dan Alarm Center) |
 | 7 | Berapa lama `monitor_readings` mentah disimpan di luar RME | PJ Klinik dan Pertamina | Ikut kebijakan retensi yang belum ditetapkan |
-| 8 | Jalur jaringan monitor ke server: LAN kapal langsung, VPN, atau gateway di kapal? | Client / vendor | Menunggu spek |
+| 8 | ~~Jalur jaringan monitor ke server~~ | Client / vendor | **Diputuskan 10 Des:** internet + TLS langsung ke Ingest Gateway, tanpa instalasi di kapal, VPN tidak wajib (`INGEST_GATEWAY.md` D-7) |
 | 9 | Sampel pesan Contec asli (OBX SpO₂/NIBP, isi `MSH-3`/`MSH-4`) untuk mapping kode vital dan ID unik monitor | Client / vendor | Menunggu hasil Langkah 5 `device_recording.pdf` |

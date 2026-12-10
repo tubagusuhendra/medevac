@@ -35,6 +35,7 @@ Versi persis dikunci di `uv.lock` dan `package-lock.json`.
 
 Deploy: Caddy (TLS, host) → nginx container (SPA + proxy `/v1`, header keamanan) → API → PostgreSQL + MinIO (lampiran).
 Semua lingkungan yang dipakai Site Medic wajib HTTPS (Geolocation API). Diagram dan per-lingkungan: `deploy/README.md` §Arsitektur.
+Data perangkat (Contec HL7, GPS): stack terpisah `medsa-ingest` (Nginx stream TLS → Ingest Gateway, insert-only ke `ingest_events`) → worker. Desain, env `INGEST_*`, deploy: `docs/INGEST_GATEWAY.md`.
 
 ### Struktur backend
 

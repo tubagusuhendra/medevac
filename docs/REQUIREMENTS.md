@@ -306,7 +306,7 @@ Guard dari `[RT]`: CLAIM hanya bila belum ada PIC; MARK_READY hanya PIC, tidak a
 | MON-04 | Data Contec masuk RME hanya setelah Site Medic mengonfirmasi pasien dan monitor. | RT | S2+ |
 | MON-05 | Simulator HL7 + GPS (kiriman ganda, terlambat, alat salah kapal, putus koneksi). | RT | S2+ |
 | MON-06 | Perekaman vital berdurasi (Dokter/Alarm Center), sesi monitor Site Medic, grafik vital, dan tab Riwayat assessment: VR-01..13, RA-01..06 di `docs/specs/VITAL_RECORDING.md`. Menggantikan placeholder "Grafik device = TODO" (§0.1) setelah dibangun. | USULAN (requirement 9 Des) | Belum dijadwalkan |
-| MON-07 | Koneksi langsung Contec HL7 (MLLP): monitor push ke satu port server; device dikenali dari IP yang didaftarkan (bisa diubah) di master device. Detail HL7-01..09 di `docs/specs/VITAL_RECORDING.md`. | Client (12 Des) | S2+ |
+| MON-07 | Koneksi langsung Contec HL7 (MLLP): monitor push lewat internet + TLS ke satu port Ingest Gateway (stack terpisah, tanpa instalasi di kapal); device dikenali dari header pesan; IP publik di master device (bisa diubah Admin) untuk pengecekan dan cadangan identitas. Detail IG/IW/IS/IM di `docs/INGEST_GATEWAY.md` (menggantikan sebagian HL7-01..09 di `docs/specs/VITAL_RECORDING.md`). | Client (12 Des), ARCH (10 Des) | S2+ |
 
 ---
 
@@ -459,7 +459,7 @@ Guard dari `[RT]`: CLAIM hanya bila belum ada PIC; MARK_READY hanya PIC, tidak a
 | PJ Klinik | Isian wajib per formulir (termasuk SAMPLE), pengesahan, addendum | Satu template draft |
 | PJ Klinik | Akses ringkasan rujukan | Belum |
 | PJ Klinik | Cakupan interoperabilitas RME | Belum |
-| Vendor | HL7 Contec, koneksi, ACK, ID dedup; protokol GPS, interval | Belum |
+| Vendor | HL7 Contec, koneksi, ACK, ID dedup; protokol GPS, interval. Daftar rinci: `docs/INGEST_GATEWAY.md` §11 | Belum |
 | Pertamina | Akses peta untuk Viewer; retensi data; target backup | Peta nonaktif Viewer |
 | PIC proyek | Daftar 5 kapal, kontak resmi, pemetaan alat fisik | Placeholder |
 | **[baru]** Produk | Telemedicine | Tombol nonaktif |
