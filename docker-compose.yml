@@ -17,7 +17,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-    networks: [internal]
+    networks: [internal, medsa_db_net]  # medsa_db_net: only the ingest stack joins it (INGEST_GATEWAY.md)
 
   api:
     build: ./medevac-backend
@@ -147,6 +147,9 @@ services:
 
 networks:
   internal:
+  # Fixed name so the separate ingest stack (deploy/ingest) can reach db, and nothing else.
+  medsa_db_net:
+    name: medsa_db_net
 
 volumes:
   pgdata:

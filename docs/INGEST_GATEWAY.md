@@ -196,7 +196,7 @@ medevac-gateway/                 # project sendiri, image sendiri (D-6)
 │   ├── listener.py              # IngestSettings (INGEST_*), log JSON, PROXY v1, limits, insert, ACK
 │   ├── mllp.py                  # framing MLLP, MSH-3/4/9/10/11/12 saja, ACK AA/AE
 │   ├── healthcheck.py           # DB + port; kirim PROXY UNKNOWN
-│   └── simulator.py             # tugas 4
+│   └── simulator.py             # python -m gateway.simulator: HL7 sintetis, --tls, --resend, --late, --cut, --oversize
 └── tests/                       # conftest menjalankan migrasi medevac-backend (upgrade saja) ke TEST_DATABASE_URL
 
 medevac-backend/
@@ -204,7 +204,7 @@ medevac-backend/
 └── app/worker/ingest_processor.py             # IW-01..IW-10, dari loop app/worker.py (tugas 6)
 ```
 
-Status: tugas 1 (`015`), 2, 3 selesai di branch `feat/ingest-gateway`. `make ingest` menjalankan listener lokal; `make test`/`lint`/`fmt` ikut mencakup `medevac-gateway`.
+Status: tugas 1 (`015`), 2, 3, 4, 5 selesai di branch `feat/ingest-gateway`. Stack nyata: `deploy/ingest/` (compose, `nginx.conf.template`, `.env.example`), cara pakai di `deploy/README.md` §Ingest Gateway; contoh di §8 hanya ilustrasi. `make ingest` menjalankan listener lokal; `make test`/`lint`/`fmt` ikut mencakup `medevac-gateway`.
 
 Catatan implementasi:
 
@@ -466,4 +466,4 @@ Tugas 1–5 bisa dikerjakan sekarang tanpa menunggu vendor.
 - [x] `REQUIREMENTS.md`: MON-07 dan baris Vendor §14 merujuk dokumen ini.
 - [x] `specs/VITAL_RECORDING.md`: HL7-01/02/03/04/07/09, VR-17..19, HL7-UAT, pertanyaan 8 diselaraskan.
 - [x] `STATUS.md`: log keputusan 10 Des + langkah berikutnya.
-- [ ] `deploy/README.md`: stack `medsa-ingest` saat tugas 5 dibangun.
+- [x] `deploy/README.md`: §Ingest Gateway.

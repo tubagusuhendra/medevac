@@ -265,6 +265,35 @@ bash deploy/psql.sh -c "create role viewer_ro login password 'GANTI';
 Pada produksi, isi tabel pasien tidak boleh dibaca Admin Sistem (CLAUDE.md aturan 3); akses DB langsung
 melewati aturan itu, jadi batasi ke orang yang memang berwenang dan catat siapa yang mengakses.
 
+## Ingest Gateway (data perangkat kapal)
+
+Stack terpisah `deploy/ingest/` (desain: `docs/INGEST_GATEWAY.md`): **Nginx stream** (TLS 1.2/1.3, limit koneksi per IP)
+→ **ingest** (`medevac-gateway`, user DB `ingest_writer` insert-only) → `db` lewat network `medsa_db_net`. Port publik
+hanya `INGEST_TLS_PORT`; container ingest tidak mem-publish port. Tidak lewat Caddy (bukan HTTP).
+
+Pertama kali (setelah stack aplikasi jalan, karena stack itu membuat `medsa_db_net` dan migrasi `015`):
+
+```bash
+cp deploy/ingest/.env.example deploy/ingest/.env          # isi password ingest_writer
+bash deploy/psql.sh -c "ALTER ROLE ingest_writer LOGIN PASSWORD '<acak, sama dengan .env>'"
+# sertifikat: produksi dari CA yang dipercaya device (TODO(VENDOR)); uji cepat self-signed:
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=<host> \
+  -addext subjectAltName=DNS:<host>,IP:<ip-server> \
+  -keyout deploy/ingest/certs/privkey.pem -out deploy/ingest/certs/fullchain.pem
+docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env up -d --build
+sudo ufw allow <INGEST_TLS_PORT>/tcp   # batasi ke IP publik kapal bila statis (IS-05)
+```
+
+Catatan: Docker mem-publish port melewati ufw. Pembatasan IP kapal yang pasti: `INGEST_ALLOWED_CIDRS` atau `allow`/`deny`
+di `deploy/ingest/nginx.conf.template`, selain firewall provider.
+
+Uji dari luar (sintetis): `cd medevac-gateway && uv run python -m gateway.simulator --tls --cafile
+../deploy/ingest/certs/fullchain.pem --host <host> --port <INGEST_TLS_PORT> --count 3 --resend`. Hasil: `AA` per pesan,
+baris di `ingest_events` (`bash deploy/psql.sh -c "select source_ref, host(source_ip), status from ingest_events"`).
+
+Rotasi sertifikat: ganti file di `deploy/ingest/certs/`, lalu
+`docker compose -f deploy/ingest/docker-compose.yml exec nginx nginx -s reload`.
+
 ## Keamanan
 
 - `.env` dan `deploy/secrets/` tidak masuk git (sudah di `.gitignore`). Simpan salinannya di tempat aman:
