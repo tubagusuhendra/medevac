@@ -126,6 +126,9 @@ File salinan milik root dengan mode `600`. Tidak masalah, karena nginx di contai
 
 #### Perpanjang salinan (pilihan B, tiap ~60 hari)
 
+> Hanya setelah stack gateway berjalan (langkah 6). Saat pemasangan pertama **lewati** bagian ini dan lanjut ke
+> "Cek hasil", lalu langkah 5.
+
 Caddy memperbarui sertifikatnya sendiri, tetapi file di `deploy/ingest/certs/` tetap yang lama. Jalankan dari root repo
 (`/opt/medevac`):
 
@@ -150,11 +153,14 @@ Caddy memperbarui sertifikatnya sendiri, tetapi file di `deploy/ingest/certs/` t
    sudo cp "$D/$H.key" deploy/ingest/certs/privkey.pem
    ```
 
-4. Muat ulang nginx gateway (tanpa memutus layanan lama):
+4. Muat ulang nginx **gateway** (service `nginx` di stack ini, bukan `web` milik aplikasi), tanpa memutus koneksi:
 
    ```bash
    docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env exec nginx nginx -s reload
    ```
+
+   `service "nginx" is not running`: stack belum jalan atau nginx berhenti. Cek
+   `docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env ps -a` dan tabel "Masalah umum saat start" di langkah 7.
 
 5. Pastikan tanggal sudah baru, di file **dan** di port yang dilayani:
 
@@ -223,6 +229,18 @@ bash deploy/psql.sh -c "select source_ref, host(source_ip), status, received_at 
 | `closed` tanpa ACK | Ditolak: tanpa TLS, IP di luar `INGEST_ALLOWED_CIDRS`, pesan > `INGEST_MAX_MESSAGE_BYTES` |
 | Timeout dari laptop | Port 6661 belum terbuka di firewall provider |
 | Error sertifikat di simulator | `--cafile` salah atau hostname tidak ada di SAN |
+
+### Masalah umum saat start
+
+| Gejala (`$IC ps -a`, `$IC logs ingest nginx`) | Penyebab dan perbaikan |
+| --- | --- |
+| `nginx` tidak ada / `Created`, `ingest` `unhealthy` | nginx menunggu ingest sehat. Ingest tidak menjangkau API: jalankan `docker compose up -d` di root (api ikut `medsa_ingest_net`), cek `INGEST_API_URL=http://api:8000` |
+| `network medsa_ingest_net ... not found` | Stack aplikasi belum diperbarui: `docker compose up -d` di root dulu |
+| `nginx` `Exited`, log `cannot load certificate` | File di `deploy/ingest/certs/` tidak ada atau nama salah (harus `fullchain.pem` dan `privkey.pem`) |
+| `nginx` `Exited`, log `bind() ... address already in use` | Port `INGEST_TLS_PORT` dipakai proses lain: `sudo ss -ltnp \| grep 6661` |
+
+Catatan: nginx gateway **bukan** nginx `web` aplikasi. `web` melayani HTTP di belakang Caddy; nginx gateway melayani
+TCP/TLS (modul `stream`) di port 6661 untuk monitor. Keduanya sengaja terpisah.
 
 ## 8. Uji monitor Contec asli
 
