@@ -268,14 +268,14 @@ melewati aturan itu, jadi batasi ke orang yang memang berwenang dan catat siapa 
 ## Ingest Gateway (data perangkat kapal)
 
 Stack terpisah `deploy/ingest/` (desain: `docs/INGEST_GATEWAY.md`): **Nginx stream** (TLS 1.2/1.3, limit koneksi per IP)
-→ **ingest** (`medevac-gateway`, user DB `ingest_writer` insert-only) → `db` lewat network `medsa_db_net`. Port publik
+→ **ingest** (`medevac-gateway`, tanpa DB) → `POST /v1/ingest/raw` di `api` lewat network `medsa_ingest_net`. Port publik
 hanya `INGEST_TLS_PORT`; container ingest tidak mem-publish port. Tidak lewat Caddy (bukan HTTP).
 
-Pertama kali (setelah stack aplikasi jalan, karena stack itu membuat `medsa_db_net` dan migrasi `015`):
+Pertama kali (setelah stack aplikasi jalan, karena stack itu membuat `medsa_ingest_net`):
 
 ```bash
-cp deploy/ingest/.env.example deploy/ingest/.env          # isi password ingest_writer
-bash deploy/psql.sh -c "ALTER ROLE ingest_writer LOGIN PASSWORD '<acak, sama dengan .env>'"
+cp deploy/ingest/.env.example deploy/ingest/.env
+# INGEST_API_KEY = key asli gateway; SHA-256-nya harus sama dengan GATEWAY_API_KEY_SHA256 di .env aplikasi
 # sertifikat: produksi dari CA yang dipercaya device (TODO(VENDOR)); uji cepat self-signed:
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=<host> \
   -addext subjectAltName=DNS:<host>,IP:<ip-server> \
@@ -283,6 +283,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=<host> \
 docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env up -d --build
 sudo ufw allow <INGEST_TLS_PORT>/tcp   # batasi ke IP publik kapal bila statis (IS-05)
 ```
+
+Server yang sudah jalan sebelum fitur ini: `docker compose up -d` sekali supaya `api` ikut `medsa_ingest_net`.
 
 Catatan: Docker mem-publish port melewati ufw. Pembatasan IP kapal yang pasti: `INGEST_ALLOWED_CIDRS` atau `allow`/`deny`
 di `deploy/ingest/nginx.conf.template`, selain firewall provider.

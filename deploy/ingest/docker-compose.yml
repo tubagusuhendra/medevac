@@ -1,6 +1,6 @@
-# Ingest Gateway stack (docs/INGEST_GATEWAY.md §8): Nginx stream (TLS) -> ingest -> PostgreSQL.
-# Separate from the app stack; shares only network medsa_db_net with db (created by the app stack,
-# so start the app stack first). From the repo root:
+# Ingest Gateway stack (docs/INGEST_GATEWAY.md §8): Nginx stream (TLS) -> ingest -> API.
+# Separate from the app stack; shares only network medsa_ingest_net with api (created by the app
+# stack, so start that first). The gateway has no database. From the repo root:
 #   docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env up -d --build
 name: medsa-ingest
 
@@ -29,12 +29,12 @@ services:
     environment:
       INGEST_LISTEN_HOST: 0.0.0.0
       INGEST_PROXY_PROTOCOL: "true"  # Nginx always sends it (IG-13)
-    networks: [ingest_internal, medsa_db_net]  # no ports: reachable only from nginx (IS-11)
+    networks: [ingest_internal, medsa_ingest_net]  # no ports: reachable only from nginx (IS-11)
     deploy:
       resources:
         limits: { cpus: "0.5", memory: 256M }  # a flood must not starve the API (IS-06)
 
 networks:
   ingest_internal:
-  medsa_db_net:
+  medsa_ingest_net:
     external: true

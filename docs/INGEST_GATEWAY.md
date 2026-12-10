@@ -27,12 +27,12 @@ Perangkat di kapal mengirim data ke aplikasi lewat **IP + port**. Kalau port apl
 | D-2 | **Tidak ada instalasi apa pun di kapal** | Permintaan proyek |
 | D-3 | Tahap awal: **satu server, dua stack Docker Compose terpisah** (`app` dan `ingest`) | Biaya rendah, deploy independen |
 | D-4 | Gateway harus bisa **dipindah ke server sendiri** tanpa ubah kode | Persiapan produksi/pilot |
-| D-5 | Gateway hanya menyimpan data mentah ke `ingest_events`. Parsing dan pencocokan dilakukan **worker** | Gateway tipis, cepat ACK, mudah diamankan |
+| D-5 | Gateway **tanpa DB**. Pesan mentah dikirim ke API (`POST /v1/ingest/raw`, `X-Api-Key`) yang menyimpannya di `ingest_events`; ACK `AA` hanya setelah API membalas 2xx. Parsing dan pencocokan dilakukan **worker** (keputusan 10 Des, menggantikan insert langsung lewat role `ingest_writer`) | Gateway tidak memegang kredensial DB dan tidak punya jalur ke DB; pindah server cukup lewat HTTPS (D-4). Hak gateway bila dibobol tetap sempit: hanya bisa menyimpan pesan mentah |
 | D-6 | Kode gateway di folder **`medevac-gateway/`** (project Python sendiri: `pyproject.toml`, `uv.lock`, Dockerfile) dalam repo yang sama. Migrasi `ingest_events` dan worker tetap di `medevac-backend` (keputusan 10 Des, menggantikan "di dalam `medevac-backend`") | Image kecil tanpa FastAPI/secret API, batas import jelas, bisa dipindah server (D-4); skema DB tetap satu sumber |
 | D-7 | Kapal mengirim **langsung ke Ingest Gateway lewat internet dengan TLS**. Device sudah dipastikan mendukung TLS. VPN tidak wajib | Data terenkripsi selama melewati internet, tanpa instalasi di kapal |
 | D-8 | TLS diterminasi oleh **Nginx (modul `stream`)** di stack `ingest`. Container `ingest` tidak mem-publish port | TLS standar, allow/deny IP, limit koneksi, rotasi sertifikat tanpa ubah kode |
 | D-9 | Nginx meneruskan IP asli kapal ke `ingest` lewat **PROXY protocol v1** | `source_ip` dan allowlist aplikasi tetap akurat |
-| D-10 | `devices.ip_address` (HL7-03, keputusan client 12 Des) **tetap ada**, diisi IP **publik**. Peran: pengecekan (IP beda: ditahan), cadangan identitas bila header tanpa serial, info IP terakhir. Identitas utama tetap header pesan. Dicek oleh **worker**; gateway tidak membaca `devices` | Di balik NAT VSAT beberapa monitor bisa berbagi satu IP publik; IP lokal monitor tidak sampai ke server. Gateway tetap insert-only |
+| D-10 | `devices.ip_address` (HL7-03, keputusan client 12 Des) **tetap ada**, diisi IP **publik**. Peran: pengecekan (IP beda: ditahan), cadangan identitas bila header tanpa serial, info IP terakhir. Identitas utama tetap header pesan. Dicek oleh **worker**; gateway tidak membaca `devices` | Di balik NAT VSAT beberapa monitor bisa berbagi satu IP publik; IP lokal monitor tidak sampai ke server. Gateway tetap tanpa DB |
 | D-11 | Auth device = **mTLS** di Nginx (sertifikat client per monitor), tanpa auth di isi pesan. Sampai vendor mengonfirmasi dukungan mTLS, auth **menyusul**; sementara hanya kontrol pengganti: firewall/allowlist IP kapal (IS-05, IG-04), device terdaftar + IP (IW-09), dan data baru masuk RME bila sesi monitor terkonfirmasi Site Medic + perekaman `RUNNING` (MON-04) | HL7/MLLP tidak punya field auth; device tidak bisa kirim API key. Risiko sementara: pengirim di jaringan kapal yang tahu serial monitor bisa menyuntik vital palsu selama perekaman berjalan |
 
 ### Jalur jaringan
@@ -57,13 +57,16 @@ Desain aplikasi sama untuk kedua opsi. Yang berbeda hanya konfigurasi jaringan d
                                                                         - PROXY protocol ke ingest
                                                                               │ TCP (network internal)
                                                                               ▼
-                                                  [Ingest Gateway]
+                                                  [Ingest Gateway]  (tanpa DB)
                                                   - terima + framing MLLP
-                                                  - simpan raw ke ingest_events
-                                                  - balas ACK
-                                                        │ INSERT only
+                                                  - POST pesan mentah ke API
+                                                  - balas ACK setelah API 2xx
+                                                        │ HTTP + X-Api-Key (network medsa_ingest_net)
                                                         ▼
-                                                  [PostgreSQL 16]            stack: medsa-app
+                                                  [FastAPI: POST /v1/ingest/raw]   stack: medsa-app
+                                                        │ INSERT … ON CONFLICT DO NOTHING
+                                                        ▼
+                                                  [PostgreSQL 16]
                                                         ▲
                                                         │ SELECT … FOR UPDATE SKIP LOCKED
                                                   [Worker: ingest processor]
@@ -71,15 +74,15 @@ Desain aplikasi sama untuk kedua opsi. Yang berbeda hanya konfigurasi jaringan d
                                                   - dedup, cocokkan device_assignments
                                                   - monitor_readings / vessel_positions
 
-[React SPA] ──HTTPS──► [FastAPI API] ──► [PostgreSQL 16]   (device tidak bisa menjangkau API)
+[React SPA] ──HTTPS──► [FastAPI API] ──► [PostgreSQL 16]   (device tidak bisa menjangkau API langsung)
 ```
 
 ### Alur satu pesan
 
 1. Device membuka koneksi TLS ke Nginx. Nginx menerminasi TLS lalu membuka koneksi TCP ke `ingest`, diawali header PROXY protocol berisi IP asli kapal.
 2. Device mengirim pesan dalam frame MLLP. Gateway memvalidasi frame (ukuran, karakter awal/akhir) dan mengambil `MSH-10` (message control ID) serta identitas pengirim dari header pesan.
-3. Gateway melakukan `INSERT … ON CONFLICT DO NOTHING` ke `ingest_events` (status `RECEIVED`).
-4. Setelah commit, gateway membalas **ACK `AA`**. Pesan duplikat juga dibalas `AA` agar device berhenti mengirim ulang.
+3. Gateway mengirim pesan mentah ke `POST /v1/ingest/raw`. API melakukan `INSERT … ON CONFLICT DO NOTHING` ke `ingest_events` (status `RECEIVED`).
+4. Setelah API membalas 2xx, gateway membalas **ACK `AA`**. Pesan duplikat juga dibalas `AA` agar device berhenti mengirim ulang. API mati, 4xx, 5xx, atau timeout: ACK `AE`.
 5. Worker mengambil baris `RECEIVED`, mem-parse, mencocokkan ke `device_assignments` berdasarkan waktu ukur, lalu menulis ke `monitor_readings` / `vessel_positions` dan mengubah status ke `PROCESSED`.
 6. Device tidak dikenal, ambigu, atau `source_ip` tidak sama dengan `devices.ip_address`: status `HELD_UNKNOWN_DEVICE`. Admin mendaftarkan atau menautkan alat, lalu kiriman diproses ulang (sesuai Rancangan Teknis).
 
@@ -97,12 +100,12 @@ Format kolom mengikuti `REQUIREMENTS.md`. Sumber: **RT** = Rancangan Teknis, **A
 | IG-02 | Batas ukuran pesan (`INGEST_MAX_MESSAGE_BYTES`); frame melebihi batas: koneksi ditutup, dicatat di log | ARCH | S2+ |
 | IG-03 | Batas koneksi bersamaan (`INGEST_MAX_CONNECTIONS`) dan idle timeout (`INGEST_IDLE_TIMEOUT_SEC`) | ARCH | S2+ |
 | IG-04 | Opsional: allowlist CIDR di level aplikasi (`INGEST_ALLOWED_CIDRS`), sebagai lapisan tambahan di atas firewall. Kosong = nonaktif | ARCH | S2+ |
-| IG-05 | Setiap pesan valid disimpan ke `ingest_events` **sebelum** ACK dikirim. Gagal simpan: ACK `AE`, tidak ada `AA` | RT, ARCH | S2+ |
-| IG-06 | Dedup dengan `source_event_id` lewat `INSERT … ON CONFLICT DO NOTHING`. Duplikat tetap dibalas `AA` | RT | S2+ |
+| IG-05 | Setiap pesan valid tersimpan di `ingest_events` (lewat API, D-5) **sebelum** ACK dikirim. Gagal simpan (API tidak membalas 2xx dalam `INGEST_API_TIMEOUT_SEC`): ACK `AE`, tidak ada `AA` | RT, ARCH | S2+ |
+| IG-06 | Dedup `(source_ref, source_event_id)` di API lewat `INSERT … ON CONFLICT DO NOTHING`; API membalas `stored: false`. Duplikat tetap dibalas `AA` | RT | S2+ |
 | IG-07 | Pesan tidak bisa dibaca header-nya (MSH rusak): ACK `AE`, tidak disimpan, dicatat sebagai metrik `ingest_rejected` | ARCH | S2+ |
-| IG-08 | Gateway **tidak** mem-parse isi klinis dan tidak membaca tabel lain selain `ingest_events` | ARCH | S2+ |
+| IG-08 | Gateway **tidak** mem-parse isi klinis dan tidak punya akses DB (D-5) | ARCH | S2+ |
 | IG-09 | Log JSON berisi `connection_id`, IP sumber, `source_event_id`, hasil (`stored`/`duplicate`/`rejected`). **Payload tidak pernah ditulis ke log** | RT, CLAUDE.md #5 | S2+ |
-| IG-10 | Healthcheck: `python -m gateway.healthcheck` (cek koneksi DB + port listen) untuk Docker `healthcheck` | ARCH | S2+ |
+| IG-10 | Healthcheck: `python -m gateway.healthcheck` (cek port listen + `GET /health` API) untuk Docker `healthcheck` | ARCH | S2+ |
 | IG-11 | Graceful shutdown: berhenti menerima koneksi baru, selesaikan pesan yang sedang diproses, lalu keluar | ARCH | S2+ |
 | IG-12 | Protokol GPS: adapter terpisah di bawah `medevac-gateway/gateway/protocols/`. `TODO(VENDOR)`: protokol dan interval GPS | RT | S2+ |
 | IG-13 | Listener membaca header **PROXY protocol v1** di awal koneksi untuk IP asli. Koneksi tanpa header PROXY yang valid langsung ditutup. Bisa dimatikan lewat `INGEST_PROXY_PROTOCOL=false` untuk development lokal | ARCH | S2+ |
@@ -126,9 +129,9 @@ Format kolom mengikuti `REQUIREMENTS.md`. Sumber: **RT** = Rancangan Teknis, **A
 
 | ID | Requirement | Sumber | Sprint |
 | --- | --- | --- | --- |
-| IS-01 | Role DB `ingest_writer` hanya `INSERT` ke `ingest_events`. Tanpa `SELECT`, `UPDATE`, `DELETE`, tanpa akses tabel lain | ARCH | S2+ |
-| IS-02 | Stack `medsa-ingest` terpisah dari `medsa-app`; hanya berbagi network `medsa_db_net` ke PostgreSQL | ARCH | S2+ |
-| IS-03 | Container `ingest` tidak bisa menjangkau `api` / `worker` (network berbeda) | ARCH | S2+ |
+| IS-01 | Gateway tanpa kredensial DB. Satu-satunya hak: `POST /v1/ingest/raw` dengan API key gateway (server menyimpan SHA-256 saja). shortcut: key yang sama dengan `POST /v1/ingest/monitor-readings`; key per gateway = ADM-13 | ARCH | S2+ |
+| IS-02 | Stack `medsa-ingest` terpisah dari `medsa-app`; hanya berbagi network `medsa_ingest_net` ke service `api` | ARCH | S2+ |
+| IS-03 | Container `ingest` tidak bisa menjangkau `db`, `worker`, `minio` (network berbeda); hanya `api` | ARCH | S2+ |
 | IS-04 | PostgreSQL tidak mem-publish port ke host | ARCH | S2+ |
 | IS-05 | Firewall host: hanya `443` (web/API) dan port TLS ingest. Port TLS ingest dibatasi ke IP publik kapal bila IP statis. `TODO(INFRA)` | ARCH | S2+ |
 | IS-06 | Limit resource container `ingest` (CPU, memori) agar banjir data tidak mengganggu API | ARCH | S2+ |
@@ -155,7 +158,7 @@ Dibuat lewat **migrasi Alembic baru** (`015_ingest_events`).
 
 | Kolom | Tipe | Keterangan |
 | --- | --- | --- |
-| `id` | uuid PK | Dibuat di aplikasi (UUIDv7), supaya `ingest_writer` tidak butuh `RETURNING`/`SELECT` |
+| `id` | uuid PK | `gen_random_uuid()` |
 | `device_id` | uuid FK nullable | Diisi **worker** saat pencocokan |
 | `protocol` | text | `HL7_MLLP` / `GPS_<TBD>` |
 | `source_ref` | text | Identitas pengirim dari header pesan (mis. MSH-3/MSH-4). `TODO(VENDOR)`: field mana yang berisi serial alat. Header kosong: gateway mengisi `ip:<source_ip>` supaya kunci dedup tetap per pengirim |
@@ -175,13 +178,7 @@ Constraint:
 - `CHECK (status IN (...))`.
 - Index parsial `WHERE status = 'RECEIVED'` untuk polling worker.
 
-Hak akses: migrasi `015` membuat role `ingest_writer` **NOLOGIN** dengan `CONNECT`, `USAGE` schema, dan `INSERT ON ingest_events` saja (role berlaku se-cluster, tidak di-drop saat downgrade). Saat deploy, aktifkan login dengan password dari secret:
-
-```sql
-ALTER ROLE ingest_writer LOGIN PASSWORD :'ingest_password';
-```
-
-Catatan: `ON CONFLICT DO NOTHING` **tanpa target kolom** cukup dengan hak `INSERT`. `ON CONFLICT (source_ref, source_event_id) DO NOTHING`, `RETURNING`, dan `DO UPDATE` butuh hak `SELECT` (diuji di PG: `permission denied`). Akibatnya gateway tidak tahu baris baru atau duplikat; log hasil `stored` untuk keduanya (IG-09).
+Penyimpanan oleh API (`vital_recording_service.store_raw`): `ON CONFLICT (source_ref, source_event_id) DO NOTHING RETURNING id`; tidak ada baris kembali = kiriman ulang.
 
 ---
 
@@ -189,18 +186,19 @@ Catatan: `ON CONFLICT DO NOTHING` **tanpa target kolom** cukup dengan hak `INSER
 
 ```
 medevac-gateway/                 # project sendiri, image sendiri (D-6)
-├── pyproject.toml, uv.lock      # sqlalchemy, psycopg, pydantic-settings saja
+├── pyproject.toml, uv.lock      # pydantic-settings saja; HTTP ke API pakai urllib bawaan
 ├── Dockerfile                   # HEALTHCHECK + CMD python -m gateway.listener
-├── .env.example                 # INGEST_* + TEST_DATABASE_URL
+├── .env.example                 # INGEST_*
 ├── gateway/
-│   ├── listener.py              # IngestSettings (INGEST_*), log JSON, PROXY v1, limits, insert, ACK
+│   ├── listener.py              # IngestSettings (INGEST_*), log JSON, PROXY v1, limits, POST ke API, ACK
 │   ├── mllp.py                  # framing MLLP, MSH-3/4/9/10/11/12 saja, ACK AA/AE
-│   ├── healthcheck.py           # DB + port; kirim PROXY UNKNOWN
+│   ├── healthcheck.py           # port + GET /health API; kirim PROXY UNKNOWN
 │   └── simulator.py             # python -m gateway.simulator: HL7 sintetis, --tls, --resend, --late, --cut, --oversize
-└── tests/                       # conftest menjalankan migrasi medevac-backend (upgrade saja) ke TEST_DATABASE_URL
+└── tests/                       # listener + simulator melawan API palsu (http.server), tanpa DB
 
 medevac-backend/
-├── migrations/versions/015_ingest_events.py   # tabel + role ingest_writer
+├── migrations/versions/015_ingest_events.py   # tabel ingest_events
+├── app/api/v1/vital_recordings.py             # POST /v1/ingest/raw (API key gateway)
 └── app/worker/ingest_processor.py             # IW-01..IW-10, dari loop app/worker.py (tugas 6)
 ```
 
@@ -208,8 +206,7 @@ Status: tugas 1 (`015`), 2, 3, 4, 5 selesai di branch `feat/ingest-gateway`. Sta
 
 Catatan implementasi:
 
-- Listener memakai `asyncio.start_server`. Insert DB (SQLAlchemy sync) dijalankan lewat `asyncio.to_thread`, sesuai stack sync yang dipakai proyek.
-- Engine DB gateway dibuat dari `INGEST_DATABASE_URL`, terpisah dari `DATABASE_URL` milik API.
+- Listener memakai `asyncio.start_server`. POST ke API (urllib, sync) dijalankan lewat `asyncio.to_thread`.
 - Gateway tidak memakai amplop `ApiResponse` karena bukan endpoint HTTP JSON. Balasannya ACK HL7.
 - Worker menulis `monitor_readings` lewat pipeline yang sama dengan `POST /v1/ingest/monitor-readings` (`vital_recording_service.ingest`, HL7-05), bukan insert sendiri. Fungsi itu melempar `DEVICE_UNKNOWN` dan commit sendiri; worker memetakan `DEVICE_UNKNOWN` ke `HELD_UNKNOWN_DEVICE`.
 - Endpoint `POST /v1/ingest/monitor-readings` (API key) tetap ada untuk simulator `simulate_monitor.py` dan gateway HTTP lain.
@@ -220,7 +217,9 @@ Catatan implementasi:
 
 | Variabel | Contoh | Keterangan |
 | --- | --- | --- |
-| `INGEST_DATABASE_URL` | `postgresql+psycopg://ingest_writer:***@db:5432/medevac` | User khusus, jangan pakai user API |
+| `INGEST_API_URL` | `http://api:8000` | Satu server: lewat `medsa_ingest_net`. Server sendiri: `https://<host API>` |
+| `INGEST_API_KEY` | `***` | Key asli; API menyimpan SHA-256-nya di `GATEWAY_API_KEY_SHA256` |
+| `INGEST_API_TIMEOUT_SEC` | `10` | Lewat batas ini: ACK `AE` |
 | `INGEST_LISTEN_HOST` | `0.0.0.0` | |
 | `INGEST_MLLP_PORT` | `2575` | Port internal `ingest` (hanya di network internal) |
 | `INGEST_TLS_PORT` | `6661` | Port publik Nginx yang dituju device. Placeholder. `TODO(VENDOR)` |
@@ -240,164 +239,27 @@ Nilai contoh hanya default awal. Sesuaikan setelah ada data volume nyata.
 
 ### Tahap 1: satu server, dua stack
 
-Stack `app` = `docker-compose.yml` di root repo (project `medevac`: db, api, worker, minio, migrate, web; network `internal`). Contoh di bawah hanya bentuk minimal; yang perlu ditambah ke compose root hanya network `medsa_db_net` (external) pada service `db`.
-
-```
-/opt/medsa/
-├── app/
-│   ├── docker-compose.yml       # db, api, worker
-│   └── .env
-└── ingest/
-    ├── docker-compose.yml       # nginx (TLS) + ingest
-    ├── nginx.conf
-    ├── certs/                   # fullchain.pem, privkey.pem (tidak di repo)
-    └── .env
-```
-
-```bash
-docker network create medsa_db_net   # sekali saja, sebelum stack mana pun dijalankan
-```
-
-Network:
+File nyata, bukan contoh: `docker-compose.yml` (stack app) dan `deploy/ingest/` (`docker-compose.yml`, `nginx.conf.template`, `.env.example`). Cara pasang: `deploy/README.md` §Ingest Gateway.
 
 | Network | Anggota | Fungsi |
 | --- | --- | --- |
-| `app_internal` | db, api, worker | Internal stack app |
-| `medsa_db_net` (external) | db, ingest | Satu-satunya jalur ingest ke DB |
+| `internal` | db, api, worker, minio, migrate, web | Internal stack app |
+| `medsa_ingest_net` (nama tetap, dibuat stack app) | api, ingest | Satu-satunya jalur ingest ke aplikasi (HTTP ke API) |
 | `ingest_internal` | nginx, ingest | Nginx ke ingest; ingest tidak terekspos |
-
-`app/docker-compose.yml`:
-
-```yaml
-name: medsa-app
-services:
-  db:
-    image: postgres:16
-    env_file: .env
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    networks: [app_internal, medsa_db_net]   # tanpa "ports"
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  api:
-    image: medevac-backend:${APP_VERSION}
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
-    env_file: .env
-    depends_on:
-      db: { condition: service_healthy }
-    networks: [app_internal]
-    restart: unless-stopped
-    # dipublikasikan lewat reverse proxy HTTPS (443) yang sudah dipakai proyek
-
-  worker:
-    image: medevac-backend:${APP_VERSION}
-    command: python -m app.worker
-    env_file: .env
-    depends_on:
-      db: { condition: service_healthy }
-    networks: [app_internal]
-    restart: unless-stopped
-
-networks:
-  app_internal:
-  medsa_db_net:
-    external: true
-
-volumes:
-  pgdata:
-```
-
-`ingest/docker-compose.yml`:
-
-```yaml
-name: medsa-ingest
-services:
-  nginx:
-    image: nginx:stable
-    volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./certs:/etc/nginx/certs:ro
-    ports:
-      - "${INGEST_TLS_PORT}:${INGEST_TLS_PORT}"   # satu-satunya port publik stack ini
-    depends_on: [ingest]
-    networks: [ingest_internal]
-    restart: unless-stopped
-
-  ingest:
-    image: medevac-gateway:${APP_VERSION}   # build dari medevac-gateway/
-    env_file: .env
-    networks: [ingest_internal, medsa_db_net]   # tanpa "ports"
-    restart: unless-stopped
-    # healthcheck dari HEALTHCHECK di Dockerfile
-    deploy:
-      resources:
-        limits: { cpus: "0.5", memory: 256M }
-
-networks:
-  ingest_internal:
-  medsa_db_net:
-    external: true
-```
-
-`ingest/nginx.conf` (port di file ini harus sama dengan `INGEST_TLS_PORT` dan `INGEST_MLLP_PORT`):
-
-```nginx
-events {}
-
-stream {
-    limit_conn_zone $binary_remote_addr zone=per_ip:10m;
-
-    log_format ingest '$remote_addr [$time_local] $status '
-                      'in=$bytes_received out=$bytes_sent $session_time';
-    access_log /dev/stdout ingest;
-    error_log  /dev/stderr warn;
-
-    upstream ingest_backend {
-        server ingest:2575;
-    }
-
-    server {
-        listen 6661 ssl;
-
-        ssl_certificate     /etc/nginx/certs/fullchain.pem;
-        ssl_certificate_key /etc/nginx/certs/privkey.pem;
-        ssl_protocols       TLSv1.2 TLSv1.3;
-        ssl_session_timeout 10m;
-
-        # mTLS (D-11, IS-12), aktifkan setelah vendor konfirmasi:
-        # ssl_client_certificate /etc/nginx/certs/client-ca.pem;
-        # ssl_verify_client on;
-
-        # whitelist tambahan selain firewall (opsional):
-        # allow 203.0.113.10;   # contoh IP kapal
-        # deny  all;
-
-        limit_conn     per_ip 10;
-        proxy_protocol on;          # kirim IP asli ke ingest (IG-13)
-        proxy_timeout  300s;
-        proxy_pass     ingest_backend;
-    }
-}
-```
 
 Catatan:
 
-- Image resmi `nginx` sudah menyertakan modul `stream`. Cek dengan `docker run --rm nginx:stable nginx -V 2>&1 | grep -o with-stream`.
+- Image resmi `nginx` sudah menyertakan modul `stream`. Template dirender ke `nginx.conf` utama (`NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx`), karena `conf.d/` berada di dalam blok `http`.
 - Log Nginx hanya berisi IP, ukuran, dan durasi, tanpa isi pesan.
-- Rotasi sertifikat: ganti file di `certs/`, lalu `docker compose exec nginx nginx -s reload`.
+- Rotasi sertifikat: ganti file di `deploy/ingest/certs/`, lalu `nginx -s reload`.
 
-Untuk development lokal (`make up`), service `ingest` boleh ditambahkan ke compose root tanpa Nginx, dengan `INGEST_PROXY_PROTOCOL=false`.
+Development lokal: `make up` (API) + `make ingest` (listener, `INGEST_PROXY_PROTOCOL=false`, `INGEST_API_URL=http://localhost:8000`).
 
 ### Tahap 2: pindah ke server sendiri
 
 1. Salin folder `ingest/` (termasuk `certs/`) ke server baru, jalankan image dengan versi yang sama.
-2. Di server DB: izinkan `ingest_writer` hanya dari IP private server ingest (`pg_hba.conf` + firewall).
-3. Ganti host di `INGEST_DATABASE_URL`; `medsa_db_net` diganti jaringan private antar server.
+2. Set `INGEST_API_URL=https://<host API>` (lewat Caddy/HTTPS yang sudah ada). DB tetap tertutup.
+3. Hapus network `medsa_ingest_net` dari stack ingest di server baru.
 4. Arahkan device ke server baru. Bila device memakai hostname, cukup ubah DNS. Bila hanya IP, ubah konfigurasi device dan pastikan sertifikat mencakup IP baru.
 5. Matikan stack ingest di server lama.
 
@@ -410,8 +272,9 @@ Tidak ada perubahan kode (syarat D-4 / IS-07).
 | Level | Wajib mencakup |
 | --- | --- |
 | Unit | Framing MLLP (frame utuh, terpotong, tanpa end byte, melebihi batas); pembuatan ACK AA/AE; ekstraksi MSH-3/4/10; parsing PROXY v1 (valid, rusak, tidak ada) |
-| TLS (compose) | Koneksi TCP polos ke port TLS ditolak; TLS 1.0/1.1 ditolak; TLS 1.2/1.3 diterima; `source_ip` di DB = IP klien, bukan IP Nginx |
-| Integrasi (PostgreSQL asli, testcontainers) | Insert + dedup (kirim 2x: satu baris, dua ACK `AA`); DB mati: ACK `AE`; `ingest_writer` ditolak saat `SELECT`/`UPDATE`/tabel lain |
+| TLS (compose) | Koneksi TCP polos ke port TLS ditolak; TLS 1.0/1.1 ditolak; TLS 1.2/1.3 diterima; `source_ip` tersimpan = IP klien, bukan IP Nginx |
+| Gateway (socket asli, API palsu) | Kirim 2x: dua ACK `AA`; API mati / 4xx / 5xx / key salah: ACK `AE`; isi POST sesuai header |
+| API (PostgreSQL asli) | `POST /v1/ingest/raw`: simpan + kirim ulang `stored: false` satu baris; tanpa/salah key 401; validasi 422 |
 | Worker | Pencocokan berdasarkan waktu ukur; alat tak dikenal: `HELD_UNKNOWN_DEVICE`; reprocess setelah ditautkan; gagal parse: `FAILED` setelah batas attempt; Contec **tidak** masuk `observations` |
 | Simulator (E2E) | Semua skenario IM-02 lewat gateway yang berjalan di compose |
 | Log | Tidak ada payload HL7 di output log (assert pada captured log) |
@@ -424,7 +287,7 @@ Sesuai `TECHNICAL.md`: test tidak memakai SQLite.
 
 | # | Tugas | Output | Bergantung pada |
 | --- | --- | --- | --- |
-| 1 | Migrasi `ingest_events` (kolom tambahan, constraint, index) + role `ingest_writer` | Revisi Alembic baru | - |
+| 1 | Migrasi `ingest_events` + `POST /v1/ingest/raw` | Revisi Alembic baru + endpoint | - |
 | 1b | VR-17: `devices.ip_address` (`inet`, nullable) + form Admin master device + kolom IP terakhir/terakhir kirim (IW-10) | Migrasi + API + UI | 1 |
 | 2 | `mllp.py` + `header.py` + unit test | Framing dan ACK | - |
 | 3 | `repository.py` + `listener.py` + `config.py` + test integrasi | Gateway menerima dan menyimpan | 1, 2 |

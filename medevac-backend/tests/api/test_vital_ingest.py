@@ -270,3 +270,40 @@ def test_history_merges_events_work_log_and_recordings(
         text("SELECT count(*) FROM audit_events WHERE action = 'VIEW_HISTORY' AND entity_id = :c"),
         {"c": cid},
     ).scalar() == 4  # fmt: skip
+
+
+# ---------------------------------------------------------------- raw messages (Ingest Gateway)
+
+RAW = {
+    "source_ref": "CONTEC^BED1",
+    "source_event_id": "RAW-1",
+    "schema_version": "2.4",
+    "source_ip": "203.0.113.10",
+    "payload_raw": "MSH|^~\\&|CONTEC|BED1|||t||ORU^R01|RAW-1|P|2.4\rOBX|1|NM|SPO2||97\r",
+}
+
+
+def test_raw_store_and_resend(client: TestClient, db: Session) -> None:
+    r1 = client.post("/v1/ingest/raw", json=RAW, headers={"X-Api-Key": KEY})
+    r2 = client.post("/v1/ingest/raw", json=RAW, headers={"X-Api-Key": KEY})
+    assert (r1.status_code, r1.json()["data"]) == (200, {"stored": True})
+    assert r2.json()["data"] == {"stored": False}  # IG-06: resend is not a second row
+    row = db.execute(
+        text("SELECT host(source_ip), status, protocol FROM ingest_events "
+             "WHERE source_event_id = 'RAW-1'")
+    ).all()  # fmt: skip
+    assert [tuple(x) for x in row] == [("203.0.113.10", "RECEIVED", "HL7_MLLP")]
+
+
+@pytest.mark.parametrize("key", [None, "wrong"])
+def test_raw_requires_gateway_key(client: TestClient, key: str | None) -> None:
+    r = client.post("/v1/ingest/raw", json=RAW, headers={"X-Api-Key": key} if key else {})
+    assert err(r) == (401, "UNAUTHENTICATED")
+
+
+@pytest.mark.parametrize(
+    "patch", [{"source_ip": "not-an-ip"}, {"source_event_id": ""}, {"extra": 1}]
+)
+def test_raw_validation(client: TestClient, patch: dict[str, Any]) -> None:
+    r = client.post("/v1/ingest/raw", json=RAW | patch, headers={"X-Api-Key": KEY})
+    assert err(r) == (422, "VALIDATION_ERROR")

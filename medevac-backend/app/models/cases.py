@@ -3,10 +3,11 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from ipaddress import IPv4Address, IPv6Address
 from typing import Any
 
 from sqlalchemy import FetchedValue, ForeignKey, func, select, text
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 from sqlalchemy.types import Text
 
@@ -351,3 +352,24 @@ class Observation(Base):
     recording_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vital_recordings.id"))
     bucket_start: Mapped[datetime | None]
     monitor_reading_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("monitor_readings.id"))
+
+
+class IngestEvent(Base):
+    """Raw device message from the Ingest Gateway (docs/INGEST_GATEWAY.md §5). payload_raw holds
+    clinical data: never logged, never returned to Admin (IS-08)."""
+
+    __tablename__ = "ingest_events"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    device_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("devices.id"))
+    protocol: Mapped[str]
+    source_ref: Mapped[str]
+    source_event_id: Mapped[str]
+    schema_version: Mapped[str | None]
+    source_ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET)
+    payload_raw: Mapped[str]
+    received_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    status: Mapped[str] = mapped_column(server_default=text("'RECEIVED'"))
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    error_code: Mapped[str | None]
+    processed_at: Mapped[datetime | None]

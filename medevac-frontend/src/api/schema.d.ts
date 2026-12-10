@@ -1082,6 +1082,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ingest/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ingest Gateway: simpan pesan perangkat mentah (sebelum ACK ke alat) */
+        post: operations["ingest_raw_v1_ingest_raw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cases/{case_id}/observations": {
         parameters: {
             query?: never;
@@ -1331,6 +1348,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["PositionOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[RawStoredOut] */
+        ApiResponse_RawStoredOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["RawStoredOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -3542,6 +3572,55 @@ export interface components {
              * Format: date-time
              */
             entered_at: string;
+        };
+        /**
+         * RawMessageIn
+         * @description One device message as the Ingest Gateway received it (docs/INGEST_GATEWAY.md D-5).
+         */
+        RawMessageIn: {
+            /**
+             * Protocol
+             * @default HL7_MLLP
+             * @constant
+             */
+            protocol: "HL7_MLLP";
+            /**
+             * Source Ref
+             * @description Pengirim dari header pesan (MSH-3^MSH-4) atau ip:<alamat>
+             * @example CONTEC^BED1
+             */
+            source_ref: string;
+            /**
+             * Source Event Id
+             * @description HL7 MSH-10 (dedup)
+             * @example CONTEC1-9999
+             */
+            source_event_id: string;
+            /**
+             * Schema Version
+             * @example 2.4
+             */
+            schema_version?: string | null;
+            /**
+             * Source Ip
+             * Format: ipvanyaddress
+             * @description IP asli pengirim
+             * @example 203.0.113.10
+             */
+            source_ip: string;
+            /**
+             * Payload Raw
+             * @description Pesan HL7 mentah
+             */
+            payload_raw: string;
+        };
+        /** RawStoredOut */
+        RawStoredOut: {
+            /**
+             * Stored
+             * @description false = pesan kiriman ulang, sudah tersimpan sebelumnya
+             */
+            stored: boolean;
         };
         /** ReadingValueIn */
         ReadingValueIn: {
@@ -7220,6 +7299,48 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ingest_raw_v1_ingest_raw_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Api-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RawMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RawStoredOut_"];
+                };
+            };
+            /** @description API key salah */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

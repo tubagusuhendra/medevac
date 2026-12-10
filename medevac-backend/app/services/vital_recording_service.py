@@ -29,6 +29,7 @@ from app.models.cases import (
     Case,
     CaseEvent,
     Encounter,
+    IngestEvent,
     MonitorReading,
     MonitorSession,
     Observation,
@@ -503,7 +504,7 @@ def ingest(
         else None
     )
     if device is None or placement is None:
-        # TODO(MON-03): keep it in ingest_events as PERANGKAT_TIDAK_DIKENAL for Admin review.
+        # Raw gateway messages are kept in ingest_events (HELD_UNKNOWN_DEVICE) by the worker.
         raise AppError(
             422, "DEVICE_UNKNOWN", "Monitor tidak terdaftar atau tidak terpasang di kapal"
         )
@@ -655,3 +656,21 @@ def history(
     # shortcut: no cursor paging; one case has tens to a few hundred items. Add a keyset cursor on
     # (event_at, id) when a case passes ~1000 items.
     return out
+
+
+def store_raw(
+    db: Session, protocol: str, source_ref: str, source_event_id: str, schema_version: str | None,
+    source_ip: str, payload_raw: str,
+) -> bool:  # fmt: skip
+    """Keep one raw gateway message (docs/INGEST_GATEWAY.md IG-05). False = already stored (resend,
+    IG-06). Parsing and device matching are the worker's job; nothing here reads the payload."""
+    stmt = (
+        pg_insert(IngestEvent)
+        .values(protocol=protocol, source_ref=source_ref, source_event_id=source_event_id,
+                schema_version=schema_version, source_ip=source_ip, payload_raw=payload_raw)
+        .on_conflict_do_nothing(index_elements=["source_ref", "source_event_id"])
+        .returning(IngestEvent.id)
+    )  # fmt: skip
+    new = db.execute(stmt).first() is not None
+    db.commit()
+    return new

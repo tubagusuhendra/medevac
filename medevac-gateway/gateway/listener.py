@@ -3,8 +3,8 @@
     python -m gateway.listener
 
 Behind Nginx stream (TLS, D-8) which sends a PROXY v1 header first (IG-13). Each valid message is
-inserted into ingest_events, then ACKed AA (IG-05). Payloads are never logged (IG-09, rule 5).
-Separate project from medevac-backend (no API code or secrets); schema comes from its migration 015.
+posted to the API (`POST /v1/ingest/raw`, X-Api-Key) and ACKed AA only after the API stored it
+(IG-05). The gateway has no database (D-5). Payloads are never logged (IG-09, rule 5).
 """
 
 import asyncio
@@ -12,13 +12,14 @@ import ipaddress
 import json
 import logging
 import signal
+import urllib.request
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import Engine, create_engine, text
 
 from gateway.mllp import FrameTooLarge, Header, ack, parse_header, read_frame
 
@@ -51,7 +52,9 @@ class IngestSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="INGEST_", env_file=".env", extra="ignore")
 
-    database_url: str  # ingest_writer, never the API user
+    api_url: str  # base URL of the API, e.g. http://api:8000 (same server) or https://host
+    api_key: SecretStr  # gateway key; the API stores only its SHA-256 (GATEWAY_API_KEY_SHA256)
+    api_timeout_sec: float
     listen_host: str
     mllp_port: int
     proxy_protocol: bool  # false only for local development without Nginx
@@ -65,27 +68,32 @@ class IngestSettings(BaseSettings):
         return [ipaddress.ip_network(c.strip()) for c in self.allowed_cidrs.split(",") if c.strip()]
 
 
-INSERT = text(
-    "INSERT INTO ingest_events (protocol, source_ref, source_event_id, schema_version, source_ip,"
-    " payload_raw) VALUES ('HL7_MLLP', :ref, :eid, :ver, :ip, :raw) ON CONFLICT DO NOTHING"
-)  # no conflict target and no RETURNING: both need SELECT, which ingest_writer lacks (IS-01)
+Store = Callable[[Header, str, str], None]
 
 
-def make_engine(url: str) -> Engine:
-    return create_engine(url, pool_pre_ping=True, connect_args={"options": "-c timezone=UTC"})
+def api_store(cfg: IngestSettings) -> Store:
+    """POST one message to the API; raises on anything but 2xx, so the device gets AE."""
+    url = cfg.api_url.rstrip("/") + "/v1/ingest/raw"
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("INGEST_API_URL must be http(s)")
 
+    def store(h: Header, ip: str, raw: str) -> None:
+        body = {
+            "source_ref": h.source_ref or f"ip:{ip}",
+            "source_event_id": h.control_id,
+            "schema_version": h.version or None,
+            "source_ip": ip,
+            "payload_raw": raw,
+        }
+        req = urllib.request.Request(  # noqa: S310  # scheme checked above
+            url, json.dumps(body).encode(), method="POST",
+            headers={"Content-Type": "application/json",
+                     "X-Api-Key": cfg.api_key.get_secret_value()},
+        )  # fmt: skip
+        with urllib.request.urlopen(req, timeout=cfg.api_timeout_sec):  # noqa: S310
+            pass  # urlopen raises HTTPError on 4xx/5xx
 
-Insert = Callable[[Header, str, str], None]
-
-
-def db_insert(engine: Engine) -> Insert:
-    def insert(h: Header, ip: str, raw: str) -> None:
-        source_ref = h.source_ref or f"ip:{ip}"
-        with engine.begin() as c:
-            c.execute(INSERT, {"ref": source_ref, "eid": h.control_id, "ver": h.version or None,
-                               "ip": ip, "raw": raw})  # fmt: skip
-
-    return insert
+    return store
 
 
 class Health(Exception):
@@ -114,8 +122,8 @@ async def read_proxy_ip(reader: asyncio.StreamReader) -> str | None:
 
 
 class Gateway:
-    def __init__(self, cfg: IngestSettings, insert: Insert) -> None:
-        self.cfg, self.insert = cfg, insert
+    def __init__(self, cfg: IngestSettings, store: Store) -> None:
+        self.cfg, self.store = cfg, store
         self.nets = cfg.networks()
         self.active = 0
 
@@ -166,10 +174,10 @@ class Gateway:
             code, result = "AE", "rejected"  # IG-07: unusable header, not stored
             if h is not None:
                 try:
-                    await asyncio.to_thread(self.insert, h, ip, raw)
-                    code, result = "AA", "stored"  # also a duplicate: unknowable without SELECT
+                    await asyncio.to_thread(self.store, h, ip, raw)
+                    code, result = "AA", "stored"  # a resend is AA too (IG-06)
                 except Exception as e:
-                    # Type only: DB error text carries the bound payload (rule 5).
+                    # Type only: never the message or the response body (rule 5).
                     code, result = "AE", f"store_failed:{type(e).__name__}"
             ref = h.source_ref if h else "-"
             eid = h.control_id if h else "-"
@@ -178,29 +186,27 @@ class Gateway:
             await writer.drain()
 
 
-async def serve(cfg: IngestSettings, insert: Insert, **kw: Any) -> asyncio.Server:
-    gw = Gateway(cfg, insert)
+async def serve(cfg: IngestSettings, store: Store, **kw: Any) -> asyncio.Server:
+    gw = Gateway(cfg, store)
     return await asyncio.start_server(
         gw.handle, cfg.listen_host, cfg.mllp_port, limit=cfg.max_message_bytes, **kw
     )
 
 
 async def run(cfg: IngestSettings) -> None:
-    engine = make_engine(cfg.database_url)
-    server = await serve(cfg, db_insert(engine))
+    server = await serve(cfg, api_store(cfg))
     log.info(f"ingest listening port={cfg.mllp_port} proxy_protocol={cfg.proxy_protocol}")
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     await stop.wait()
-    # IG-11: stop accepting, then drop open connections. An insert already running in its thread
-    # still commits (asyncio.run waits for the executor); if its ACK is lost the device resends
-    # and the dedup key absorbs it.
+    # IG-11: stop accepting, then drop open connections. A POST already running in its thread
+    # still completes (asyncio.run waits for the executor); if its ACK is lost the device resends
+    # and the API dedup key absorbs it.
     server.close()
     for task in asyncio.all_tasks() - {asyncio.current_task()}:
         task.cancel()
-    engine.dispose()
     log.info("ingest stopped")
 
 

@@ -1,13 +1,7 @@
-"""ingest_events (raw device messages) + insert-only role ingest_writer (docs/INGEST_GATEWAY.md §5,
-IG-05, IG-06, IS-01)
+"""ingest_events: raw device messages (docs/INGEST_GATEWAY.md §5, IG-05, IG-06)
 
-The gateway stores each message here before it ACKs; the worker parses and matches it later.
-Dedup key = (source_ref, source_event_id). The gateway inserts with `ON CONFLICT DO NOTHING`
-without a conflict target: with a target PostgreSQL needs SELECT, which ingest_writer must not have.
-
-ingest_writer is created NOLOGIN here (roles are cluster-wide, so it is never dropped on
-downgrade); deploy enables login with a password from a secret:
-`ALTER ROLE ingest_writer LOGIN PASSWORD '...'`.
+The gateway posts each message to `POST /v1/ingest/raw` before it ACKs (it has no DB access, D-5);
+the worker parses and matches it later. Dedup key = (source_ref, source_event_id).
 
 Revision ID: 015
 Revises: 014
@@ -40,24 +34,10 @@ CREATE TABLE ingest_events (
 );
 CREATE INDEX ix_ingest_events_received ON ingest_events (received_at) WHERE status = 'RECEIVED';
 
-DO $$ BEGIN
-  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'ingest_writer') THEN
-    CREATE ROLE ingest_writer NOLOGIN;
-  END IF;
-END $$;
-DO $$ BEGIN
-  EXECUTE format('GRANT CONNECT ON DATABASE %I TO ingest_writer', current_database());
-END $$;
-GRANT USAGE ON SCHEMA public TO ingest_writer;
-GRANT INSERT ON ingest_events TO ingest_writer;
 """
 
 DOWNGRADE = r"""
 DROP TABLE ingest_events;
-DO $$ BEGIN
-  EXECUTE format('REVOKE CONNECT ON DATABASE %I FROM ingest_writer', current_database());
-END $$;
-REVOKE USAGE ON SCHEMA public FROM ingest_writer;
 """
 
 

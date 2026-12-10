@@ -4,9 +4,7 @@ version = "0.1.0"
 description = "Ingest Gateway for ship devices (docs/INGEST_GATEWAY.md)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "psycopg[binary]",
-    "pydantic-settings",
-    "sqlalchemy>=2",
+    "pydantic-settings",  # INGEST_* env; HTTP to the API is stdlib urllib
 ]
 
 [dependency-groups]

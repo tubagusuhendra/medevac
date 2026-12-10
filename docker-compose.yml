@@ -17,7 +17,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
-    networks: [internal, medsa_db_net]  # medsa_db_net: only the ingest stack joins it (INGEST_GATEWAY.md)
+    networks: [internal]
 
   api:
     build: ./medevac-backend
@@ -63,7 +63,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-    networks: [internal]
+    # medsa_ingest_net: the ingest stack posts raw device messages to /v1/ingest/raw (INGEST_GATEWAY.md)
+    networks: [internal, medsa_ingest_net]
 
   # Vital recording job (VR-06): copies monitor readings into the RME each interval. One instance.
   worker:
@@ -147,9 +148,9 @@ services:
 
 networks:
   internal:
-  # Fixed name so the separate ingest stack (deploy/ingest) can reach db, and nothing else.
-  medsa_db_net:
-    name: medsa_db_net
+  # Fixed name so the separate ingest stack (deploy/ingest) can reach the API, and nothing else.
+  medsa_ingest_net:
+    name: medsa_ingest_net
 
 volumes:
   pgdata:
