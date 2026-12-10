@@ -1,7 +1,7 @@
 BE := cd medevac-backend &&
 FE := cd medevac-frontend &&
 
-.PHONY: up worker migrate seed seed-cases test e2e lint fmt gen-client
+.PHONY: up worker ingest migrate seed seed-cases test e2e lint fmt gen-client
 
 # Needs local PostgreSQL running and medevac-backend/.env filled (copy from .env.example).
 up:
@@ -9,6 +9,9 @@ up:
 
 worker:  ## vital recording job (VR-06); run next to `make up`
 	$(BE) uv run python -m app.worker
+
+ingest:  ## Ingest Gateway MLLP listener (docs/INGEST_GATEWAY.md); needs INGEST_* in .env
+	$(BE) uv run python -m app.ingest.listener
 
 migrate:
 	$(BE) uv run alembic upgrade head
