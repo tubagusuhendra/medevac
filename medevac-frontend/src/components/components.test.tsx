@@ -10,6 +10,7 @@ import { KvCard } from './KvCard'
 import { SlaChips } from './SlaChips'
 import { slaText } from './tokens'
 import { WorkflowStepper } from './WorkflowStepper'
+import { VitalMonitor, wave } from './VitalMonitor'
 
 describe('badges (HANDOFF §3)', () => {
   it('uses the design labels and colour tokens', () => {
@@ -113,6 +114,22 @@ describe('DeviceTodo', () => {
   it('is a visible TODO note, not a fake chart', () => {
     render(<DeviceTodo title="Live Patient Monitor" />)
     expect(screen.getByRole('note')).toHaveTextContent('TODO · Live Patient Monitor')
+  })
+})
+
+describe('VitalMonitor', () => {
+  it('flags vitals and draws ECG/PLETH/RESP from the snapshot', () => {
+    render(<VitalMonitor vital={{ hr: '118', bp: '90/60', spo2: '93', rr: '26', temp: '36.8' }} ekg={['ST elevation']} />)
+    expect(screen.getByText('Simulasi')).toBeInTheDocument()
+    for (const l of ['ECG1', 'PLETH', 'RESP', 'CH10', 'CH20']) expect(screen.getByRole('img', { name: `Grafik ${l}` })).toBeInTheDocument()
+    expect(screen.getAllByText('abnormal')).toHaveLength(4) // HR, PR 118 · SpO2 93 · RR 26
+    expect(screen.getAllByText('no data').length).toBeGreaterThan(10) // T2, ST, ABP... not in the snapshot
+    expect(wave('ECG', 60).every((y) => y >= 0 && y <= 1)).toBe(true)
+  })
+
+  it('shows no graph without HR', () => {
+    render(<VitalMonitor vital={{}} />)
+    expect(screen.queryByRole('img')).toBeNull()
   })
 })
 

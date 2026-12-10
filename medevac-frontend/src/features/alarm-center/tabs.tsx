@@ -1,11 +1,11 @@
 import { useEffect, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { DataTable } from '../../components/DataTable'
-import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
 import { KvCard } from '../../components/KvCard'
 import { LocationMap } from '../../components/LocationMap'
+import { VitalMonitor } from '../../components/VitalMonitor'
 import { PRIORITY } from '../../components/tokens'
 import { pushToast } from '../../lib/toast'
 import { roleLabel } from '../auth/labels'
@@ -117,16 +117,7 @@ export function AssessmentView({ detail: d }: { detail: CaseDetail }) {
   const v = d.vital ?? {}
   return (
     <div className="flex flex-col gap-4">
-      <DeviceTodo title="Live Patient Monitor feed" />
-      <div className={`${card} grid grid-cols-3 gap-2 text-sm md:grid-cols-6`}>
-        {(['hr', 'bp', 'spo2', 'rr', 'temp'] as const).map((k) => (
-          <p key={k}>
-            <span className="label-caps block">{k.toUpperCase()}</span>
-            <b>{s(v[k]) || '—'}</b>
-          </p>
-        ))}
-        <p className="col-span-full text-xs text-label">EKG: {(v.ekg ?? []).map((e, i) => `Ch${i + 1}: ${e || '—'}`).join(' · ') || '—'}</p>
-      </div>
+      <VitalMonitor vital={v} ekg={v.ekg ?? []} />
       <Grid>
         <KvCard
           title="Patient / SAMPLE History"

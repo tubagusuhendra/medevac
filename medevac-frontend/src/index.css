@@ -129,6 +129,11 @@ button:not(:disabled),
   outline-offset: 2px;
 }
 
+/* VitalMonitor running trace: the SVG holds two copies of the window, slide one copy left. */
+@keyframes wave-scroll {
+  to { transform: translateX(-50%); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
