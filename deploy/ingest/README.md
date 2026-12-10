@@ -108,12 +108,46 @@ sudo cp "$D/$H.key" deploy/ingest/certs/privkey.pem
 
 File salinan milik root dengan mode `600`. Tidak masalah, karena nginx di container membacanya sebagai root.
 
-Sertifikat Caddy diperbarui otomatis, **salinannya tidak**. Ulangi blok `cp` di atas, lalu reload nginx (bagian Operasi),
-sebelum tanggal ini lewat:
+#### Perpanjang salinan (pilihan B, tiap ~60 hari)
 
-```bash
-sudo openssl x509 -enddate -noout -in deploy/ingest/certs/fullchain.pem
-```
+Caddy memperbarui sertifikatnya sendiri, tetapi file di `deploy/ingest/certs/` tetap yang lama. Jalankan dari root repo
+(`/opt/medevac`):
+
+1. Lihat kapan salinan kedaluwarsa:
+
+   ```bash
+   sudo openssl x509 -enddate -noout -in deploy/ingest/certs/fullchain.pem
+   ```
+
+2. Isi lagi variabel hostname (shell baru tidak mengingatnya):
+
+   ```bash
+   H=103-54-170-156.sslip.io
+   D=$(sudo sh -c "ls -d /var/lib/caddy/.local/share/caddy/certificates/*/$H")
+   echo "$D"
+   ```
+
+3. Salin sertifikat terbaru dari Caddy:
+
+   ```bash
+   sudo cp "$D/$H.crt" deploy/ingest/certs/fullchain.pem
+   sudo cp "$D/$H.key" deploy/ingest/certs/privkey.pem
+   ```
+
+4. Muat ulang nginx gateway (tanpa memutus layanan lama):
+
+   ```bash
+   docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env exec nginx nginx -s reload
+   ```
+
+5. Pastikan tanggal sudah baru, di file **dan** di port yang dilayani:
+
+   ```bash
+   sudo openssl x509 -enddate -noout -in deploy/ingest/certs/fullchain.pem
+   echo | openssl s_client -connect "$H:6661" -servername "$H" 2>/dev/null | openssl x509 -noout -enddate
+   ```
+
+   Kedua tanggal harus sama dan lebih baru dari langkah 1.
 
 ### Cek hasil (A atau B)
 
