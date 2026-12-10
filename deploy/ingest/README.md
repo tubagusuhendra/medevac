@@ -66,30 +66,61 @@ Sisanya biarkan default.
 
 ## 4. Sertifikat TLS
 
-Nginx membaca `deploy/ingest/certs/fullchain.pem` dan `privkey.pem` (tidak masuk git).
+Nginx membaca dua file di `deploy/ingest/certs/` (tidak masuk git): `fullchain.pem` (sertifikat) dan `privkey.pem`
+(kunci privat). Pilih **satu** cara di bawah.
 
-**Pilihan A, self-signed** (cukup untuk simulator; monitor asli hanya bila bisa upload CA sendiri):
+Isi dulu dua variabel ini di shell. Keduanya dipakai di pilihan A **dan** B:
 
 ```bash
-H=103-54-170-156.sslip.io; IP=103.54.170.156     # sesuaikan
+H=103-54-170-156.sslip.io      # hostname server, sama dengan yang dipakai aplikasi di Caddy
+IP=103.54.170.156              # IP publik server (hanya dipakai pilihan A)
+```
+
+| | Pilihan A: self-signed | Pilihan B: salin dari Caddy |
+| --- | --- | --- |
+| Dipercaya oleh | hanya klien yang diberi file `fullchain.pem` (`--cafile`) | semua klien dengan CA publik bawaan (Let's Encrypt) |
+| Cocok untuk | uji simulator; monitor yang bisa upload CA sendiri | monitor yang hanya percaya CA publik |
+| Device menuju IP, bukan hostname | bisa (IP ada di SAN) | **tidak bisa** (Let's Encrypt tidak menerbitkan sertifikat untuk IP) |
+| Perpanjangan | 365 hari, manual | ikut Caddy (~60 hari), tapi salinan harus diulang manual |
+
+### Pilihan A: self-signed
+
+```bash
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=$H" \
   -addext "subjectAltName=DNS:$H,IP:$IP" \
   -keyout deploy/ingest/certs/privkey.pem -out deploy/ingest/certs/fullchain.pem
 ```
 
-**Pilihan B, sertifikat Let's Encrypt milik Caddy** (dipercaya device yang memakai CA publik bawaan). Salin dari
-penyimpanan Caddy:
+### Pilihan B: salin sertifikat Let's Encrypt milik Caddy
+
+Caddy sudah punya sertifikat untuk `$H` (dari `deploy/HTTPS.md`). Sertifikat berlaku per hostname, bukan per port, jadi
+bisa dipakai juga untuk port `6661`. Caddy menyimpannya di folder bernama sama dengan hostname:
 
 ```bash
-D=/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$H
+sudo ls /var/lib/caddy/.local/share/caddy/certificates/*/
+# harus ada folder bernama $H, mis. 103-54-170-156.sslip.io/ berisi $H.crt dan $H.key
+
+D=$(sudo sh -c "ls -d /var/lib/caddy/.local/share/caddy/certificates/*/$H")
+echo "$D"                       # harus mencetak satu path; kosong = hostname salah atau Caddy belum dapat sertifikat
 sudo cp "$D/$H.crt" deploy/ingest/certs/fullchain.pem
-sudo cp "$D/$H.key" deploy/ingest/certs/privkey.pem    # tetap milik root, 600: master nginx membacanya sebagai root
+sudo cp "$D/$H.key" deploy/ingest/certs/privkey.pem
 ```
 
-Caddy memperbarui sertifikat tiap ~60 hari; salinan ini **tidak** ikut diperbarui. Ulangi langkah ini lalu reload
-nginx (bagian Operasi) sebelum kedaluwarsa (`openssl x509 -enddate -noout -in deploy/ingest/certs/fullchain.pem`).
+File salinan milik root dengan mode `600`. Tidak masalah, karena nginx di container membacanya sebagai root.
 
-Device yang menuju IP (bukan hostname) butuh sertifikat dengan IP di SAN: hanya pilihan A.
+Sertifikat Caddy diperbarui otomatis, **salinannya tidak**. Ulangi blok `cp` di atas, lalu reload nginx (bagian Operasi),
+sebelum tanggal ini lewat:
+
+```bash
+sudo openssl x509 -enddate -noout -in deploy/ingest/certs/fullchain.pem
+```
+
+### Cek hasil (A atau B)
+
+```bash
+sudo openssl x509 -noout -subject -ext subjectAltName -enddate -in deploy/ingest/certs/fullchain.pem
+# subject dan SAN harus berisi $H (pilihan A juga IP)
+```
 
 ## 5. Buka port
 
