@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     vital_recording_min_minutes: int
     vital_recording_max_minutes: int
     vital_recording_interval_seconds: int
+    # Monitor data older than this shows "Data lama" in Assessment (GATEWAY_CONTEC, TODO(SOP) Q7).
+    monitor_stale_after_seconds: int
     # Monitor gateway (Contec HL7 -> JSON) authenticates with X-Api-Key; only its SHA-256 is stored.
     # shortcut: one key for all gateways; per-gateway keys managed by Admin = ADM-13.
     gateway_api_key_sha256: str

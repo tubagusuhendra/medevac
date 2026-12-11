@@ -238,6 +238,123 @@ def ingest_monitor(body: MonitorMessageIn, db: DbDep) -> ApiResponse[IngestOut]:
     return ok(IngestOut(stored=n))
 
 
+# ---------------------------------------------------------------- live monitor data (Contec spec)
+
+
+class SavedOut(BaseModel):
+    entered_at: datetime = Field(description="Jam simpan ke assessment")
+    entered_by_name: str
+
+
+class LatestValueOut(BaseModel):
+    reading_id: Uuid
+    measure_code: str = Field(examples=["HR"])
+    value: Decimal = Field(examples=["112"])
+    unit: str | None = Field(examples=["/min"])
+    measured_at: datetime = Field(description="Waktu ukur di monitor (UTC)")
+    saved: SavedOut | None = Field(description="Sudah tersimpan di assessment (tanda Tersimpan)")
+
+
+class MonitorFeedOut(BaseModel):
+    device: MonitorOut
+    last_received_at: datetime
+    linked: bool = Field(description="true = monitor sesi aktif pasien ini (bukan pratinjau)")
+    values: list[LatestValueOut] = Field(description="Nilai terbaru per parameter")
+
+
+class MonitorFeedPanelOut(BaseModel):
+    """Assessment states 1-5 (spec "Tampilan dan proses di Assessment")."""
+
+    state: Literal["NO_DATA", "UNLINKED", "LINKED", "STALE"]
+    stale_after_seconds: int
+    session_id: Uuid | None
+    session_started_at: datetime | None = Field(
+        description="Hanya nilai yang diukur sejak waktu ini yang bisa disimpan ke assessment"
+    )
+    monitors: list[MonitorFeedOut]
+
+
+@router.get(
+    "/cases/{case_id}/monitor-feed",
+    summary="Data monitor terbaru untuk Assessment / Detail Kasus (pratinjau: Site Medic saja)",
+    responses=ERRORS,
+)
+def monitor_feed(case_id: Uuid, p: Reader, db: DbDep) -> ApiResponse[MonitorFeedPanelOut]:
+    feeds, session = svc.monitor_feed(db, p, case_id)
+    stale = settings.monitor_stale_after_seconds
+    linked = next((f for f in feeds if f.linked), None)
+    now = datetime.now(UTC)
+    if linked is not None:
+        state = "STALE" if (now - linked.last_received_at).total_seconds() > stale else "LINKED"
+    elif session is not None:
+        state = "STALE"  # linked monitor has never sent or stopped long ago
+    else:
+        state = "UNLINKED" if feeds else "NO_DATA"
+    users = svc.user_names(db, [v.saved.entered_by for f in feeds for v in f.values if v.saved])
+    return ok(
+        MonitorFeedPanelOut(
+            state=state,
+            stale_after_seconds=stale,
+            session_id=session.id if session else None,
+            session_started_at=session.started_at if session else None,
+            monitors=[
+                MonitorFeedOut(
+                    device=MonitorOut.model_validate(f.device),
+                    last_received_at=f.last_received_at,
+                    linked=f.linked,
+                    values=[
+                        LatestValueOut(
+                            reading_id=v.reading_id,
+                            measure_code=v.measure_code,
+                            value=v.value,
+                            unit=v.unit,
+                            measured_at=v.measured_at,
+                            saved=SavedOut(
+                                entered_at=v.saved.entered_at,
+                                entered_by_name=users.get(v.saved.entered_by, "-"),
+                            )
+                            if v.saved
+                            else None,
+                        )
+                        for v in f.values
+                    ],
+                )
+                for f in feeds
+            ],
+        )  # fmt: skip
+    )
+
+
+class ImportIn(BaseModel):
+    monitor_session_id: Uuid
+    mode: Literal["LATEST_PER_MEASURE"] = "LATEST_PER_MEASURE"
+    note: str | None = Field(None, max_length=500, examples=["Vital saat assessment awal"])
+
+
+class ImportOut(BaseModel):
+    status: Literal["created"] = "created"
+    observations_created: int
+    skipped_already_saved: int
+    oldest_measured_at: datetime | None
+    newest_measured_at: datetime | None
+
+
+@router.post(
+    "/cases/{case_id}/import-monitor",
+    status_code=201,
+    summary="Site Medic: simpan vital monitor terbaru ke assessment (rekam medis)",
+    responses={**ERRORS, 422: {"description": "MONITOR_SESSION_REQUIRED / NO_MONITOR_DATA"}},
+)
+def import_monitor(
+    case_id: Uuid, body: ImportIn, p: SiteMedic, db: DbDep
+) -> ApiResponse[ImportOut]:
+    n, skipped, rows = svc.import_monitor(db, p, case_id, body.monitor_session_id, body.note)
+    times = [o.measured_at for o in rows]
+    return ok(ImportOut(observations_created=n, skipped_already_saved=skipped,
+                        oldest_measured_at=min(times, default=None),
+                        newest_measured_at=max(times, default=None)))  # fmt: skip
+
+
 # ---------------------------------------------------------------- vitals series and history
 
 

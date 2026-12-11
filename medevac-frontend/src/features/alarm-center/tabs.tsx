@@ -28,7 +28,7 @@ import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { Attachments } from '../cases/Attachments'
 import { HistoryTab } from '../cases/HistoryTab'
 import { VitalChart } from '../cases/VitalChart'
-import { VitalRecordingPanel } from '../cases/VitalRecordingPanel'
+import { MonitorVitals, VitalRecordingPanel } from '../cases/VitalRecordingPanel'
 import { useAuth } from '../auth/AuthProvider'
 
 export const TABS = [
@@ -124,6 +124,7 @@ export function AssessmentView({ detail: d, vitals = true }: { detail: CaseDetai
       {vitals && (
         <>
           <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
+          <MonitorVitals caseId={d.id} siteMedic={false} />
           <VitalChart caseId={d.id} openedAt={d.created_at} />
         </>
       )}

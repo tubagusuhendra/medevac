@@ -37,7 +37,7 @@ PR berikutnya: `feat/vital-recording` → `main` (merge commit). Stack lama suda
 | 5 | **P1.15 Backup lengkap** (wajib go-live) | File MinIO belum ikut backup | `NEXT_TICKETS.md` P1.15 |
 | 6 | P1.03 Addendum klinis, P1.06 Audit IP/Device, P1.10 Reset demo, P1.11 Sesi aktif | Siap | `NEXT_TICKETS.md` |
 | — | Tertahan: P1.04 SLA (Q1), P1.07 ambang GPS (Q2), P1.08 formulir klinis (Q3), P1.13 (Q8); format HL7 Contec (vendor) untuk gateway asli; ingest GPS kapal P0.06 | | `NEXT_TICKETS.md` §A |
-| 7 | Gateway Contec G1–G5 selesai di `feat/ingest-gateway` (registry, `POST /v1/ingest/monitor`, gateway dengan cek IP + MSH-4, antrean, parse, deploy tanpa TLS). Berikutnya G6 layar Admin registry, G7 Assessment 5 keadaan + `import-monitor` | Spec 11 Des menggantikan desain 10 Des | `docs/specs/GATEWAY_CONTEC.md`, `deploy/ingest/README.md` |
+| 7 | Gateway Contec G1–G7 selesai di `feat/ingest-gateway`: registry + `POST /v1/ingest/monitor`, gateway (cek IP + MSH-4, antrean, parse), deploy tanpa TLS, Admin Integrasi perangkat + Tinjauan, Assessment monitor (pratinjau, konfirmasi, Simpan vital ke assessment, tampilan langsung AC/dokter). Berikutnya: PR, UAT GW-01..10 / AS-01..07 di staging | Spec 11 Des menggantikan desain 10 Des | `docs/specs/GATEWAY_CONTEC.md`, `deploy/ingest/README.md` |
 
 ### Perlu dicek di dev server
 

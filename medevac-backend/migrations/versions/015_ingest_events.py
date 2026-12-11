@@ -88,9 +88,15 @@ CREATE TABLE gateway_rejections (             -- refused at the gateway, for "Ti
 );
 CREATE INDEX ix_gateway_rejections_received ON gateway_rejections (received_at DESC);
 CREATE INDEX ix_ingest_events_received ON ingest_events (received_at DESC);
+
+-- "Simpan vital ke assessment" (spec E1, AS-03): one monitor reading is saved at most once per
+-- encounter outside a recording (recordings have their own unique bucket index).
+CREATE UNIQUE INDEX uq_observations_imported_reading ON observations (encounter_id, monitor_reading_id)
+  WHERE recording_id IS NULL AND monitor_reading_id IS NOT NULL;
 """
 
 DOWNGRADE = r"""
+DROP INDEX IF EXISTS uq_observations_imported_reading;
 DROP TABLE IF EXISTS gateway_rejections;
 ALTER TABLE monitor_readings DROP COLUMN IF EXISTS ingest_event_id;
 DROP TABLE IF EXISTS ingest_events;

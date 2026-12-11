@@ -212,6 +212,29 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     expect(await screen.findByText(/Monitor belum dikonfirmasi Site Medic/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mulai rekam' })).not.toBeInTheDocument()
   })
+
+  it('sees the confirmed monitor live, labelled not yet saved, without a save button (GATEWAY_CONTEC AS-07)', async () => {
+    current = { ...current, doctor: doc('ACCEPTED') } as CaseDetail
+    const at = new Date().toISOString()
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [], monitors: [], config })
+    routes['GET /v1/cases/c1/monitor-feed'] = () =>
+      ok({ state: 'LINKED', stale_after_seconds: 300, session_id: 's1', session_started_at: at, monitors: [{ device: session.device, last_received_at: at, linked: true,
+        values: [{ reading_id: 'r1', measure_code: 'SPO2', value: '96', unit: '%', measured_at: at, saved: null }] }] })
+    await openVitals()
+    const live = await screen.findByRole('table', { name: 'Nilai terbaru monitor KPL-1-MON' })
+    expect(within(live).getByRole('row', { name: /SpO₂/ })).toHaveTextContent('96 %')
+    expect(screen.getByText(/Langsung dari monitor, belum tersimpan/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Simpan vital/ })).not.toBeInTheDocument()
+  })
+
+  it('shows nothing from an unconfirmed monitor (no preview outside the Site Medic, AS-04)', async () => {
+    current = { ...current, doctor: doc('ACCEPTED') } as CaseDetail
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: null, recordings: [], monitors: [], config })
+    routes['GET /v1/cases/c1/monitor-feed'] = () => ok({ state: 'NO_DATA', stale_after_seconds: 300, session_id: null, session_started_at: null, monitors: [] })
+    await openVitals()
+    expect(await screen.findByText(/Monitor belum dikonfirmasi Site Medic/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Monitor (langsung)' })).not.toBeInTheDocument()
+  })
 })
 
 describe('Grafik vital dan Riwayat (VR-07/08/11/12)', () => {

@@ -180,3 +180,15 @@ ulang otomatis.
 | Hentikan | `$IC down` (antrean tetap di volume; `down -v` menghapusnya) |
 
 Log tidak pernah berisi isi pesan HL7 atau nilai vital; hanya event, IP, ID monitor, dan MSH-10.
+
+## Setelah update ke G7 (Assessment)
+
+`.env` aplikasi butuh variabel baru (compose memberi default 300 bila kosong):
+
+```bash
+grep -q '^MONITOR_STALE_AFTER_SECONDS=' .env || echo 'MONITOR_STALE_AFTER_SECONDS=300' >> .env
+docker compose up -d --build
+```
+
+Cek di aplikasi: login Site Medic kapal pengirim, buka kasus yang sudah dikirim. Kartu "Tanda vital dari monitor" menampilkan
+pratinjau, lalu "Konfirmasi monitor terpasang pada pasien", lalu "Simpan vital ke assessment".

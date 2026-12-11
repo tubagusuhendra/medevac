@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -24,7 +25,7 @@ from app.core.config import settings
 from app.core.errors import AppError
 from app.core.request_id import request_id_ctx
 from app.domain.state_machines import RECORDING_DOCTOR_STATUSES, recording_transition
-from app.models.access import SYSTEM_USER_ID, Device, DeviceAssignment
+from app.models.access import SYSTEM_USER_ID, Device, DeviceAssignment, User
 from app.models.cases import (
     Case,
     CaseEvent,
@@ -593,6 +594,7 @@ EVENT_KIND = {
     "SUBMIT_CLINICAL": "DOCTOR_DECISION",
     "MONITOR_SESSION_STARTED": "MONITOR_SESSION",
     "MONITOR_SESSION_ENDED": "MONITOR_SESSION",
+    "VITALS_IMPORTED": "ASSESSMENT",
 }
 # Recording start/stop/complete come from vital_recordings rows (one item each); skip the events.
 RECORDING_EVENTS = {
@@ -654,3 +656,129 @@ def history(
     # shortcut: no cursor paging; one case has tens to a few hundred items. Add a keyset cursor on
     # (event_at, id) when a case passes ~1000 items.
     return out
+
+
+# ---------------------------------------------------------------- live monitor data
+# (GATEWAY_CONTEC.md "Tampilan dan proses di Assessment", D2-D4, E1)
+
+
+@dataclass(frozen=True)
+class LatestValue:
+    reading_id: uuid.UUID
+    measure_code: str
+    value: Decimal
+    unit: str | None
+    measured_at: datetime
+    saved: Observation | None  # saved to the assessment (E1) with this reading
+
+
+@dataclass(frozen=True)
+class MonitorFeed:
+    device: Device
+    last_received_at: datetime
+    linked: bool  # this monitor is in the patient's active session
+    values: list[LatestValue]
+
+
+def _latest(db: Session, device_id: uuid.UUID, enc_id: uuid.UUID | None) -> list[LatestValue]:
+    rows = db.scalars(
+        select(MonitorReading)
+        .where(MonitorReading.device_id == device_id)
+        .ext(distinct_on(MonitorReading.measure_code))
+        .order_by(MonitorReading.measure_code, MonitorReading.measured_at.desc(),
+                  MonitorReading.received_at.desc())
+    ).all()  # fmt: skip
+    saved = (
+        {
+            o.monitor_reading_id: o
+            for o in db.scalars(
+                select(Observation).where(
+                    Observation.encounter_id == enc_id,
+                    Observation.recording_id.is_(None),
+                    Observation.monitor_reading_id.in_([r.id for r in rows]),
+                )
+            )
+        }
+        if enc_id and rows
+        else {}
+    )
+    return [LatestValue(r.id, r.measure_code, r.value, r.unit, r.measured_at, saved.get(r.id))
+            for r in rows]  # fmt: skip
+
+
+def monitor_feed(
+    db: Session, p: Principal, case_id: uuid.UUID
+) -> tuple[list[MonitorFeed], MonitorSession | None]:
+    """Monitors of the case's vessel that sent data in the last `monitor_stale_after_seconds`, plus
+    the linked one whatever its age (state 5 "Data lama"). Values of an unlinked monitor are a
+    preview for the Site Medic only (state 2): other roles get them only once a session links the
+    monitor to this patient (spec: preview never in Detail Kasus)."""
+    case = visible_case(db, p, case_id)
+    now = datetime.now(UTC)
+    enc = encounter_of(db, case.id)
+    session = active_session(db, enc.id) if enc else None
+    recent = now - timedelta(seconds=settings.monitor_stale_after_seconds)
+    feeds = []
+    for d in monitors_on_vessel(db, case.vessel_id, now):
+        linked = session is not None and session.device_id == d.id
+        last = db.scalar(select(func.max(MonitorReading.received_at))
+                         .where(MonitorReading.device_id == d.id))  # fmt: skip
+        if last is None or (last < recent and not linked):
+            continue
+        if not linked and (_role(p) != "SITE_MEDIC" or session is not None):
+            continue  # preview only for the Site Medic while no monitor is linked
+        feeds.append(MonitorFeed(d, last, linked, _latest(db, d.id, enc.id if enc else None)))
+    return feeds, session
+
+
+def import_monitor(
+    db: Session, p: Principal, case_id: uuid.UUID, session_id: uuid.UUID, note: str | None
+) -> tuple[int, int, list[Observation]]:
+    """E1 "Simpan vital ke assessment": the latest reading per measure of the linked monitor goes
+    into observations (source DEVICE, saved by this Site Medic). A reading already saved is skipped
+    (AS-03, unique index). Returns (created, skipped, rows created)."""
+    case = _open_case(db, p, case_id)
+    enc = encounter_of(db, case.id)
+    session = active_session(db, enc.id) if enc else None
+    if enc is None or session is None or session.id != session_id:
+        raise AppError(
+            422, "MONITOR_SESSION_REQUIRED", "Monitor belum dikonfirmasi terpasang pada pasien"
+        )
+    # HL7 TS has whole seconds: a reading measured in the second of the confirmation counts.
+    since = session.started_at.replace(microsecond=0)
+    latest = [v for v in _latest(db, session.device_id, enc.id) if v.measured_at >= since]
+    if not latest:
+        raise AppError(422, "NO_MONITOR_DATA", "Belum ada data monitor sejak sesi dikonfirmasi")
+    fresh = [v for v in latest if v.saved is None]
+    created: list[Observation] = []
+    if fresh:
+        stmt = (
+            pg_insert(Observation)
+            .values([
+                {"encounter_id": enc.id, "measure_code": v.measure_code, "value": v.value,
+                 "unit": v.unit, "source_type": "DEVICE", "measured_at": v.measured_at,
+                 "time_source": "SYSTEM", "entered_by": p.user.id,
+                 "monitor_reading_id": v.reading_id}
+                for v in fresh
+            ])
+            .on_conflict_do_nothing(
+                index_elements=["encounter_id", "monitor_reading_id"],
+                index_where=Observation.recording_id.is_(None)
+                & Observation.monitor_reading_id.is_not(None),
+            )
+            .returning(Observation)
+        )  # fmt: skip
+        created = list(db.scalars(stmt))
+    if created:
+        now = EventTime(datetime.now(UTC), "SYSTEM")
+        _event(db, p, case, "VITALS_IMPORTED", now, (note or "").strip() or None,
+               {"monitor_session_id": str(session.id), "count": len(created)})  # fmt: skip
+        _audit(db, p, "VITALS_IMPORTED", "monitor_session", session.id, case)
+        _outbox(db, "vitals.imported", "monitor_session", session.id, case)
+    db.commit()
+    return len(created), len(latest) - len(created), created
+
+
+def user_names(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+    rows = db.execute(select(User.id, User.full_name).where(User.id.in_(ids))).all() if ids else []
+    return {uid: name for uid, name in rows}
