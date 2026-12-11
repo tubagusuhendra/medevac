@@ -1,6 +1,6 @@
 # Spesifikasi: Gateway Contec ke MEDSA
 
-Sumber: `docs/Spesifikasi_Gateway_Contec_ke_MEDSA.docx` (11 Des 2026). Konversi markdown; isi sama dengan docx. Spesifikasi gateway terbaru; bila bertentangan dengan `docs/INGEST_GATEWAY.md`, dokumen ini yang berlaku.
+Spesifikasi Gateway Contec ke MEDSA (11 Des 2026), dikonversi dari docx (docx asli dihapus; versi di git `f3531cc`). Spesifikasi gateway terbaru; bila bertentangan dengan `docs/INGEST_GATEWAY.md`, dokumen ini yang berlaku.
 
 Monitor Contec di kapal mengirim HL7 langsung ke **Gateway MEDSA di server**, tanpa VPN. Gateway memeriksa asal pesan, membalas ACK, lalu meneruskan data ke MEDSA. Data baru masuk rekam medis setelah Site Medic menautkan monitor ke pasien di layar Assessment.
 
