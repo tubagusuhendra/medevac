@@ -73,9 +73,25 @@ CREATE TABLE ingest_events (                  -- one accepted gateway message (C
   UNIQUE (device_id, source_event_id)
 );
 ALTER TABLE monitor_readings ADD COLUMN ingest_event_id uuid REFERENCES ingest_events(id);
+
+CREATE TABLE gateway_rejections (             -- refused at the gateway, for "Tinjauan data perangkat"
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  gateway_id text NOT NULL,
+  reason text NOT NULL CHECK (reason IN ('UNKNOWN_DEVICE', 'DEVICE_IP_MISMATCH')),
+  device_external_id text NOT NULL,           -- MSH-4 as sent
+  source_event_id text NOT NULL,              -- MSH-10
+  sender_ip inet NOT NULL,
+  vessel_code text,                           -- vessel of the sender IP
+  received_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (device_external_id, source_event_id, reason)   -- resent message = one row
+);
+CREATE INDEX ix_gateway_rejections_received ON gateway_rejections (received_at DESC);
+CREATE INDEX ix_ingest_events_received ON ingest_events (received_at DESC);
 """
 
 DOWNGRADE = r"""
+DROP TABLE IF EXISTS gateway_rejections;
 ALTER TABLE monitor_readings DROP COLUMN IF EXISTS ingest_event_id;
 DROP TABLE IF EXISTS ingest_events;
 DROP TABLE IF EXISTS measure_code_map;

@@ -1,0 +1,78 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../../App'
+
+const RID = '01a22bd7-96c9-7d50-ae68-058daff6b8a9'
+const admin = {
+  access_token: 'tok', token_type: 'Bearer', expires_in: 900,
+  user: { id: 'u1', username: 'admin', full_name: '[Admin]' },
+  context: { scope_id: 's1', role_code: 'ADMIN', vessel_id: null, vessel_name: null },
+  contexts: [],
+}
+const ok = (data: unknown) =>
+  new Response(JSON.stringify({ success: true, request_id: RID, data, meta: null, error: null }), {
+    status: 200, headers: { 'content-type': 'application/json', 'x-request-id': RID },
+  })
+const vessel = { vessel_id: 'v3', code: 'VSL-003', name: '[Kapal 3]', timezone: 'Asia/Jakarta', status: null, ips: [] }
+
+let calls: { method: string; path: string; body: Record<string, unknown> | null }[]
+let routes: Record<string, (body: Record<string, unknown> | null) => Response>
+
+beforeEach(() => {
+  calls = []
+  routes = {
+    'POST /v1/auth/refresh': () => ok(admin),
+    'GET /v1/gateway/vessels': () => ok([vessel]),
+    'PUT /v1/gateway/vessels/v3': (b) => ok({ ...vessel, status: b!.status, ips: b!.ips }),
+    'GET /v1/gateway/review': () =>
+      ok([
+        { kind: 'ACCEPTED', received_at: '2026-12-11T06:14:03Z', device_external_id: 'CMS-7Q2281', source_event_id: 'MSG-1',
+          sender_ip: '203.0.113.45', vessel_code: null, readings: 6, unmapped_codes: ['99999-9'], clock_skew_seconds: -1200 },
+        { kind: 'DEVICE_IP_MISMATCH', received_at: '2026-12-11T06:16:03Z', device_external_id: 'CMS-7Q2290', source_event_id: 'MSG-2',
+          sender_ip: '203.0.113.45', vessel_code: 'VSL-003', readings: null, unmapped_codes: [], clock_skew_seconds: null },
+      ]),
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (req: Request) => {
+      const url = new URL(req.url)
+      const text = req.method === 'GET' ? '' : await req.clone().text()
+      const body = text ? (JSON.parse(text) as Record<string, unknown>) : null
+      calls.push({ method: req.method, path: url.pathname, body })
+      const route = routes[`${req.method} ${url.pathname}`]
+      return route ? route(body) : ok([])
+    }),
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('integrasi perangkat (GATEWAY_CONTEC.md A3, A6)', () => {
+  it('registers a vessel public IP; rows come from master data, so there is no add button', async () => {
+    window.history.pushState({}, '', '/gateway/vessels')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'VSL-003' }))
+    expect(screen.queryByRole('button', { name: /Tambah kapal/ })).not.toBeInTheDocument()
+    const ips = screen.getByLabelText('IP publik statis')
+    await userEvent.type(ips, '203.0.113.45, 300.1.1.1')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
+    expect(await screen.findByText('Ada IP yang tidak valid')).toBeInTheDocument()
+    await userEvent.clear(ips)
+    await userEvent.type(ips, '203.0.113.45, 203.0.113.46')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ status: 'ACTIVE', ips: ['203.0.113.45', '203.0.113.46'] }),
+    )
+  })
+
+  it('review lists accepted and refused messages with counts, never vital values', async () => {
+    window.history.pushState({}, '', '/gateway/review')
+    render(<App />)
+    const table = await screen.findByRole('table', { name: 'Kiriman perangkat terbaru' })
+    const accepted = await within(table).findByRole('row', { name: /CMS-7Q2281/ })
+    expect(accepted).toHaveTextContent('Diterima')
+    expect(accepted).toHaveTextContent('99999-9')
+    expect(accepted).toHaveTextContent('-20 menit · tidak sinkron')
+    expect(within(table).getByRole('row', { name: /CMS-7Q2290/ })).toHaveTextContent('IP tidak cocok')
+  })
+})

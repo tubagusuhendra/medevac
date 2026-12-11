@@ -14,7 +14,7 @@ import type { ResourceDef } from './types'
 const LATER = ['Formulir klinis', 'Aturan SLA dan GPS']
 
 const control = 'h-10 rounded-lg border border-input-line bg-white px-3 text-sm'
-const TAB = 'flex h-10 shrink-0 items-center border-b-2 px-3 text-sm whitespace-nowrap'
+export const TAB = 'flex h-10 shrink-0 items-center border-b-2 px-3 text-sm whitespace-nowrap'
 
 const ARROW = 'absolute inset-y-0 z-10 flex w-9 items-center justify-center text-lg text-primary from-page from-60% to-transparent'
 
@@ -23,7 +23,7 @@ const ARROW = 'absolute inset-y-0 z-10 flex w-9 items-center justify-center text
  * more to see on that side; they are mouse/touch helpers, keyboard focus scrolls the strip by itself.
  * The active tab is scrolled into view on load.
  */
-function ScrollTabs({ label, children }: { label: string; children: ReactNode }) {
+export function ScrollTabs({ label, children }: { label: string; children: ReactNode }) {
   const ref = useRef<HTMLElement>(null)
   const [edge, setEdge] = useState({ left: false, right: false })
   useEffect(() => {
@@ -117,7 +117,7 @@ export function ResourceScreen<Row>({ def, title, intro, tabs }: { def: Resource
     )
   }, [list.data, q, showInactive, def])
   const selected = item && item !== 'new' ? (list.data ?? []).find((r) => def.rowKey(r) === item) ?? null : null
-  const formOpen = item === 'new' || selected !== null
+  const formOpen = (item === 'new' && def.canCreate !== false) || selected !== null
 
   return (
     <div className="flex flex-col gap-4">
@@ -135,13 +135,15 @@ export function ResourceScreen<Row>({ def, title, intro, tabs }: { def: Resource
                 {def.menu}
               </h2>
               <span className="mr-auto rounded-full bg-chip px-2 text-xs font-semibold text-primary">{rows.length}</span>
-              <button
-                type="button"
-                onClick={() => open('new')}
-                className="h-10 shrink-0 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover"
-              >
-                + Tambah {def.noun}
-              </button>
+              {def.canCreate !== false && (
+                <button
+                  type="button"
+                  onClick={() => open('new')}
+                  className="h-10 shrink-0 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover"
+                >
+                  + Tambah {def.noun}
+                </button>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <label htmlFor="master-q" className="sr-only">
@@ -165,7 +167,7 @@ export function ResourceScreen<Row>({ def, title, intro, tabs }: { def: Resource
           <div className="px-5 pt-3">
             <ErrorNotice error={list.error} />
           </div>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full border-collapse text-sm">
               <caption className="sr-only">Daftar {def.menu}</caption>
               <thead>
@@ -227,7 +229,9 @@ export function ResourceScreen<Row>({ def, title, intro, tabs }: { def: Resource
           {!list.isPending && !list.error && rows.length === 0 && (
             <p role="status" className="px-5 py-8 text-center text-sm text-muted">
               {(list.data ?? []).length === 0
-                ? `Belum ada ${def.noun}. Pilih “Tambah ${def.noun}” untuk membuat yang pertama.`
+                ? def.canCreate === false
+                  ? `Belum ada ${def.noun}.`
+                  : `Belum ada ${def.noun}. Pilih “Tambah ${def.noun}” untuk membuat yang pertama.`
                 : `Tidak ada ${def.noun} yang cocok dengan pencarian.`}
             </p>
           )}

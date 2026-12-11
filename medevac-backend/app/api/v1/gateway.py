@@ -11,6 +11,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, IPvAnyAddress
 
 from app.auth.deps import DbDep, gateway_key
 from app.core.response import ApiResponse, ok
+from app.services import gateway_admin_service as admin_svc
 from app.services import gateway_service as svc
 
 router = APIRouter(prefix="/v1/ingest", tags=["gateway"], dependencies=[Depends(gateway_key)])
@@ -148,3 +149,28 @@ def ingest_monitor(body: MonitorMessageIn, db: DbDep) -> ApiResponse[MonitorStor
             active_monitor_session_id=s.active_monitor_session_id,
         )  # fmt: skip
     )
+
+
+class RejectionIn(BaseModel):
+    """A message the gateway refused with ACK AR (B5, B6); metadata only, no HL7 content."""
+
+    gateway_id: str = Field(max_length=40)
+    reason: Literal["UNKNOWN_DEVICE", "DEVICE_IP_MISMATCH"]
+    device_external_id: str = Field(max_length=100, examples=["CMS-7Q2290"])
+    source_event_id: str = Field(min_length=1, max_length=200)
+    sender_ip: IPvAnyAddress
+    vessel_code: str | None = Field(None, max_length=40)
+    received_at: AwareDatetime
+
+
+class Accepted(BaseModel):
+    status: Literal["accepted"] = "accepted"
+
+
+@router.post("/rejections", summary="Gateway: laporan pesan yang ditolak (Tinjauan data perangkat)",
+             responses=UNAUTH)  # fmt: skip
+def report_rejection(body: RejectionIn, db: DbDep) -> ApiResponse[Accepted]:
+    admin_svc.add_rejection(db, body.gateway_id, body.reason, body.device_external_id,
+                            body.source_event_id, body.sender_ip, body.vessel_code,
+                            body.received_at)  # fmt: skip
+    return ok(Accepted())

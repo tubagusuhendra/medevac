@@ -19,7 +19,6 @@ function useDoctors() {
 export function AdminPage() {
   const doctors = useDoctors()
   const empty: [string, string][] = [
-    ['Monitor DB', 'TODO: koneksi db_monitor (device). Belum terhubung.'],
     ['Clinics', 'Belum ada klinik.'],
     ['Beds', 'Belum ada bed.'],
     ['Vital parameter thresholds', 'Tidak ada data.'],
@@ -31,6 +30,7 @@ export function AdminPage() {
     ['User dan User Role', 'Buat akun, beri role dan kapal, reset password.', '/users', 'Kelola user →'],
     ['Jadwal dokter', 'Dokter jaga utama/cadangan per periode.', '/master/duty-shifts', 'Kelola jadwal →'],
     ['Perangkat', 'GPS dan patient monitor, penempatan di kapal.', '/master/devices', 'Kelola perangkat →'],
+    ['Integrasi perangkat', 'IP kapal, monitor yang boleh mengirim ke gateway Contec, kode parameter, tinjauan kiriman.', '/gateway', 'Buka integrasi →'],
   ]
   return (
     <div className="flex flex-col gap-4">

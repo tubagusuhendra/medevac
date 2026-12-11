@@ -1150,10 +1150,156 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ingest/rejections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gateway: laporan pesan yang ditolak (Tinjauan data perangkat) */
+        post: operations["report_rejection_v1_ingest_rejections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gateway/vessels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kapal dan IP publik untuk gateway */
+        get: operations["list_vessels_v1_gateway_vessels_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gateway/vessels/{vessel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Daftarkan/ubah kapal di gateway */
+        put: operations["set_vessel_v1_gateway_vessels__vessel_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gateway/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Patient monitor dan statusnya di gateway */
+        get: operations["list_devices_v1_gateway_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gateway/devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Izinkan/blokir monitor di gateway */
+        put: operations["set_device_v1_gateway_devices__device_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gateway/measure-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pemetaan kode parameter Contec */
+        get: operations["list_codes_v1_gateway_measure_codes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gateway/measure-codes/{source_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Tambah/ubah pemetaan kode */
+        put: operations["set_code_v1_gateway_measure_codes__source_code__put"];
+        post?: never;
+        /** Hapus pemetaan kode */
+        delete: operations["delete_code_v1_gateway_measure_codes__source_code__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gateway/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tinjauan data perangkat: kiriman terbaru dan penolakan */
+        get: operations["review_v1_gateway_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Accepted */
+        Accepted: {
+            /**
+             * Status
+             * @default accepted
+             * @constant
+             */
+            status: "accepted";
+        };
         /** AdminUserOut */
         AdminUserOut: {
             /**
@@ -1184,6 +1330,19 @@ export interface components {
              * @description Cakupan aktif dan yang akan datang
              */
             scopes: components["schemas"]["ScopeOut"][];
+        };
+        /** ApiResponse[Accepted] */
+        ApiResponse_Accepted_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["Accepted"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
         };
         /** ApiResponse[AdminUserOut] */
         ApiResponse_AdminUserOut_: {
@@ -1263,6 +1422,32 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[CodeMapOut] */
+        ApiResponse_CodeMapOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["CodeMapOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[Deleted] */
+        ApiResponse_Deleted_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["Deleted"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[DeviceOut] */
         ApiResponse_DeviceOut_: {
             /**
@@ -1286,6 +1471,32 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["FacilityOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[GatewayDeviceOut] */
+        ApiResponse_GatewayDeviceOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["GatewayDeviceOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[GatewayVesselOut] */
+        ApiResponse_GatewayVesselOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["GatewayVesselOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1610,6 +1821,20 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[list[CodeMapOut]] */
+        ApiResponse_list_CodeMapOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["CodeMapOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[list[DeviceOut]] */
         ApiResponse_list_DeviceOut__: {
             /**
@@ -1649,6 +1874,34 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["FacilityOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[GatewayDeviceOut]] */
+        ApiResponse_list_GatewayDeviceOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["GatewayDeviceOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[GatewayVesselOut]] */
+        ApiResponse_list_GatewayVesselOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["GatewayVesselOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1761,6 +2014,20 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["RefCodeMasterOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[ReviewOut]] */
+        ApiResponse_list_ReviewOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["ReviewOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -2554,6 +2821,32 @@ export interface components {
             /** Priority Notes */
             priority_notes?: string | null;
         };
+        /** CodeMapIn */
+        CodeMapIn: {
+            /** Measure Code */
+            measure_code: string;
+            /** Unit */
+            unit: string;
+        };
+        /** CodeMapOut */
+        CodeMapOut: {
+            /**
+             * Source Code
+             * @description OBX-3 dari Contec
+             * @example 8867-4
+             */
+            source_code: string;
+            /**
+             * Measure Code
+             * @example HR
+             */
+            measure_code: string;
+            /**
+             * Unit
+             * @example /min
+             */
+            unit: string;
+        };
         /** ContactIn */
         ContactIn: {
             /**
@@ -2613,6 +2906,14 @@ export interface components {
             vessel_id: string | null;
             /** Vessel Name */
             vessel_name: string | null;
+        };
+        /** Deleted */
+        Deleted: {
+            /**
+             * Deleted
+             * @default true
+             */
+            deleted: boolean;
         };
         /** DeviceCreateIn */
         DeviceCreateIn: {
@@ -2956,6 +3257,81 @@ export interface components {
             env_risk?: string | null;
             /** Evac Access */
             evac_access?: string | null;
+        };
+        /** GatewayDeviceIn */
+        GatewayDeviceIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ACTIVE" | "INACTIVE";
+            /**
+             * Max Msg Per Min
+             * @default 120
+             */
+            max_msg_per_min: number;
+        };
+        /** GatewayDeviceOut */
+        GatewayDeviceOut: {
+            /**
+             * Device Id
+             * Format: uuid
+             */
+            device_id: string;
+            /**
+             * External Id
+             * @description Harus sama dengan MSH-4 yang dikirim monitor
+             */
+            external_id: string;
+            /** Model */
+            model: string;
+            /** Vessel Name */
+            vessel_name: string | null;
+            /**
+             * Status
+             * @description NULL = belum didaftarkan di gateway
+             */
+            status: ("ACTIVE" | "INACTIVE") | null;
+            /** Max Msg Per Min */
+            max_msg_per_min: number | null;
+        };
+        /** GatewayVesselIn */
+        GatewayVesselIn: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ACTIVE" | "INACTIVE";
+            /**
+             * Ips
+             * @description IP publik statis kapal; menggantikan daftar lama
+             * @example [
+             *       "203.0.113.45",
+             *       "203.0.113.46"
+             *     ]
+             */
+            ips: string[];
+        };
+        /** GatewayVesselOut */
+        GatewayVesselOut: {
+            /**
+             * Vessel Id
+             * Format: uuid
+             */
+            vessel_id: string;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Status
+             * @description NULL = belum didaftarkan di gateway
+             */
+            status: ("ACTIVE" | "INACTIVE") | null;
+            /** Ips */
+            ips: string[];
         };
         /**
          * GeoCheckOut
@@ -3873,6 +4249,38 @@ export interface components {
              */
             allowed_public_ips: string[];
         };
+        /**
+         * RejectionIn
+         * @description A message the gateway refused with ACK AR (B5, B6); metadata only, no HL7 content.
+         */
+        RejectionIn: {
+            /** Gateway Id */
+            gateway_id: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "UNKNOWN_DEVICE" | "DEVICE_IP_MISMATCH";
+            /**
+             * Device External Id
+             * @example CMS-7Q2290
+             */
+            device_external_id: string;
+            /** Source Event Id */
+            source_event_id: string;
+            /**
+             * Sender Ip
+             * Format: ipvanyaddress
+             */
+            sender_ip: string;
+            /** Vessel Code */
+            vessel_code?: string | null;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+        };
         /** ReporterRef */
         ReporterRef: {
             /**
@@ -3885,6 +4293,39 @@ export interface components {
              * @example Hendra
              */
             full_name: string;
+        };
+        /** ReviewOut */
+        ReviewOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ACCEPTED" | "UNKNOWN_DEVICE" | "DEVICE_IP_MISMATCH";
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** Device External Id */
+            device_external_id: string;
+            /** Source Event Id */
+            source_event_id: string;
+            /** Sender Ip */
+            sender_ip: string;
+            /**
+             * Vessel Code
+             * @description Kapal milik IP pengirim (pesan ditolak)
+             */
+            vessel_code: string | null;
+            /**
+             * Readings
+             * @description Jumlah nilai tersimpan; nilai vital tidak ditampilkan
+             */
+            readings: number | null;
+            /** Unmapped Codes */
+            unmapped_codes: string[];
+            /** Clock Skew Seconds */
+            clock_skew_seconds: number | null;
         };
         /** ReviewSection */
         ReviewSection: {
@@ -7660,6 +8101,282 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    report_rejection_v1_ingest_rejections_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Api-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Accepted_"];
+                };
+            };
+            /** @description Token gateway salah atau tidak ada */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_vessels_v1_gateway_vessels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_GatewayVesselOut__"];
+                };
+            };
+        };
+    };
+    set_vessel_v1_gateway_vessels__vessel_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vessel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GatewayVesselIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_GatewayVesselOut_"];
+                };
+            };
+            /** @description CONFLICT: IP sudah dipakai kapal lain */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_devices_v1_gateway_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_GatewayDeviceOut__"];
+                };
+            };
+        };
+    };
+    set_device_v1_gateway_devices__device_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GatewayDeviceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_GatewayDeviceOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_codes_v1_gateway_measure_codes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_CodeMapOut__"];
+                };
+            };
+        };
+    };
+    set_code_v1_gateway_measure_codes__source_code__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodeMapIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CodeMapOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_code_v1_gateway_measure_codes__source_code__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Deleted_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_v1_gateway_review_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_ReviewOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

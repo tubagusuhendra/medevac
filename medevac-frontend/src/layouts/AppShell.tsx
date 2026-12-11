@@ -54,6 +54,7 @@ const ROLE_MENU: Record<string, Group[]> = {
         { to: '/admin', label: 'Admin', icon: 'shield' },
         { to: '/users', label: 'User', icon: 'users' },
         { to: '/master', label: 'Master data', icon: 'database', prefix: true },
+        { to: '/gateway', label: 'Integrasi perangkat', icon: 'pulse', prefix: true },
       ],
     },
   ],

@@ -151,7 +151,7 @@ describe('admin (§6.7)', () => {
     expect(window.location.pathname).toBe('/admin')
     expect(await screen.findByText(/dr\. Andi · utama/)).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Menu utama' })
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Roles', 'Monitor', 'Admin', 'User', 'Master data'])
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Roles', 'Monitor', 'Admin', 'User', 'Master data', 'Integrasi perangkat'])
   })
 })
 

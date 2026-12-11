@@ -174,6 +174,7 @@ class Gateway:
         self.reg: Registry | None = None
         self.cache = Path(cfg.data_dir) / "registry.json"
         self.active = 0
+        self.pending: set[asyncio.Future[None]] = set()
         self.sent: dict[str, collections.deque[float]] = collections.defaultdict(collections.deque)
         if self.cache.exists():
             self.reg = Registry.from_api(json.loads(self.cache.read_text()))
@@ -252,14 +253,14 @@ class Gateway:
         if not self._within_rate(m.device_id, device[2] if device else 120):  # B7, before storing
             event(logging.WARNING, "RATE_LIMITED", ack="AR", **base)
             return "AR", "Batas frekuensi pesan terlampaui"
-        if device is None:  # B5; kept locally for review.
-            # shortcut: review screen + reprocess (spec "Tinjauan data perangkat") reads these rows
-            # once G6 adds a gateway-to-API report; until then: sqlite3 queue.sqlite3 in data_dir.
+        if device is None:  # B5: raw kept locally (reprocess after registration), Admin told
             await self._add(row, "UNKNOWN_DEVICE")
             event(logging.WARNING, "UNKNOWN_DEVICE", ack="AR", **base)
+            self._report("UNKNOWN_DEVICE", row)
             return "AR", "Perangkat tidak terdaftar"
         if device[1] != vessel:  # B6
             event(logging.WARNING, "DEVICE_IP_MISMATCH", ack="AR", device_vessel=device[1], **base)
+            self._report("DEVICE_IP_MISMATCH", row)
             return "AR", "Perangkat tidak terdaftar untuk IP pengirim"
         try:
             await self._add(row, "PENDING")  # B8: committed before the ACK
@@ -272,6 +273,24 @@ class Gateway:
             event(logging.WARNING, "CLOCK_SKEW", skew_seconds=skew, **base)
         event(logging.INFO, "ACCEPTED", ack="AA", **base)
         return "AA", ""
+
+    def _report(self, reason: str, r: Row) -> None:
+        """Tinjauan data perangkat: metadata of a refusal to the API, best effort (not queued)."""
+        body = {"gateway_id": self.cfg.gateway_id, "reason": reason,
+                "device_external_id": r.device_external_id, "source_event_id": r.source_event_id,
+                "sender_ip": r.sender_ip, "vessel_code": r.vessel_code,
+                "received_at": r.received_at}  # fmt: skip
+
+        def post() -> None:
+            try:
+                api_call(self.cfg, "POST", "/v1/ingest/rejections", body)
+            except Exception as e:
+                event(logging.WARNING, "REJECTION_REPORT_FAILED", error=_err(e),
+                      source_event_id=r.source_event_id)  # fmt: skip
+
+        task = asyncio.get_running_loop().run_in_executor(None, post)
+        self.pending.add(task)
+        task.add_done_callback(self.pending.discard)
 
     async def _add(self, row: Row, status: str) -> None:
         await asyncio.to_thread(self.store.add, row, status)

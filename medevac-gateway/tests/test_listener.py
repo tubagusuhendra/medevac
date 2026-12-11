@@ -44,6 +44,7 @@ class FakeApi:
 
     def __init__(self) -> None:
         self.bodies: list[dict[str, Any]] = []
+        self.rejections: list[dict[str, Any]] = []
         self.status = 200
         api = self
 
@@ -64,6 +65,9 @@ class FakeApi:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if not self._ok():
                     return self._reply(401)
+                if self.path == "/v1/ingest/rejections":
+                    api.rejections.append(body)
+                    return self._reply(200, {"data": {"status": "accepted"}})
                 if api.status != 200:
                     return self._reply(api.status)
                 dup = any(b["source_event_id"] == body["source_event_id"] for b in api.bodies)
@@ -152,16 +156,24 @@ def test_gw02_unknown_ip_is_closed(gw: Gateway) -> None:
     assert codes(lines) == ["closed"] and gw.store.count("PENDING") == 0
 
 
-def test_gw03_unknown_device_ar_and_kept_for_review(gw: Gateway) -> None:
+def test_gw03_unknown_device_ar_and_kept_for_review(gw: Gateway, api: FakeApi) -> None:
     [lines] = run(gw, ("127.0.0.2", ["--device", "MON-X"]))
     assert codes(lines) == ["AR Perangkat tidak terdaftar"]
     assert gw.store.count("UNKNOWN_DEVICE") == 1 and gw.store.count("PENDING") == 0
+    assert [(r["reason"], r["device_external_id"]) for r in api.rejections] == [
+        ("UNKNOWN_DEVICE", "MON-X")
+    ]
 
 
-def test_gw04_device_from_other_vessel_ip(gw: Gateway, caplog: pytest.LogCaptureFixture) -> None:
+def test_gw04_device_from_other_vessel_ip(
+    gw: Gateway, api: FakeApi, caplog: pytest.LogCaptureFixture
+) -> None:
     [lines] = run(gw, ("127.0.0.3", ["--device", "MON-1"]))
     assert codes(lines) == ["AR Perangkat tidak terdaftar untuk IP pengirim"]
     assert "DEVICE_IP_MISMATCH" in caplog.text and gw.store.count("PENDING") == 0
+    assert [(r["reason"], r["vessel_code"]) for r in api.rejections] == [
+        ("DEVICE_IP_MISMATCH", "VSL-003")
+    ]
 
 
 def test_gw05_resend_is_aa_and_api_dedups(gw: Gateway, api: FakeApi) -> None:

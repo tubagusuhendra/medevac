@@ -362,6 +362,8 @@ class GatewayVessel(Base):
 
     vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("vessels.id"), primary_key=True)
     status: Mapped[str] = mapped_column(server_default=text("'ACTIVE'"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
 
     vessel: Mapped[Vessel] = relationship(lazy="joined")
     ips: Mapped[list["GatewayVesselIp"]] = relationship(lazy="selectin")
@@ -382,6 +384,8 @@ class GatewayDevice(Base):
     device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), primary_key=True)
     max_msg_per_min: Mapped[int] = mapped_column(server_default=text("120"))
     status: Mapped[str] = mapped_column(server_default=text("'ACTIVE'"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
 
     device: Mapped[Device] = relationship(lazy="joined")
 
@@ -413,3 +417,18 @@ class IngestEvent(Base):
     unmapped_codes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     raw_ref: Mapped[str | None]
     raw_sha256: Mapped[str | None]
+
+
+class GatewayRejection(Base):
+    """Message refused at the gateway (UNKNOWN_DEVICE, DEVICE_IP_MISMATCH); metadata only."""
+
+    __tablename__ = "gateway_rejections"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    gateway_id: Mapped[str]
+    reason: Mapped[str]
+    device_external_id: Mapped[str]
+    source_event_id: Mapped[str]
+    sender_ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET)
+    vessel_code: Mapped[str | None]
+    received_at: Mapped[datetime]
