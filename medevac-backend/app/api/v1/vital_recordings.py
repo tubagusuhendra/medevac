@@ -4,17 +4,15 @@ Paths are case-based (`/cases/{id}/...`, decision G-3): the encounter is created
 monitor session. Role + vessel scope + assignment are checked in `vital_recording_service`.
 """
 
-import hashlib
-import hmac
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header, Query
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, IPvAnyAddress
+from fastapi import APIRouter, Depends, Query
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from app.auth.deps import DbDep, Principal, require_role
+from app.auth.deps import DbDep, Principal, gateway_key, require_role
 from app.core.config import settings
 from app.core.errors import AppError
 from app.core.response import ApiResponse, ok
@@ -208,13 +206,6 @@ def stop_recording(
 # ---------------------------------------------------------------- gateway ingest (VR-00)
 
 
-def _gateway(x_api_key: Annotated[str | None, Header(alias="X-Api-Key")] = None) -> None:
-    """Machine caller, not a user session: constant-time compare of the key's SHA-256."""
-    digest = hashlib.sha256((x_api_key or "").encode()).hexdigest()
-    if not x_api_key or not hmac.compare_digest(digest, settings.gateway_api_key_sha256):
-        raise AppError(401, "UNAUTHENTICATED", "API key gateway tidak valid")
-
-
 class ReadingValueIn(BaseModel):
     measure_code: str = Field(max_length=20, examples=["SPO2"], description="ref_codes MEASURE")
     value: Decimal = Field(examples=["96"])
@@ -237,7 +228,7 @@ class IngestOut(BaseModel):
     "/ingest/monitor-readings",
     summary="Gateway: hasil ukur monitor pasien (staging, belum RME)",
     responses={401: {"description": "API key salah"}, 422: {"description": "DEVICE_UNKNOWN"}},
-    dependencies=[Depends(_gateway)],
+    dependencies=[Depends(gateway_key)],
 )
 def ingest_monitor(body: MonitorMessageIn, db: DbDep) -> ApiResponse[IngestOut]:
     values = [svc.ReadingIn(v.measure_code, v.value, v.unit) for v in body.values]
@@ -245,40 +236,6 @@ def ingest_monitor(body: MonitorMessageIn, db: DbDep) -> ApiResponse[IngestOut]:
         db, body.vendor, body.external_id, body.source_event_id, body.measured_at, values
     )
     return ok(IngestOut(stored=n))
-
-
-class RawMessageIn(BaseModel):
-    """One device message as the Ingest Gateway received it (docs/INGEST_GATEWAY.md D-5)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    protocol: Literal["HL7_MLLP"] = "HL7_MLLP"
-    source_ref: str = Field(
-        min_length=1, max_length=200, examples=["CONTEC^BED1"],
-        description="Pengirim dari header pesan (MSH-3^MSH-4) atau ip:<alamat>",
-    )  # fmt: skip
-    source_event_id: str = Field(
-        min_length=1, max_length=200, examples=["CONTEC1-9999"], description="HL7 MSH-10 (dedup)"
-    )
-    schema_version: str | None = Field(None, max_length=20, examples=["2.4"])
-    source_ip: IPvAnyAddress = Field(examples=["203.0.113.10"], description="IP asli pengirim")
-    payload_raw: str = Field(min_length=1, max_length=4_194_304, description="Pesan HL7 mentah")
-
-
-class RawStoredOut(BaseModel):
-    stored: bool = Field(description="false = pesan kiriman ulang, sudah tersimpan sebelumnya")
-
-
-@router.post(
-    "/ingest/raw",
-    summary="Ingest Gateway: simpan pesan perangkat mentah (sebelum ACK ke alat)",
-    responses={401: {"description": "API key salah"}},
-    dependencies=[Depends(_gateway)],
-)
-def ingest_raw(body: RawMessageIn, db: DbDep) -> ApiResponse[RawStoredOut]:
-    new = svc.store_raw(db, body.protocol, body.source_ref, body.source_event_id,
-                        body.schema_version, str(body.source_ip), body.payload_raw)  # fmt: skip
-    return ok(RawStoredOut(stored=new))
 
 
 # ---------------------------------------------------------------- vitals series and history

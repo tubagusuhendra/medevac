@@ -156,13 +156,12 @@ def test_case_queue_indexes_exist(conn: Connection) -> None:
     assert names == {"ix_cases_created", "ix_intake_reports_case_reported"}
 
 
-INGEST_SQL = (
-    "INSERT INTO ingest_events (id, protocol, source_ref, source_event_id, source_ip, payload_raw) "
-    "VALUES (gen_random_uuid(), 'HL7_MLLP', 'CONTEC-1', 'MSG-1', '203.0.113.10', 'MSH|x') "
-    "ON CONFLICT DO NOTHING"
-)
-
-
-def test_ingest_events_status_whitelist(conn: Connection) -> None:
-    raises(conn, IntegrityError, INGEST_SQL.replace(
-        "payload_raw)", "payload_raw, status)").replace("'MSH|x')", "'MSH|x', 'DONE')"))  # fmt: skip
+def test_gateway_registry_constraints(conn: Connection, base: dict[str, uuid.UUID]) -> None:
+    """One public IP belongs to one vessel; English status codes only (GATEWAY_CONTEC.md)."""
+    v2 = ins(conn, "vessels", code=f"V-{uuid.uuid4()}", name="Kapal 2", timezone="Asia/Makassar")
+    for v in (base["vessel"], v2):
+        conn.execute(text("INSERT INTO gateway_vessels (vessel_id) VALUES (:v)"), {"v": v})
+    conn.execute(text("INSERT INTO gateway_vessel_ips VALUES ('203.0.113.45', :v)"),
+                 {"v": base["vessel"]})  # fmt: skip
+    raises(conn, IntegrityError, "INSERT INTO gateway_vessel_ips VALUES ('203.0.113.45', :v)", v=v2)
+    raises(conn, IntegrityError, "UPDATE gateway_vessels SET status = 'AKTIF'")

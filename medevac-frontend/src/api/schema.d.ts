@@ -1082,23 +1082,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/ingest/raw": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ingest Gateway: simpan pesan perangkat mentah (sebelum ACK ke alat) */
-        post: operations["ingest_raw_v1_ingest_raw_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/cases/{case_id}/observations": {
         parameters: {
             query?: never;
@@ -1127,6 +1110,40 @@ export interface paths {
         get: operations["list_history_v1_cases__case_id__history_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ingest/registry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gateway: kapal, monitor, dan pemetaan kode aktif */
+        get: operations["get_registry_v1_ingest_registry_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ingest/monitor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gateway: satu pesan monitor Contec (staging, belum RME) */
+        post: operations["ingest_monitor_v1_ingest_monitor_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1311,6 +1328,19 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[MonitorStoredOut] */
+        ApiResponse_MonitorStoredOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["MonitorStoredOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[NoneType] */
         ApiResponse_NoneType_: {
             /**
@@ -1351,19 +1381,6 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
-        /** ApiResponse[RawStoredOut] */
-        ApiResponse_RawStoredOut_: {
-            /**
-             * Success
-             * @default true
-             */
-            success: boolean;
-            /** Request Id */
-            request_id: string;
-            data?: components["schemas"]["RawStoredOut"] | null;
-            meta?: components["schemas"]["PageMeta"] | null;
-            error?: components["schemas"]["ErrorBody"] | null;
-        };
         /** ApiResponse[RecordingOut] */
         ApiResponse_RecordingOut_: {
             /**
@@ -1387,6 +1404,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["RefCodeMasterOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[RegistryOut] */
+        ApiResponse_RegistryOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["RegistryOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -3236,32 +3266,6 @@ export interface components {
              */
             password: string;
         };
-        /** MonitorMessageIn */
-        MonitorMessageIn: {
-            /**
-             * Vendor
-             * @example Contec
-             */
-            vendor: string;
-            /**
-             * External Id
-             * @example VSL-001-MONITOR
-             */
-            external_id: string;
-            /**
-             * Source Event Id
-             * @description ID pesan (dedup)
-             */
-            source_event_id: string;
-            /**
-             * Measured At
-             * Format: date-time
-             * @description Waktu ukur di alat
-             */
-            measured_at: string;
-            /** Values */
-            values: components["schemas"]["ReadingValueIn"][];
-        };
         /** MonitorOut */
         MonitorOut: {
             /**
@@ -3302,6 +3306,31 @@ export interface components {
             confirmer: components["schemas"]["UserRef"];
             /** Ended At */
             ended_at: string | null;
+        };
+        /** MonitorStoredOut */
+        MonitorStoredOut: {
+            /**
+             * Status
+             * @default accepted
+             * @constant
+             */
+            status: "accepted";
+            /**
+             * Ingest Event Id
+             * Format: uuid
+             */
+            ingest_event_id: string;
+            /**
+             * Duplicate
+             * @description true = pesan kiriman ulang, tidak disimpan lagi
+             */
+            duplicate: boolean;
+            /** Readings Stored */
+            readings_stored: number;
+            /** Device Assignment Id */
+            device_assignment_id: string | null;
+            /** Active Monitor Session Id */
+            active_monitor_session_id: string | null;
         };
         /**
          * MyCaseOut
@@ -3573,54 +3602,29 @@ export interface components {
              */
             entered_at: string;
         };
-        /**
-         * RawMessageIn
-         * @description One device message as the Ingest Gateway received it (docs/INGEST_GATEWAY.md D-5).
-         */
-        RawMessageIn: {
+        /** ReadingIn */
+        ReadingIn: {
             /**
-             * Protocol
-             * @default HL7_MLLP
-             * @constant
+             * Measure Code
+             * @example HR
              */
-            protocol: "HL7_MLLP";
+            measure_code: string;
             /**
-             * Source Ref
-             * @description Pengirim dari header pesan (MSH-3^MSH-4) atau ip:<alamat>
-             * @example CONTEC^BED1
+             * Value
+             * @example 112
              */
-            source_ref: string;
+            value: number | string;
             /**
-             * Source Event Id
-             * @description HL7 MSH-10 (dedup)
-             * @example CONTEC1-9999
+             * Unit
+             * @example /min
              */
-            source_event_id: string;
+            unit?: string | null;
             /**
-             * Schema Version
-             * @example 2.4
+             * Measured At
+             * Format: date-time
+             * @description OBX-14, sudah UTC
              */
-            schema_version?: string | null;
-            /**
-             * Source Ip
-             * Format: ipvanyaddress
-             * @description IP asli pengirim
-             * @example 203.0.113.10
-             */
-            source_ip: string;
-            /**
-             * Payload Raw
-             * @description Pesan HL7 mentah
-             */
-            payload_raw: string;
-        };
-        /** RawStoredOut */
-        RawStoredOut: {
-            /**
-             * Stored
-             * @description false = pesan kiriman ulang, sudah tersimpan sebelumnya
-             */
-            stored: boolean;
+            measured_at: string;
         };
         /** ReadingValueIn */
         ReadingValueIn: {
@@ -3789,6 +3793,85 @@ export interface components {
             sort_order: number;
             /** Active */
             active: boolean;
+        };
+        /** RegistryCodeOut */
+        RegistryCodeOut: {
+            /**
+             * Source
+             * @example CONTEC_HL7
+             */
+            source: string;
+            /**
+             * Source Code
+             * @description OBX-3
+             * @example 8867-4
+             */
+            source_code: string;
+            /**
+             * Measure Code
+             * @example HR
+             */
+            measure_code: string;
+            /**
+             * Unit
+             * @example /min
+             */
+            unit: string;
+        };
+        /** RegistryDeviceOut */
+        RegistryDeviceOut: {
+            /**
+             * Device External Id
+             * @description HL7 MSH-4
+             * @example CMS-7Q2281
+             */
+            device_external_id: string;
+            /**
+             * Model
+             * @example CMS8000
+             */
+            model: string;
+            /**
+             * Vessel Code
+             * @description Kapal tempat monitor terpasang sekarang
+             */
+            vessel_code: string;
+            /**
+             * Max Msg Per Min
+             * @example 120
+             */
+            max_msg_per_min: number;
+        };
+        /** RegistryOut */
+        RegistryOut: {
+            /** Vessels */
+            vessels: components["schemas"]["RegistryVesselOut"][];
+            /** Devices */
+            devices: components["schemas"]["RegistryDeviceOut"][];
+            /** Measure Codes */
+            measure_codes: components["schemas"]["RegistryCodeOut"][];
+        };
+        /** RegistryVesselOut */
+        RegistryVesselOut: {
+            /**
+             * Vessel Code
+             * @example VSL-003
+             */
+            vessel_code: string;
+            /**
+             * Timezone
+             * @description Zona waktu jam monitor
+             * @example Asia/Jakarta
+             */
+            timezone: string;
+            /**
+             * Allowed Public Ips
+             * @example [
+             *       "203.0.113.45",
+             *       "203.0.113.46"
+             *     ]
+             */
+            allowed_public_ips: string[];
         };
         /** ReporterRef */
         ReporterRef: {
@@ -4300,6 +4383,94 @@ export interface components {
             entered_at: string;
             /** Time Source */
             time_source: string;
+        };
+        /**
+         * MonitorMessageIn
+         * @description One ORU^R01 the gateway accepted (spec "JSON dari gateway ke MEDSA").
+         */
+        app__api__v1__gateway__MonitorMessageIn: {
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "1.0";
+            /**
+             * Source
+             * @constant
+             */
+            source: "CONTEC_HL7";
+            /**
+             * Gateway Id
+             * @example GW-01
+             */
+            gateway_id: string;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /**
+             * Sender Ip
+             * Format: ipvanyaddress
+             * @example 203.0.113.45
+             */
+            sender_ip: string;
+            /**
+             * Vessel Code
+             * @example VSL-003
+             */
+            vessel_code: string;
+            /**
+             * Device External Id
+             * @example CMS-7Q2281
+             */
+            device_external_id: string;
+            /**
+             * Source Event Id
+             * @example MSG-7Q2281-000184
+             */
+            source_event_id: string;
+            /**
+             * Hl7 Version
+             * @example 2.3.1
+             */
+            hl7_version?: string | null;
+            /** Sent At */
+            sent_at?: string | null;
+            /** Readings */
+            readings: components["schemas"]["ReadingIn"][];
+            /** Unmapped Codes */
+            unmapped_codes?: string[];
+            /** Raw Ref */
+            raw_ref?: string | null;
+            /** Raw Sha256 */
+            raw_sha256?: string | null;
+        };
+        /** MonitorMessageIn */
+        app__api__v1__vital_recordings__MonitorMessageIn: {
+            /**
+             * Vendor
+             * @example Contec
+             */
+            vendor: string;
+            /**
+             * External Id
+             * @example VSL-001-MONITOR
+             */
+            external_id: string;
+            /**
+             * Source Event Id
+             * @description ID pesan (dedup)
+             */
+            source_event_id: string;
+            /**
+             * Measured At
+             * Format: date-time
+             * @description Waktu ukur di alat
+             */
+            measured_at: string;
+            /** Values */
+            values: components["schemas"]["ReadingValueIn"][];
         };
     };
     responses: never;
@@ -7273,7 +7444,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MonitorMessageIn"];
+                "application/json": components["schemas"]["app__api__v1__vital_recordings__MonitorMessageIn"];
             };
         };
         responses: {
@@ -7299,48 +7470,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    ingest_raw_v1_ingest_raw_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-Api-Key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RawMessageIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponse_RawStoredOut_"];
-                };
-            };
-            /** @description API key salah */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
             };
         };
     };
@@ -7448,6 +7577,84 @@ export interface operations {
                 content?: never;
             };
             /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_registry_v1_ingest_registry_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Api-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_RegistryOut_"];
+                };
+            };
+            /** @description Token gateway salah atau tidak ada */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ingest_monitor_v1_ingest_monitor_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Api-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__api__v1__gateway__MonitorMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MonitorStoredOut_"];
+                };
+            };
+            /** @description Token gateway salah atau tidak ada */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description DEVICE_UNKNOWN / DEVICE_VESSEL_MISMATCH / VALIDATION_ERROR (kode ukur tidak dikenal) */
             422: {
                 headers: {
                     [name: string]: unknown;

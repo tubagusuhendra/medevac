@@ -332,6 +332,7 @@ class MonitorReading(Base):
     unit: Mapped[str | None]
     measured_at: Mapped[datetime]
     received_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    ingest_event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ingest_events.id"))
 
 
 class Observation(Base):
@@ -354,22 +355,61 @@ class Observation(Base):
     monitor_reading_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("monitor_readings.id"))
 
 
+class GatewayVessel(Base):
+    """Vessel known to the Contec gateway (GATEWAY_CONTEC.md B2); IPs in GatewayVesselIp."""
+
+    __tablename__ = "gateway_vessels"
+
+    vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("vessels.id"), primary_key=True)
+    status: Mapped[str] = mapped_column(server_default=text("'ACTIVE'"))
+
+    vessel: Mapped[Vessel] = relationship(lazy="joined")
+    ips: Mapped[list["GatewayVesselIp"]] = relationship(lazy="selectin")
+
+
+class GatewayVesselIp(Base):
+    __tablename__ = "gateway_vessel_ips"
+
+    ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET, primary_key=True)
+    vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("gateway_vessels.vessel_id"))
+
+
+class GatewayDevice(Base):
+    """Monitor allowed through the gateway (B5, B7); MSH-4 = devices.external_id."""
+
+    __tablename__ = "gateway_devices"
+
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), primary_key=True)
+    max_msg_per_min: Mapped[int] = mapped_column(server_default=text("120"))
+    status: Mapped[str] = mapped_column(server_default=text("'ACTIVE'"))
+
+    device: Mapped[Device] = relationship(lazy="joined")
+
+
+class MeasureCodeMap(Base):
+    __tablename__ = "measure_code_map"
+
+    source: Mapped[str] = mapped_column(primary_key=True)
+    source_code: Mapped[str] = mapped_column(primary_key=True)
+    measure_code: Mapped[str]
+    unit: Mapped[str]
+
+
 class IngestEvent(Base):
-    """Raw device message from the Ingest Gateway (docs/INGEST_GATEWAY.md §5). payload_raw holds
-    clinical data: never logged, never returned to Admin (IS-08)."""
+    """One accepted gateway message (C3). The raw HL7 stays in the gateway archive (raw_ref)."""
 
     __tablename__ = "ingest_events"
 
     id: Mapped[uuid.UUID] = uuid_pk()
-    device_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("devices.id"))
-    protocol: Mapped[str]
-    source_ref: Mapped[str]
+    source: Mapped[str]
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"))
     source_event_id: Mapped[str]
-    schema_version: Mapped[str | None]
-    source_ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET)
-    payload_raw: Mapped[str]
-    received_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
-    status: Mapped[str] = mapped_column(server_default=text("'RECEIVED'"))
-    attempts: Mapped[int] = mapped_column(server_default=text("0"))
-    error_code: Mapped[str | None]
-    processed_at: Mapped[datetime | None]
+    gateway_id: Mapped[str]
+    sender_ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET)
+    hl7_version: Mapped[str | None]
+    sent_at: Mapped[datetime | None]
+    received_at: Mapped[datetime]
+    clock_skew_seconds: Mapped[int | None]
+    unmapped_codes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    raw_ref: Mapped[str | None]
+    raw_sha256: Mapped[str | None]

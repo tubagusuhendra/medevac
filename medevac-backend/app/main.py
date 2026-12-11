@@ -9,6 +9,7 @@ from app.api.v1 import (
     attachments,
     auth,
     cases,
+    gateway,
     master,
     reports,
     vital_recordings,
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(attachments.router)
     app.include_router(vital_recordings.router)
+    app.include_router(gateway.router)
 
     return app
 
