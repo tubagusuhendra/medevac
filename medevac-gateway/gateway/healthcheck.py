@@ -1,23 +1,17 @@
-"""Docker healthcheck for the gateway (IG-10): port listening + API reachable.
-
-    python -m gateway.healthcheck   # exit 0 = healthy
-
-Sends PROXY UNKNOWN so the listener treats it as a probe, not a device (no log, no row).
-"""
+"""Docker healthcheck (python -m gateway.healthcheck, exit 0 = healthy): the MLLP port accepts
+and the API answers /health. A loopback connection is treated as a probe by the listener."""
 
 import socket
 import sys
 import urllib.request
 
-from gateway.listener import IngestSettings
+from gateway.listener import Settings
 
 
 def main() -> int:
-    cfg = IngestSettings()  # values come from env
+    cfg = Settings()  # values come from env
     try:
-        with socket.create_connection(("127.0.0.1", cfg.mllp_port), timeout=3) as s:
-            if cfg.proxy_protocol:
-                s.sendall(b"PROXY UNKNOWN\r\n")
+        socket.create_connection(("127.0.0.1", cfg.mllp_port), timeout=3).close()
         url = cfg.api_url.rstrip("/") + "/health"
         if not url.startswith(("http://", "https://")):
             raise ValueError("INGEST_API_URL must be http(s)")

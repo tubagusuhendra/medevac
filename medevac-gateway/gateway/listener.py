@@ -1,41 +1,52 @@
-"""Ingest Gateway: MLLP listener that stores raw device messages (docs/INGEST_GATEWAY.md §4.1).
+"""Contec gateway: MLLP listener, checks, ACK, local queue, delivery to MEDSA
+(docs/specs/GATEWAY_CONTEC.md B2-B11).
 
     python -m gateway.listener
 
-Behind Nginx stream (TLS, D-8) which sends a PROXY v1 header first (IG-13). Each valid message is
-posted to the API (`POST /v1/ingest/raw`, X-Api-Key) and ACKed AA only after the API stored it
-(IG-05). The gateway has no database (D-5). Payloads are never logged (IG-09, rule 5).
+No database: the registry (vessel IPs, monitors, code map) comes from `GET /v1/ingest/registry`
+and is cached in memory and in the data dir (so a restart while the API is down still validates).
+Each accepted message is committed to the local queue before ACK AA (B8-B9), then a sender task
+posts it as JSON to `POST /v1/ingest/monitor` with backoff (B10-B11). Logs never carry HL7
+content or vital values (rule 5).
 """
 
 import asyncio
+import collections
+import hashlib
 import ipaddress
 import json
 import logging
 import signal
+import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from gateway.mllp import FrameTooLarge, Header, ack, parse_header, read_frame
+from gateway.mllp import FrameTooLarge, Message, ack, hl7_time, parse, problem, read_frame
+from gateway.store import Row, Store
 
-log = logging.getLogger("medevac.ingest")
+log = logging.getLogger("medevac.gateway")
 
 
 class JsonFormatter(logging.Formatter):
-    """One JSON object per line, same shape as the API logs. Never pass payloads in."""
+    """One JSON object per line; `event()` fields are merged in. Never pass payloads."""
 
     def format(self, record: logging.LogRecord) -> str:
-        entry = {
+        entry: dict[str, Any] = {
             "ts": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "msg": record.getMessage(),
+            **getattr(record, "fields", {}),
         }
         if record.exc_info:
             entry["exc"] = self.formatException(record.exc_info)
@@ -48,172 +59,309 @@ def setup_logging(level: str) -> None:
     logging.basicConfig(level=level, handlers=[handler], force=True)
 
 
-class IngestSettings(BaseSettings):
-    """INGEST_* env (§7). No defaults: missing = fail at startup."""
+def event(level: int, name: str, **fields: Any) -> None:
+    log.log(level, name, extra={"fields": {"event": name, **fields}})
+
+
+class Settings(BaseSettings):
+    """INGEST_* env (spec "Konfigurasi gateway"). No defaults: missing = fail at startup."""
 
     model_config = SettingsConfigDict(env_prefix="INGEST_", env_file=".env", extra="ignore")
 
-    api_url: str  # base URL of the API, e.g. http://api:8000 (same server) or https://host
-    api_key: SecretStr  # gateway key; the API stores only its SHA-256 (GATEWAY_API_KEY_SHA256)
+    gateway_id: str  # GW-01
+    api_url: str  # http://api:8000 on the same server, https://<host> from another one
+    api_key: SecretStr  # gateway token; the API stores only its SHA-256
     api_timeout_sec: float
     listen_host: str
     mllp_port: int
-    proxy_protocol: bool  # false only for local development without Nginx
     max_message_bytes: int
     max_connections: int
     idle_timeout_sec: float
-    allowed_cidrs: str  # comma-separated, empty = off (IG-04)
+    registry_refresh_sec: float
+    clock_skew_warn_sec: int  # GW-10: MSH-7 vs received time
+    data_dir: str  # queue + registry cache (a Docker volume)
     log_level: str
 
-    def networks(self) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
-        return [ipaddress.ip_network(c.strip()) for c in self.allowed_cidrs.split(",") if c.strip()]
+
+# ---------------------------------------------------------------- registry
 
 
-Store = Callable[[Header, str, str], None]
+@dataclass(frozen=True)
+class Registry:
+    vessel_by_ip: dict[str, str]  # public IP -> vessel code
+    timezone: dict[str, str]  # vessel code -> IANA zone
+    devices: dict[str, tuple[str, str, int]]  # MSH-4 -> (model, vessel code, max msg/min)
+    codes: dict[str, tuple[str, str]]  # OBX-3 code -> (measure_code, unit)
+
+    @staticmethod
+    def from_api(d: dict[str, Any]) -> "Registry":
+        return Registry(
+            {ip: v["vessel_code"] for v in d["vessels"] for ip in v["allowed_public_ips"]},
+            {v["vessel_code"]: v["timezone"] for v in d["vessels"]},
+            {x["device_external_id"]: (x["model"], x["vessel_code"], x["max_msg_per_min"])
+             for x in d["devices"]},
+            {c["source_code"]: (c["measure_code"], c["unit"]) for c in d["measure_codes"]
+             if c["source"] == "CONTEC_HL7"},
+        )  # fmt: skip
 
 
-def api_store(cfg: IngestSettings) -> Store:
-    """POST one message to the API; raises on anything but 2xx, so the device gets AE."""
-    url = cfg.api_url.rstrip("/") + "/v1/ingest/raw"
+def api_call(cfg: Settings, method: str, path: str, body: Any = None) -> Any:
+    """JSON request to the API; raises HTTPError on 4xx/5xx, URLError when unreachable."""
+    url = cfg.api_url.rstrip("/") + path
     if not url.startswith(("http://", "https://")):
         raise ValueError("INGEST_API_URL must be http(s)")
-
-    def store(h: Header, ip: str, raw: str) -> None:
-        body = {
-            "source_ref": h.source_ref or f"ip:{ip}",
-            "source_event_id": h.control_id,
-            "schema_version": h.version or None,
-            "source_ip": ip,
-            "payload_raw": raw,
-        }
-        req = urllib.request.Request(  # noqa: S310  # scheme checked above
-            url, json.dumps(body).encode(), method="POST",
-            headers={"Content-Type": "application/json",
-                     "X-Api-Key": cfg.api_key.get_secret_value()},
-        )  # fmt: skip
-        with urllib.request.urlopen(req, timeout=cfg.api_timeout_sec):  # noqa: S310
-            pass  # urlopen raises HTTPError on 4xx/5xx
-
-    return store
+    req = urllib.request.Request(  # noqa: S310  # scheme checked above
+        url, json.dumps(body).encode() if body is not None else None, method=method,
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {cfg.api_key.get_secret_value()}"},
+    )  # fmt: skip
+    with urllib.request.urlopen(req, timeout=cfg.api_timeout_sec) as r:  # noqa: S310
+        return json.loads(r.read())
 
 
-class Health(Exception):
-    """PROXY UNKNOWN: a health probe, not a device. Closed quietly."""
+# ---------------------------------------------------------------- HL7 -> JSON (B10)
 
 
-async def read_proxy_ip(reader: asyncio.StreamReader) -> str | None:
-    """Client IP from a PROXY protocol v1 line, None when missing or invalid."""
-    try:
-        if await reader.readexactly(6) != b"PROXY ":  # e.g. a device bypassing Nginx
-            return None
-        line = b"PROXY " + await reader.readuntil(b"\r\n")
-    except (asyncio.IncompleteReadError, asyncio.LimitOverrunError):
-        return None
-    if len(line) > 107:  # v1 maximum
-        return None
-    parts = line.decode("ascii", "replace").split()
-    if parts[:2] == ["PROXY", "UNKNOWN"]:
-        raise Health
-    if len(parts) != 6 or parts[0] != "PROXY" or parts[1] not in ("TCP4", "TCP6"):
-        return None
-    try:
-        return str(ipaddress.ip_address(parts[2]))
-    except ValueError:
-        return None
+def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
+    """Spec "JSON dari gateway ke MEDSA". Unknown codes, non-numeric values and units other than
+    the mapped one go to unmapped_codes instead of being stored wrong."""
+    m = parse(row.raw)
+    assert m is not None  # only valid messages are queued
+    tz = ZoneInfo(reg.timezone.get(row.vessel_code, "UTC"))
+    received = datetime.fromisoformat(row.received_at)
+    sent = hl7_time(m.sent, tz)
+    fallback = hl7_time(m.obr_time, tz) or sent or received
+    readings: list[dict[str, Any]] = []
+    unmapped: list[str] = []
+    for seq, o in enumerate(m.obx, 1):
+        mapped = reg.codes.get(o.code)
+        try:
+            value = Decimal(o.value)
+        except InvalidOperation:
+            value = None
+        if (
+            mapped is None
+            or value is None
+            or not value.is_finite()
+            or (o.unit and o.unit != mapped[1])
+        ):
+            unmapped.append(o.code or f"OBX-{seq}")
+            continue
+        at = hl7_time(o.observed, tz) or fallback
+        readings.append({
+            "seq": seq, "measure_code": mapped[0], "source_code": o.code, "value": str(value),
+            "unit": mapped[1], "result_status": o.status, "measured_at": at.isoformat(),
+        })  # fmt: skip
+    return {
+        "schema_version": "1.0", "source": "CONTEC_HL7", "gateway_id": cfg.gateway_id,
+        "received_at": received.isoformat(), "sender_ip": row.sender_ip,
+        "vessel_code": row.vessel_code, "vessel_resolved_by": "PUBLIC_IP_AND_DEVICE_ID",
+        "device_external_id": row.device_external_id, "device_model": m.model,
+        "source_event_id": row.source_event_id, "message_type": m.message_type,
+        "hl7_version": m.version or None, "sent_at_device_local": m.sent or None,
+        "sent_at": sent.isoformat() if sent else None, "readings": readings,
+        "unmapped_codes": sorted(set(unmapped)), "raw_ref": f"gw-queue/{row.id}",
+        "raw_sha256": row.sha256,
+    }  # fmt: skip
+
+
+# ---------------------------------------------------------------- gateway
 
 
 class Gateway:
-    def __init__(self, cfg: IngestSettings, store: Store) -> None:
+    def __init__(self, cfg: Settings, store: Store) -> None:
         self.cfg, self.store = cfg, store
-        self.nets = cfg.networks()
+        self.reg: Registry | None = None
+        self.cache = Path(cfg.data_dir) / "registry.json"
         self.active = 0
+        self.sent: dict[str, collections.deque[float]] = collections.defaultdict(collections.deque)
+        if self.cache.exists():
+            self.reg = Registry.from_api(json.loads(self.cache.read_text()))
+
+    # ---- registry refresh
+
+    def refresh(self) -> None:
+        data = api_call(self.cfg, "GET", "/v1/ingest/registry")["data"]
+        self.reg = Registry.from_api(data)
+        tmp = self.cache.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(self.cache)
+
+    async def refresh_loop(self) -> None:
+        while True:
+            try:
+                await asyncio.to_thread(self.refresh)
+            except Exception as e:
+                event(logging.ERROR, "REGISTRY_REFRESH_FAILED", error=_err(e))
+            await asyncio.sleep(self.cfg.registry_refresh_sec)
+
+    # ---- receive (B2-B9)
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        ip = str(ipaddress.ip_address(writer.get_extra_info("peername")[0]))
         cid = uuid.uuid4().hex[:8]
-        ip: str | None = "-"
         self.active += 1
         try:
+            if ip in ("127.0.0.1", "::1"):
+                return  # healthcheck probe from inside the container
             if self.active > self.cfg.max_connections:
-                log.warning(f"rejected conn={cid} reason=max_connections")
+                event(logging.WARNING, "TOO_MANY_CONNECTIONS", sender_ip=ip)
                 return
-            ip = await self._client_ip(reader, writer)
-            if ip is None:
-                log.warning(f"rejected conn={cid} reason=proxy_header")
+            vessel = self.reg.vessel_by_ip.get(ip) if self.reg else None
+            if vessel is None:  # B2
+                event(logging.WARNING, "UNKNOWN_SENDER_IP", sender_ip=ip, correlation_id=cid)
                 return
-            if self.nets and not any(ipaddress.ip_address(ip) in n for n in self.nets):
-                log.warning(f"rejected conn={cid} ip={ip} reason=not_allowed")
-                return
-            await self._messages(cid, ip, reader, writer)
-        except Health:
-            pass
+            await self._messages(cid, ip, vessel, reader, writer)
         except (ConnectionError, TimeoutError):
-            log.info(f"disconnected conn={cid} ip={ip}")
+            pass
         finally:
             self.active -= 1
             writer.close()
 
-    async def _client_ip(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-    ) -> str | None:
-        if self.cfg.proxy_protocol:
-            return await asyncio.wait_for(read_proxy_ip(reader), self.cfg.idle_timeout_sec)
-        return str(writer.get_extra_info("peername")[0])
-
     async def _messages(
-        self, cid: str, ip: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
-    ) -> None:
+        self, cid: str, ip: str, vessel: str, reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:  # fmt: skip
         while True:
             try:
                 frame = await asyncio.wait_for(read_frame(reader), self.cfg.idle_timeout_sec)
-            except FrameTooLarge:
-                log.warning(f"rejected conn={cid} ip={ip} reason=frame_too_large")
+            except FrameTooLarge:  # B3
+                event(logging.WARNING, "FRAME_TOO_LARGE", sender_ip=ip, correlation_id=cid)
                 return
             if frame is None:
                 return
             raw = frame.decode("utf-8", errors="replace")
-            h = parse_header(raw)
-            code, result = "AE", "rejected"  # IG-07: unusable header, not stored
-            if h is not None:
-                try:
-                    await asyncio.to_thread(self.store, h, ip, raw)
-                    code, result = "AA", "stored"  # a resend is AA too (IG-06)
-                except Exception as e:
-                    # Type and HTTP status only: never the message or the response body (rule 5).
-                    status = f":{e.code}" if isinstance(e, urllib.error.HTTPError) else ""
-                    code, result = "AE", f"store_failed:{type(e).__name__}{status}"
-            ref = h.source_ref if h else "-"
-            eid = h.control_id if h else "-"
-            log.info(f"{result} conn={cid} ip={ip} source_ref={ref} event={eid}")
-            writer.write(ack(code, h, uuid.uuid4().hex[:16]))
+            m = parse(raw)
+            code, text = await self._decide(cid, ip, vessel, raw, m)
+            writer.write(ack(code, m, uuid.uuid4().hex[:16].upper(), text))
             await writer.drain()
 
+    async def _decide(
+        self, cid: str, ip: str, vessel: str, raw: str, m: Message | None
+    ) -> tuple[str, str]:
+        """ACK code and text for one message; stores it when accepted (or unknown, for review)."""
+        base = {"sender_ip": ip, "ip_vessel": vessel, "correlation_id": cid}
+        if (why := problem(m)) is not None or m is None:  # B4
+            event(logging.WARNING, "INVALID_MESSAGE", reason=why, **base)
+            return "AE", why or ""
+        base |= {"device_external_id": m.device_id, "source_event_id": m.control_id}
+        assert self.reg is not None
+        device = self.reg.devices.get(m.device_id)
+        row = Row(0, datetime.now(UTC).isoformat(), ip, vessel, m.device_id, m.control_id, raw,
+                  hashlib.sha256(raw.encode()).hexdigest(), 0)  # fmt: skip
+        if not self._within_rate(m.device_id, device[2] if device else 120):  # B7, before storing
+            event(logging.WARNING, "RATE_LIMITED", ack="AR", **base)
+            return "AR", "Batas frekuensi pesan terlampaui"
+        if device is None:  # B5; kept locally for review.
+            # shortcut: review screen + reprocess (spec "Tinjauan data perangkat") reads these rows
+            # once G6 adds a gateway-to-API report; until then: sqlite3 queue.sqlite3 in data_dir.
+            await self._add(row, "UNKNOWN_DEVICE")
+            event(logging.WARNING, "UNKNOWN_DEVICE", ack="AR", **base)
+            return "AR", "Perangkat tidak terdaftar"
+        if device[1] != vessel:  # B6
+            event(logging.WARNING, "DEVICE_IP_MISMATCH", ack="AR", device_vessel=device[1], **base)
+            return "AR", "Perangkat tidak terdaftar untuk IP pengirim"
+        try:
+            await self._add(row, "PENDING")  # B8: committed before the ACK
+        except Exception as e:
+            event(logging.ERROR, "QUEUE_WRITE_FAILED", error=_err(e), **base)
+            raise ConnectionError from e  # no ACK: the monitor resends
+        sent = hl7_time(m.sent, ZoneInfo(self.reg.timezone.get(vessel, "UTC")))
+        skew = int((sent - datetime.fromisoformat(row.received_at)).total_seconds()) if sent else 0
+        if abs(skew) > self.cfg.clock_skew_warn_sec:  # GW-10
+            event(logging.WARNING, "CLOCK_SKEW", skew_seconds=skew, **base)
+        event(logging.INFO, "ACCEPTED", ack="AA", **base)
+        return "AA", ""
 
-async def serve(cfg: IngestSettings, store: Store, **kw: Any) -> asyncio.Server:
-    gw = Gateway(cfg, store)
+    async def _add(self, row: Row, status: str) -> None:
+        await asyncio.to_thread(self.store.add, row, status)
+
+    def _within_rate(self, device: str, per_min: int) -> bool:
+        now, q = time.monotonic(), self.sent[device]
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= per_min:
+            return False
+        q.append(now)
+        return True
+
+    # ---- deliver (B10-B11)
+
+    def deliver_due(self) -> int:
+        """Post due queue rows; returns how many were tried. Backoff 2^n s, capped at 5 min."""
+        if self.reg is None:
+            return 0
+        rows = self.store.due(time.time(), 50)
+        for r in rows:
+            try:
+                d = api_call(self.cfg, "POST", "/v1/ingest/monitor", to_json(self.cfg, self.reg, r))
+                self.store.delivered(r.id)
+                event(logging.INFO, "DELIVERED", source_event_id=r.source_event_id,
+                      device_external_id=r.device_external_id,
+                      duplicate=d["data"]["duplicate"])  # fmt: skip
+            except urllib.error.HTTPError as e:
+                if e.code == 422:  # the API refuses the content: retrying cannot help
+                    self.store.failed(r.id, _err(e))
+                    event(logging.ERROR, "DELIVERY_REJECTED", error=_err(e),
+                          source_event_id=r.source_event_id)  # fmt: skip
+                else:  # 401 (wrong token: alert), 5xx: keep in the queue
+                    self._retry(r, e)
+            except Exception as e:
+                self._retry(r, e)
+        return len(rows)
+
+    def _retry(self, r: Row, e: Exception) -> None:
+        self.store.retry(r.id, _err(e), time.time() + min(2 ** (r.attempts + 1), 300))
+        level = (
+            logging.ERROR
+            if isinstance(e, urllib.error.HTTPError) and e.code == 401
+            else logging.WARNING
+        )
+        event(level, "DELIVERY_RETRY", error=_err(e), attempts=r.attempts + 1,
+              source_event_id=r.source_event_id)  # fmt: skip
+
+    async def deliver_loop(self) -> None:
+        while True:
+            try:
+                tried = await asyncio.to_thread(self.deliver_due)
+            except Exception as e:
+                event(logging.ERROR, "DELIVERY_LOOP_FAILED", error=_err(e))
+                tried = 0
+            await asyncio.sleep(0.2 if tried else 1.0)
+
+
+def _err(e: Exception) -> str:
+    """Exception type and HTTP status only: never a message body that may echo input (rule 5)."""
+    return type(e).__name__ + (f":{e.code}" if isinstance(e, urllib.error.HTTPError) else "")
+
+
+async def serve(gw: Gateway, **kw: Any) -> asyncio.Server:
     return await asyncio.start_server(
-        gw.handle, cfg.listen_host, cfg.mllp_port, limit=cfg.max_message_bytes, **kw
+        gw.handle, gw.cfg.listen_host, gw.cfg.mllp_port, limit=gw.cfg.max_message_bytes, **kw
     )
 
 
-async def run(cfg: IngestSettings) -> None:
-    server = await serve(cfg, api_store(cfg))
-    log.info(f"ingest listening port={cfg.mllp_port} proxy_protocol={cfg.proxy_protocol}")
+async def run(cfg: Settings) -> None:
+    Path(cfg.data_dir).mkdir(parents=True, exist_ok=True)
+    gw = Gateway(cfg, Store(str(Path(cfg.data_dir) / "queue.sqlite3")))
+    tasks = [asyncio.create_task(gw.refresh_loop()), asyncio.create_task(gw.deliver_loop())]
+    server = await serve(gw)
+    event(logging.INFO, "LISTENING", port=cfg.mllp_port, gateway_id=cfg.gateway_id)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     await stop.wait()
-    # IG-11: stop accepting, then drop open connections. A POST already running in its thread
-    # still completes (asyncio.run waits for the executor); if its ACK is lost the device resends
-    # and the API dedup key absorbs it.
+    # Stop accepting; queued messages are on disk and are sent after the restart.
     server.close()
-    for task in asyncio.all_tasks() - {asyncio.current_task()}:
-        task.cancel()
-    log.info("ingest stopped")
+    for t in asyncio.all_tasks() - {asyncio.current_task()}:
+        t.cancel()
+    del tasks
+    event(logging.INFO, "STOPPED")
 
 
 def main() -> None:
-    cfg = IngestSettings()  # values come from env
+    cfg = Settings()  # values come from env
     setup_logging(cfg.log_level)
     asyncio.run(run(cfg))
 

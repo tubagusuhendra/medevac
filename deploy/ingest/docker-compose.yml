@@ -1,40 +1,32 @@
-# Ingest Gateway stack (docs/INGEST_GATEWAY.md §8): Nginx stream (TLS) -> ingest -> API.
+# Contec gateway stack (docs/specs/GATEWAY_CONTEC.md): monitors -> MLLP :INGEST_MLLP_PORT -> gateway
+# -> POST /v1/ingest/monitor on api. Plain MLLP, no TLS (spec decision): the host/provider
+# firewall must allow the port only from the vessels' public IPs (spec A2, B1).
 # Separate from the app stack; shares only network medsa_ingest_net with api (created by the app
 # stack, so start that first). The gateway has no database. From the repo root:
 #   docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env up -d --build
 name: medsa-ingest
 
 services:
-  nginx:
-    image: nginx:stable
-    restart: unless-stopped
-    environment:
-      INGEST_TLS_PORT: ${INGEST_TLS_PORT:?set INGEST_TLS_PORT in deploy/ingest/.env}
-      INGEST_MLLP_PORT: ${INGEST_MLLP_PORT:?set INGEST_MLLP_PORT in deploy/ingest/.env}
-      NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx  # template renders the main nginx.conf (stream block)
-    volumes:
-      - ./nginx.conf.template:/etc/nginx/templates/nginx.conf.template:ro
-      - ./certs:/etc/nginx/certs:ro  # fullchain.pem, privkey.pem; never in git
-    ports:
-      - "${INGEST_TLS_PORT}:${INGEST_TLS_PORT}"  # the only published port of this stack (IS-05)
-    depends_on:
-      ingest: { condition: service_healthy }
-    networks: [ingest_internal]
-
-  ingest:
+  gateway:
     build: ../../medevac-gateway
     image: medevac-gateway:${APP_VERSION:-dev}
     restart: unless-stopped
     env_file: .env
     environment:
       INGEST_LISTEN_HOST: 0.0.0.0
-      INGEST_PROXY_PROTOCOL: "true"  # Nginx always sends it (IG-13)
-    networks: [ingest_internal, medsa_ingest_net]  # no ports: reachable only from nginx (IS-11)
+      INGEST_DATA_DIR: /data
+    ports:
+      - "${INGEST_MLLP_PORT:?set INGEST_MLLP_PORT in deploy/ingest/.env}:${INGEST_MLLP_PORT}"
+    volumes:
+      - gatewaydata:/data  # queue + raw archive + registry cache; survives restarts (B8)
+    networks: [medsa_ingest_net]
     deploy:
       resources:
-        limits: { cpus: "0.5", memory: 256M }  # a flood must not starve the API (IS-06)
+        limits: { cpus: "0.5", memory: 256M }  # a flood must not starve the API
 
 networks:
-  ingest_internal:
   medsa_ingest_net:
     external: true
+
+volumes:
+  gatewaydata:

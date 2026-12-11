@@ -1,26 +1,46 @@
-"""Gateway end to end on real sockets against a fake API (INGEST_GATEWAY.md §9): stored + ACK
-AA, resend, PROXY header, rejects, API down/4xx/5xx = AE, no payload in logs. Synthetic only."""
+"""Gateway end to end on real sockets against a fake MEDSA API (GATEWAY_CONTEC.md "Skenario uji"
+GW-01..GW-10 gateway side): checks + ACK codes, queue before ACK, JSON sent, retry while the API
+is down, no vitals in logs. Synthetic messages only."""
 
 import asyncio
+import contextlib
+import io
 import json
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from gateway.listener import IngestSettings, api_store, serve
-from gateway.mllp import END, START
+from gateway import simulator
+from gateway.listener import Gateway, Settings, serve
+from gateway.store import Store
 
 KEY = "test-gateway-key"
-VITAL_LINE = "OBX|1|NM|SPO2||97"
-MSG = f"MSH|^~\\&|CONTEC|BED1|||20261210100000||ORU^R01|{{eid}}|P|2.4\rPV1||I|^^100\r{VITAL_LINE}\r"
-PROXY = b"PROXY TCP4 203.0.113.10 10.0.0.2 40059 6661\r\n"
+REGISTRY = {
+    "vessels": [
+        {"vessel_code": "VSL-001", "timezone": "Asia/Jakarta", "allowed_public_ips": ["127.0.0.2"]},
+        {"vessel_code": "VSL-003", "timezone": "Asia/Jakarta", "allowed_public_ips": ["127.0.0.3"]},
+    ],
+    "devices": [
+        {"device_external_id": "MON-1", "model": "CMS8000", "vessel_code": "VSL-001",
+         "max_msg_per_min": 120},
+        {"device_external_id": "MON-3", "model": "CMS8000", "vessel_code": "VSL-003",
+         "max_msg_per_min": 2},
+    ],
+    "measure_codes": [
+        {"source": "CONTEC_HL7", "source_code": c, "measure_code": m, "unit": u}
+        for c, m, u in [("8867-4", "HR", "/min"), ("59408-5", "SPO2", "%"),
+                        ("8480-6", "BP_SYS", "mmHg"), ("8462-4", "BP_DIA", "mmHg"),
+                        ("9279-1", "RR", "/min"), ("8310-5", "TEMP", "Cel")]
+    ],
+}  # fmt: skip
 
 
 class FakeApi:
-    """Records POST /v1/ingest/raw bodies; `status` sets the reply (200 = stored)."""
+    """GET registry and POST monitor; `status` sets the POST reply (200 = stored)."""
 
     def __init__(self) -> None:
         self.bodies: list[dict[str, Any]] = []
@@ -28,13 +48,28 @@ class FakeApi:
         api = self
 
         class Handler(BaseHTTPRequestHandler):
+            def _ok(self) -> bool:
+                return self.headers["Authorization"] == f"Bearer {KEY}"
+
+            def _reply(self, code: int, body: Any = None) -> None:
+                self.send_response(code)
+                self.end_headers()
+                if body is not None:
+                    self.wfile.write(json.dumps(body).encode())
+
+            def do_GET(self) -> None:  # noqa: N802
+                self._reply(200, {"data": REGISTRY}) if self._ok() else self._reply(401)
+
             def do_POST(self) -> None:  # noqa: N802
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                ok = self.path == "/v1/ingest/raw" and self.headers["X-Api-Key"] == KEY
-                if ok and api.status == 200:
+                if not self._ok():
+                    return self._reply(401)
+                if api.status != 200:
+                    return self._reply(api.status)
+                dup = any(b["source_event_id"] == body["source_event_id"] for b in api.bodies)
+                if not dup:
                     api.bodies.append(body)
-                self.send_response(api.status if ok else 401)
-                self.end_headers()
+                self._reply(200, {"data": {"duplicate": dup}})
 
             def log_message(self, *a: Any) -> None:
                 pass
@@ -51,116 +86,142 @@ def api() -> Iterator[FakeApi]:
     a.server.shutdown()
 
 
-def cfg(api_url: str, **kw: Any) -> IngestSettings:
-    base: dict[str, Any] = dict(api_url=api_url, api_key=KEY, api_timeout_sec=5,
-        listen_host="127.0.0.1", mllp_port=0, proxy_protocol=True, max_message_bytes=4096,
-        max_connections=5, idle_timeout_sec=5, allowed_cidrs="", log_level="INFO")  # fmt: skip
-    return IngestSettings(**(base | kw))
+def settings(api: FakeApi, tmp: Path, **kw: Any) -> Settings:
+    base: dict[str, Any] = dict(gateway_id="GW-T", api_url=api.url, api_key=KEY, api_timeout_sec=5,
+        listen_host="127.0.0.1", mllp_port=0, max_message_bytes=4096, max_connections=5,
+        idle_timeout_sec=5, registry_refresh_sec=60, clock_skew_warn_sec=300,
+        data_dir=str(tmp), log_level="INFO")  # fmt: skip
+    return Settings(**(base | kw))
 
 
-async def talk(port: int, data: bytes, acks: int) -> list[bytes]:
-    r, w = await asyncio.open_connection("127.0.0.1", port)
-    w.write(data)
-    await w.drain()
-    out = []
-    try:
-        for _ in range(acks):
-            out.append(await asyncio.wait_for(r.readuntil(END), 5))
-    except asyncio.IncompleteReadError:
-        pass  # server closed the connection
-    w.close()
-    return out
+def run(gw: Gateway, *runs: tuple[str, list[str]]) -> list[list[str]]:
+    """Each run = (client source IP, simulator args); returns the printed ACK lines per run."""
 
+    async def go() -> list[list[str]]:
+        server = await serve(gw)
+        port = str(server.sockets[0].getsockname()[1])
+        out = []
+        for ip, args in runs:
+            lines: list[str] = []
 
-def run(c: IngestSettings, data: bytes, acks: int) -> list[bytes]:
-    async def go() -> list[bytes]:
-        server = await serve(c, api_store(c))
-        try:
-            return await talk(server.sockets[0].getsockname()[1], data, acks)
-        finally:
-            server.close()
+            def sim(ip: str = ip, args: list[str] = args, lines: list[str] = lines) -> None:
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    simulator.main(["--port", port, "--source-ip", ip, *args])
+                lines.extend(out.getvalue().splitlines())
+
+            await asyncio.to_thread(sim)
+            out.append(lines)
+        server.close()
+        return out
 
     return asyncio.run(go())
 
 
-def frame(eid: str) -> bytes:
-    return START + MSG.format(eid=eid).encode() + END
+@pytest.fixture
+def gw(api: FakeApi, tmp_path: Path) -> Gateway:
+    g = Gateway(settings(api, tmp_path), Store(str(tmp_path / "q.sqlite3")))
+    g.refresh()
+    return g
 
 
-def test_store_and_resend(api: FakeApi, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level("INFO", "medevac.ingest")
-    acks = run(cfg(api.url), PROXY + frame("T-1") + frame("T-1"), 2)
-    assert [a.endswith(b"MSA|AA|T-1\r" + END) for a in acks] == [True, True]
-    assert api.bodies[0] == {
-        "source_ref": "CONTEC^BED1", "source_event_id": "T-1", "schema_version": "2.4",
-        "source_ip": "203.0.113.10", "payload_raw": MSG.format(eid="T-1"),
-    }  # fmt: skip
-    assert VITAL_LINE not in caplog.text and "SPO2" not in caplog.text  # IG-09, rule 5
-    assert "stored conn=" in caplog.text and "ip=203.0.113.10" in caplog.text
+def codes(lines: list[str]) -> list[str]:
+    return [line.split(" ", 1)[1] for line in lines]
 
 
-def test_unusable_header_is_ae_and_not_sent(api: FakeApi) -> None:
-    acks = run(cfg(api.url), PROXY + START + b"PID|1|x" + END, 1)
-    assert acks[0].endswith(b"MSA|AE|\r" + END) and api.bodies == []
+def test_gw01_valid_message_acked_queued_and_delivered(
+    gw: Gateway, api: FakeApi, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", "medevac.gateway")
+    [lines] = run(gw, ("127.0.0.2", ["--device", "MON-1"]))
+    assert codes(lines) == ["AA"]
+    assert gw.store.count("PENDING") == 1  # B8: on disk before the ACK
+    assert gw.deliver_due() == 1 and gw.store.count("DELIVERED") == 1
+    body = api.bodies[0]
+    assert (body["vessel_code"], body["device_external_id"], body["sender_ip"]) == (
+        "VSL-001", "MON-1", "127.0.0.2")  # fmt: skip
+    assert [r["measure_code"] for r in body["readings"]] == [
+        "HR", "SPO2", "BP_SYS", "BP_DIA", "RR", "TEMP"]  # fmt: skip
+    assert body["readings"][0]["measured_at"].endswith("+00:00")  # local WIB -> UTC (B10)
+    assert body["unmapped_codes"] == [] and len(body["raw_sha256"]) == 64
+    assert "8867-4^Heart" not in caplog.text and '"OBX' not in caplog.text  # rule 5
 
 
-@pytest.mark.parametrize("status", [500, 503, 422])
-def test_api_error_is_ae(api: FakeApi, status: int, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level("INFO", "medevac.ingest")
-    api.status = status
-    acks = run(cfg(api.url), PROXY + frame("T-2"), 1)
-    assert acks[0].endswith(b"MSA|AE|T-2\r" + END)
-    assert f"store_failed:HTTPError:{status}" in caplog.text and VITAL_LINE not in caplog.text
+def test_gw02_unknown_ip_is_closed(gw: Gateway) -> None:
+    [lines] = run(gw, ("127.0.0.9", ["--device", "MON-1"]))
+    assert codes(lines) == ["closed"] and gw.store.count("PENDING") == 0
 
 
-def test_api_down_or_wrong_key_is_ae(api: FakeApi) -> None:
-    assert run(cfg("http://127.0.0.1:1"), PROXY + frame("T-5"), 1)[0].endswith(
-        b"MSA|AE|T-5\r" + END
-    )
-    assert run(cfg(api.url, api_key="wrong"), PROXY + frame("T-5"), 1)[0].endswith(
-        b"MSA|AE|T-5\r" + END
-    )
+def test_gw03_unknown_device_ar_and_kept_for_review(gw: Gateway) -> None:
+    [lines] = run(gw, ("127.0.0.2", ["--device", "MON-X"]))
+    assert codes(lines) == ["AR Perangkat tidak terdaftar"]
+    assert gw.store.count("UNKNOWN_DEVICE") == 1 and gw.store.count("PENDING") == 0
 
 
-@pytest.mark.parametrize(
-    ("kw", "data"),
-    [
-        ({}, frame("T-3")),  # no PROXY header (IG-13)
-        ({}, b"PROXY TCP4 nope 10.0.0.2 1 2\r\n" + frame("T-3")),
-        ({"allowed_cidrs": "198.51.100.0/24"}, PROXY + frame("T-3")),  # IG-04
-        ({"max_message_bytes": 64}, PROXY + frame("T-3")),  # IG-02
-        ({}, b"PROXY UNKNOWN\r\n" + frame("T-3")),  # healthcheck probe
-    ],
-)
-def test_rejected_connections(api: FakeApi, kw: dict[str, Any], data: bytes) -> None:
-    assert run(cfg(api.url, **kw), data, 1) == []
-    assert api.bodies == []
+def test_gw04_device_from_other_vessel_ip(gw: Gateway, caplog: pytest.LogCaptureFixture) -> None:
+    [lines] = run(gw, ("127.0.0.3", ["--device", "MON-1"]))
+    assert codes(lines) == ["AR Perangkat tidak terdaftar untuk IP pengirim"]
+    assert "DEVICE_IP_MISMATCH" in caplog.text and gw.store.count("PENDING") == 0
 
 
-def test_no_proxy_mode_uses_peer_ip(api: FakeApi) -> None:
-    acks = run(cfg(api.url, proxy_protocol=False), frame("T-4"), 1)
-    assert acks[0].endswith(b"MSA|AA|T-4\r" + END)
-    assert api.bodies[0]["source_ip"] == "127.0.0.1"
+def test_gw05_resend_is_aa_and_api_dedups(gw: Gateway, api: FakeApi) -> None:
+    [lines] = run(gw, ("127.0.0.2", ["--device", "MON-1", "--resend"]))
+    assert codes(lines) == ["AA", "AA"]
+    gw.deliver_due()
+    assert len(api.bodies) == 1 and gw.store.count("DELIVERED") == 2
 
 
-def test_simulator_scenarios(api: FakeApi) -> None:
-    """IM-02 through a real listener: normal, resend, late, cut frame (nothing sent)."""
-    from gateway import simulator
+def test_gw06_missing_msh10_is_ae(gw: Gateway) -> None:
+    [lines] = run(gw, ("127.0.0.2", ["--device", "MON-1", "--no-msh10"]))
+    assert codes(lines) == ["AE Pesan tidak memiliki MSH-10"]
+    assert gw.store.count("PENDING") == 0
 
-    async def go() -> list[int]:
-        c = cfg(api.url)
-        server = await serve(c, api_store(c))
-        port = str(server.sockets[0].getsockname()[1])
-        base = ["--port", port, "--device", "CONTEC-SIMTEST", "--proxy-ip", "203.0.113.7"]
-        codes = [
-            await asyncio.to_thread(simulator.main, base + ["--count", "2", "--every", "0"]),
-            await asyncio.to_thread(simulator.main, base + ["--resend", "--late", "600"]),
-            await asyncio.to_thread(simulator.main, base + ["--cut"]),
-        ]
-        server.close()
-        return codes
 
-    assert asyncio.run(go()) == [0, 0, 0]
-    assert len(api.bodies) == 4  # 2 + resend twice (API dedups); cut frame never sent
-    assert {b["source_ref"] for b in api.bodies} == {"CONTEC-SIMTEST^SIM"}
-    assert len({b["source_event_id"] for b in api.bodies}) == 3
+def test_gw07_oversize_closes(gw: Gateway) -> None:
+    [lines] = run(gw, ("127.0.0.2", ["--oversize", "10000"]))
+    assert lines == ["oversize: closed"]
+
+
+def test_gw08_api_down_then_up(gw: Gateway, api: FakeApi) -> None:
+    run(gw, ("127.0.0.2", ["--device", "MON-1", "--count", "3", "--every", "0"]))
+    api.status = 503
+    gw.deliver_due()
+    assert gw.store.count("PENDING") == 3 and api.bodies == []
+    api.status = 200
+    gw.store.db.execute("UPDATE messages SET next_at = 0")  # skip the backoff wait
+    gw.deliver_due()
+    assert gw.store.count("DELIVERED") == 3 and len(api.bodies) == 3
+
+
+def test_api_422_is_not_retried(gw: Gateway, api: FakeApi) -> None:
+    run(gw, ("127.0.0.2", ["--device", "MON-1"]))
+    api.status = 422
+    gw.deliver_due()
+    assert gw.store.count("FAILED") == 1
+
+
+def test_gw09_unmapped_code_still_accepted(gw: Gateway, api: FakeApi) -> None:
+    [lines] = run(gw, ("127.0.0.2", ["--device", "MON-1", "--unmapped"]))
+    assert codes(lines) == ["AA"]
+    gw.deliver_due()
+    assert api.bodies[0]["unmapped_codes"] == ["99999-9"] and len(api.bodies[0]["readings"]) == 6
+
+
+def test_gw10_clock_skew_flagged(gw: Gateway, caplog: pytest.LogCaptureFixture) -> None:
+    [lines] = run(gw, ("127.0.0.2", ["--device", "MON-1", "--skew", "1200"]))
+    assert codes(lines) == ["AA"] and "CLOCK_SKEW" in caplog.text
+
+
+def test_rate_limit(gw: Gateway) -> None:
+    [lines] = run(gw, ("127.0.0.3", ["--device", "MON-3", "--count", "3", "--every", "0"]))
+    assert codes(lines) == ["AA", "AA", "AR Batas frekuensi pesan terlampaui"]
+
+
+def test_queue_survives_restart(api: FakeApi, tmp_path: Path) -> None:
+    """Accepted while the API was down, the gateway restarts, the message still goes out."""
+    g1 = Gateway(settings(api, tmp_path), Store(str(tmp_path / "q.sqlite3")))
+    g1.refresh()
+    run(g1, ("127.0.0.2", ["--device", "MON-1"]))
+    g1.store.db.close()
+    g2 = Gateway(settings(api, tmp_path), Store(str(tmp_path / "q.sqlite3")))  # registry from cache
+    assert g2.reg is not None and g2.deliver_due() == 1 and len(api.bodies) == 1
