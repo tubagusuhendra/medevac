@@ -169,6 +169,7 @@ Catatan langkah 6:
 | 10 Des | Gateway tanpa DB: pesan mentah dikirim ke API `POST /v1/ingest/raw` (API key gateway), API menyimpan ke `ingest_events`, ACK `AA` setelah API 2xx. Role `ingest_writer` dan network ke DB dihapus. |
 | 10 Des | Kode gateway di folder `medevac-gateway/` (project + image sendiri); migrasi `ingest_events` dan worker tetap di `medevac-backend`. |
 | 11 Des | Spec Gateway Contec (`docs/specs/GATEWAY_CONTEC.md`) menggantikan desain 10 Des: MLLP tanpa enkripsi + firewall IP kapal, gateway cek IP + MSH-4 dan menyimpan antrean lokal, parsing di gateway. Penyimpangan disepakati: kode status Inggris, `BP_SYS/BP_DIA`, dedup per monitor, registry tanpa salinan kapal/zona waktu, path berbasis kasus. |
+| 11 Des | Pembaruan layar vital lewat SSE (PostgreSQL `LISTEN/NOTIFY`, tanpa broker baru); event tanpa data, layar memuat ulang lewat endpoint yang diaudit; polling tetap sebagai cadangan. Pratinjau monitor yang belum dikonfirmasi hanya untuk Site Medic. |
 | 10 Des | Auth device = mTLS di Nginx (D-11); sampai vendor konfirmasi, auth menyusul dengan kontrol pengganti (firewall IP kapal, device + IP terdaftar, data masuk RME hanya saat sesi terkonfirmasi + perekaman berjalan). |
 
 ## Hutang / belum
