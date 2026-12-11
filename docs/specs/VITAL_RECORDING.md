@@ -356,7 +356,7 @@ Keputusan client (12 Des 2026), dasar `docs/device_recording.pdf`:
 - **Satu port** listener untuk semua monitor.
 - IP monitor bisa berubah (dinamis); IP **didaftarkan di master device** dan bisa diganti Admin kapan saja.
 
-> **Digantikan sebagian oleh `docs/INGEST_GATEWAY.md` (10 Des 2026), yang menang bila bertentangan.** Monitor kirim lewat internet dengan TLS ke Nginx stream, lalu Ingest Gateway terpisah (tanpa DB, simpan lewat `POST /v1/ingest/raw` ke `ingest_events`), lalu worker ke `monitor_readings`. Yang berubah: HL7-01 (env `INGEST_*`), HL7-03/04 (`ip_address` tetap, sebagai pengecekan + cadangan identitas; identitas utama dari header pesan), HL7-07 (gateway hanya simpan mentah), HL7-09 (internet + TLS, VPN tidak wajib), VR-18/19. Detail dan ID IG/IW/IS/IM ada di dokumen itu.
+> **Digantikan oleh `docs/specs/GATEWAY_CONTEC.md` (11 Des 2026), yang menang bila bertentangan.** Monitor mengirim MLLP (tanpa enkripsi, dibatasi firewall ke IP kapal) ke Gateway MEDSA; gateway mengenali kapal dari IP publik statis dan monitor dari MSH-4 (`gateway_vessel_ips`, `gateway_devices`, bukan `devices.ip_address`), menyimpan di antrean lokal, lalu meneruskan JSON ke `POST /v1/ingest/monitor` → `monitor_readings`. HL7-01..09, HL7-UAT, dan VR-17..19 di bawah hanya catatan sejarah.
 
 | ID | Requirement |
 | --- | --- |

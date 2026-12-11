@@ -1,26 +1,24 @@
-# Deploy Ingest Gateway di server staging
+# Deploy Gateway Contec di server staging
 
-Gateway menerima data monitor Contec (HL7/MLLP di dalam TLS) dan meneruskannya ke API. Desain: `docs/INGEST_GATEWAY.md`.
-Panduan ini untuk **server staging yang sudah menjalankan aplikasi** (`deploy/README.md` + `deploy/HTTPS.md`, mis.
-`103-54-170-156.sslip.io`). Hanya data sintetis (CLAUDE.md aturan 13).
+Gateway menerima HL7 (MLLP, tanpa enkripsi) dari monitor Contec, memeriksa IP kapal dan ID monitor, membalas ACK,
+menyimpan pesan di antrean lokal, lalu meneruskannya ke API. Spesifikasi: `docs/specs/GATEWAY_CONTEC.md`.
+Panduan ini untuk **server staging yang sudah menjalankan aplikasi** (`deploy/README.md`) di `/opt/medevac`.
+Hanya data sintetis (CLAUDE.md aturan 13).
 
 ```
-device / simulator ──TLS :6661──> nginx (stream) ──PROXY v1──> ingest ──HTTP──> api ──> db
-                     stack medsa-ingest (folder ini)                stack medevac (root repo)
-                     network ingest_internal         network medsa_ingest_net (api + ingest saja)
+monitor (kapal) ──MLLP :2575──> gateway ──HTTP + token──> api ──> db
+                  stack medsa-ingest (folder ini)   stack medevac (root repo)
+                  network medsa_ingest_net (hanya api + gateway)
 ```
 
-Gateway tidak punya akses DB. Port publik hanya `INGEST_TLS_PORT`; Caddy tidak dipakai (bukan HTTP).
+Gateway tidak punya akses DB. Satu-satunya port publik: `INGEST_MLLP_PORT` (default 2575), yang **harus** dibatasi
+firewall ke IP publik kapal (spec A2). Pesan HL7 lewat internet tanpa enkripsi: butuh persetujuan tim keamanan
+Pertamina sebelum dipakai dengan data nyata (spec, pertanyaan terbuka 6).
 
-## 0. Prasyarat
-
-- Stack aplikasi jalan dan sehat: `docker compose ps` dari root repo.
-- Kode dari branch yang berisi gateway (`feat/ingest-gateway`, atau `main` setelah di-merge).
-- Port TLS ingest (default `6661/tcp`) bisa dibuka di firewall provider.
-
-Semua perintah dijalankan di server, dari **root repo**. Singkatan yang dipakai di bawah:
+Semua perintah dijalankan di server dari `/opt/medevac`. Singkatan:
 
 ```bash
+cd /opt/medevac
 IC="docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env"
 ```
 
@@ -28,239 +26,157 @@ IC="docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/
 
 ```bash
 git fetch && git switch feat/ingest-gateway && git pull
-docker compose up -d --build        # migrasi 015 (ingest_events) + api ikut network medsa_ingest_net
+docker compose up -d --build        # migrasi 015 + api ikut network medsa_ingest_net
+docker compose restart web          # sekali, untuk image web lama (sebelum perbaikan resolver)
 docker compose ps                   # api healthy
-docker network ls | grep medsa_ingest_net
 ```
 
-`up -d` membuat ulang container yang berubah (api, worker). Data aman di volume.
+Server yang pernah menjalankan versi gateway sebelumnya (TLS, `ingest_events` mentah) harus mengulang migrasi 015
+**sekali**, karena skemanya berubah. Hanya menghapus data `ingest_events` sintetis:
 
-## 2. API key gateway
+```bash
+docker compose run --rm api alembic downgrade 014
+docker compose run --rm api alembic upgrade head
+$IC down                            # stack gateway lama (nginx + ingest), bila ada
+```
 
-Gateway memakai key yang sama dengan `GATEWAY_API_KEY_SHA256` di `.env` aplikasi (hanya SHA-256 yang disimpan di sana).
-`deploy/setup.sh` mencetak key aslinya sekali saat instalasi. Bila key itu tidak tersimpan, buat baru:
+## 2. Data registrasi (kapal, IP, monitor)
+
+Gateway hanya menerima pesan dari IP kapal yang terdaftar dan monitor yang terdaftar (spec A3, A4). Layar Admin
+"Integrasi perangkat" belum ada; untuk staging isi lewat seed:
+
+```bash
+bash deploy/seed.sh                 # aman diulang: mengisi gateway_vessels, IP, dan gateway_devices
+```
+
+Hasilnya: kapal `VSL-00N` mendapat IP contoh `203.0.113.4N`, monitor `VSL-00N-MONITOR` terdaftar di kapalnya.
+
+Untuk uji dari laptop atau kapal sungguhan, tambahkan **IP publik pengirim** ke salah satu kapal:
+
+```bash
+curl -4 -s ifconfig.me; echo        # jalankan di LAPTOP/lokasi pengirim, bukan di server
+bash deploy/psql.sh -c "INSERT INTO gateway_vessel_ips (ip, vessel_id) SELECT '<IP-PENGIRIM>', id FROM vessels WHERE code = 'VSL-003'"
+```
+
+Satu IP hanya boleh milik satu kapal. Monitor yang boleh mengirim dari IP itu: monitor yang terpasang di kapal
+tersebut (`VSL-003-MONITOR`).
+
+## 3. Token gateway
+
+Gateway memakai token yang sama dengan `GATEWAY_API_KEY_SHA256` di `.env` aplikasi (di sana hanya SHA-256-nya).
+Buat pasangan baru bila token asli tidak tersimpan:
 
 ```bash
 KEY=$(openssl rand -hex 32)
 sed -i "s|^GATEWAY_API_KEY_SHA256=.*|GATEWAY_API_KEY_SHA256=$(printf %s "$KEY" | sha256sum | cut -d' ' -f1)|" .env
-docker compose up -d api worker     # env baru terbaca setelah container dibuat ulang
-echo "$KEY"                         # dipakai di langkah 3; simulate_monitor.py juga harus pakai key ini
+docker compose up -d api worker
+echo "$KEY"                         # dipakai di langkah 4
 ```
 
-## 3. Konfigurasi `deploy/ingest/.env`
+Nilai `GATEWAY_API_KEY_SHA256` (hash) dan `INGEST_API_KEY` (token asli) memang berbeda.
+
+## 4. Konfigurasi `deploy/ingest/.env`
 
 ```bash
 cp deploy/ingest/.env.example deploy/ingest/.env
 chmod 600 deploy/ingest/.env
-nano deploy/ingest/.env
+nano deploy/ingest/.env             # INGEST_API_KEY = token dari langkah 3
 ```
 
 | Variabel | Staging |
 | --- | --- |
-| `INGEST_API_KEY` | key dari langkah 2 |
-| `INGEST_API_URL` | `http://api:8000` (biarkan: satu server, lewat `medsa_ingest_net`) |
-| `INGEST_TLS_PORT` | `6661` (atau port yang diminta vendor) |
-| `INGEST_ALLOWED_CIDRS` | kosong saat uji dengan simulator; isi IP publik kapal/kantor saat uji monitor asli |
+| `INGEST_API_KEY` | token dari langkah 3 |
+| `INGEST_API_URL` | `http://api:8000` (biarkan) |
+| `INGEST_MLLP_PORT` | `2575`, atau port yang disepakati dengan tim jaringan |
 
 Sisanya biarkan default.
 
-## 4. Sertifikat TLS
+## 5. Firewall
 
-Nginx membaca dua file di `deploy/ingest/certs/` (tidak masuk git): `fullchain.pem` (sertifikat) dan `privkey.pem`
-(kunci privat). Pilih **satu** cara di bawah.
+Buka port hanya untuk IP kapal (dan IP uji). Docker mem-publish port **melewati ufw**, jadi batasi di firewall panel
+provider (Security Group), bukan ufw:
 
-Isi dulu dua variabel ini di shell. Keduanya dipakai di pilihan A **dan** B:
+| Aturan | Isi |
+| --- | --- |
+| Protokol / port | TCP `2575` |
+| Sumber | IP publik kapal dan IP uji dari langkah 2, satu per satu (bukan `0.0.0.0/0`) |
 
-```bash
-H=103-54-170-156.sslip.io      # hostname server, sama dengan yang dipakai aplikasi di Caddy
-IP=103.54.170.156              # IP publik server (hanya dipakai pilihan A)
-```
-
-| | Pilihan A: self-signed | Pilihan B: salin dari Caddy |
-| --- | --- | --- |
-| Dipercaya oleh | hanya klien yang diberi file `fullchain.pem` (`--cafile`) | semua klien dengan CA publik bawaan (Let's Encrypt) |
-| Cocok untuk | uji simulator; monitor yang bisa upload CA sendiri | monitor yang hanya percaya CA publik |
-| Device menuju IP, bukan hostname | bisa (IP ada di SAN) | **tidak bisa** (Let's Encrypt tidak menerbitkan sertifikat untuk IP) |
-| Perpanjangan | 365 hari, manual | ikut Caddy (~60 hari), tapi salinan harus diulang manual |
-
-### Pilihan A: self-signed
-
-```bash
-openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=$H" \
-  -addext "subjectAltName=DNS:$H,IP:$IP" \
-  -keyout deploy/ingest/certs/privkey.pem -out deploy/ingest/certs/fullchain.pem
-```
-
-### Pilihan B: salin sertifikat Let's Encrypt milik Caddy
-
-Caddy sudah punya sertifikat untuk `$H` (dari `deploy/HTTPS.md`). Sertifikat berlaku per hostname, bukan per port, jadi
-bisa dipakai juga untuk port `6661`. Caddy menyimpannya di folder bernama sama dengan hostname:
-
-1. Cari folder sertifikat. `sudo sh -c` wajib: folder Caddy hanya bisa dibaca root, jadi pola `*` harus diurai oleh
-   root, bukan oleh shell Anda.
-
-   ```bash
-   D=$(sudo sh -c "ls -d /var/lib/caddy/.local/share/caddy/certificates/*/$H")
-   echo "$D"
-   # contoh: /var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/103-54-170-156.sslip.io
-   ```
-
-2. Bila `echo` kosong, cari di seluruh disk (Caddy bisa menyimpan di lokasi lain, mis. `/root/.local/share/caddy`):
-
-   ```bash
-   sudo find / -name "$H.crt" -not -path "/proc/*" 2>/dev/null
-   D=<folder dari hasil find, tanpa nama file>
-   ```
-
-   Masih kosong: Caddy belum punya sertifikat untuk `$H`. Cek
-   `sudo journalctl -u caddy --no-pager | grep -i "certificate obtained"` dan selesaikan `deploy/HTTPS.md` dulu.
-
-3. Salin:
-
-   ```bash
-   sudo cp "$D/$H.crt" deploy/ingest/certs/fullchain.pem
-   sudo cp "$D/$H.key" deploy/ingest/certs/privkey.pem
-   ```
-
-File salinan milik root dengan mode `600`. Tidak masalah, karena nginx di container membacanya sebagai root.
-
-#### Perpanjang salinan (pilihan B, tiap ~60 hari)
-
-> Hanya setelah stack gateway berjalan (langkah 6). Saat pemasangan pertama **lewati** bagian ini dan lanjut ke
-> "Cek hasil", lalu langkah 5.
-
-Caddy memperbarui sertifikatnya sendiri, tetapi file di `deploy/ingest/certs/` tetap yang lama. Jalankan dari root repo
-(`/opt/medevac`):
-
-1. Lihat kapan salinan kedaluwarsa:
-
-   ```bash
-   sudo openssl x509 -enddate -noout -in deploy/ingest/certs/fullchain.pem
-   ```
-
-2. Isi lagi variabel hostname (shell baru tidak mengingatnya):
-
-   ```bash
-   H=103-54-170-156.sslip.io
-   D=$(sudo sh -c "ls -d /var/lib/caddy/.local/share/caddy/certificates/*/$H")
-   echo "$D"      # kosong? pakai folder yang sama dengan saat pertama memasang (hasil find)
-   ```
-
-3. Salin sertifikat terbaru dari Caddy:
-
-   ```bash
-   sudo cp "$D/$H.crt" deploy/ingest/certs/fullchain.pem
-   sudo cp "$D/$H.key" deploy/ingest/certs/privkey.pem
-   ```
-
-4. Muat ulang nginx **gateway** (service `nginx` di stack ini, bukan `web` milik aplikasi), tanpa memutus koneksi:
-
-   ```bash
-   docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env exec nginx nginx -s reload
-   ```
-
-   `service "nginx" is not running`: stack belum jalan atau nginx berhenti. Cek
-   `docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env ps -a` dan tabel "Masalah umum saat start" di langkah 7.
-
-5. Pastikan tanggal sudah baru, di file **dan** di port yang dilayani:
-
-   ```bash
-   sudo openssl x509 -enddate -noout -in deploy/ingest/certs/fullchain.pem
-   echo | openssl s_client -connect "$H:6661" -servername "$H" 2>/dev/null | openssl x509 -noout -enddate
-   ```
-
-   Kedua tanggal harus sama dan lebih baru dari langkah 1.
-
-### Cek hasil (A atau B)
-
-```bash
-sudo openssl x509 -noout -subject -ext subjectAltName -enddate -in deploy/ingest/certs/fullchain.pem
-# subject dan SAN harus berisi $H (pilihan A juga IP)
-```
-
-## 5. Buka port
-
-```bash
-sudo ufw allow 6661/tcp
-```
-
-Buka juga `6661/tcp` di firewall/Security Group panel provider. Docker mem-publish port melewati ufw, jadi pembatasan IP
-yang pasti ada di `INGEST_ALLOWED_CIDRS` atau firewall provider, bukan ufw.
+Gateway juga menolak IP yang tidak terdaftar (koneksi langsung ditutup), tapi firewall tetap wajib.
 
 ## 6. Jalankan
 
 ```bash
 $IC up -d --build
-$IC ps                                # ingest (healthy), nginx (Up)
-$IC logs --tail 20 ingest             # "ingest listening port=2575 proxy_protocol=True"
+$IC ps                              # gateway Up (healthy), port 0.0.0.0:2575->2575
+$IC logs --tail 20 gateway          # event LISTENING, tanpa REGISTRY_REFRESH_FAILED
 ```
 
-`ingest` baru healthy bila port listen **dan** `GET /health` API terjangkau; nginx menunggu ingest healthy.
+`healthy` berarti port terbuka dan API terjangkau.
 
 ## 7. Verifikasi
 
-**Dari server**, lewati nginx, cek jalur ingest ke API:
-
-```bash
-$IC exec ingest python -m gateway.simulator --port 2575 --proxy-ip 203.0.113.10 --count 2 --resend
-# 4 baris "SIM-... AA"
-```
-
-**Dari laptop**, lewat internet + TLS (butuh `uv`; `--cafile` hanya untuk self-signed, salin dulu `fullchain.pem`):
+Dari **laptop** yang IP publiknya sudah didaftarkan di langkah 2 (butuh `uv` dan clone repo):
 
 ```bash
 cd medevac-gateway
-uv run python -m gateway.simulator --tls --cafile fullchain.pem --host 103-54-170-156.sslip.io --port 6661 --count 3
-openssl s_client -connect 103-54-170-156.sslip.io:6661 -tls1_1 </dev/null   # harus gagal (IS-09)
+S="uv run python -m gateway.simulator --host 103-54-170-156.sslip.io --port 2575"
+$S --device VSL-003-MONITOR --count 3 --resend   # 6 baris AA (3 pesan x 2 kiriman)
+$S --device VSL-001-MONITOR                      # AR Perangkat tidak terdaftar untuk IP pengirim
+$S --device CMS-TIDAK-ADA                        # AR Perangkat tidak terdaftar
+$S --device VSL-003-MONITOR --no-msh10           # AE Pesan tidak memiliki MSH-10
 ```
 
-**Hasil di database:**
+Di server:
 
 ```bash
-bash deploy/psql.sh -c "select source_ref, host(source_ip), status, received_at from ingest_events order by received_at desc limit 10"
+bash deploy/psql.sh -c "select d.external_id, e.source_event_id, host(e.sender_ip), (select count(*) from monitor_readings r where r.ingest_event_id = e.id) as nilai from ingest_events e join devices d on d.id = e.device_id order by e.received_at desc limit 5"
 ```
 
-`source_ip` harus IP publik laptop/kapal, bukan IP container. Kirim ulang tidak menambah baris.
+Hasil yang benar: 3 baris (kiriman ulang tidak menambah baris), `sender_ip` = IP publik laptop, `nilai` = 6.
 
-| Gejala | Arti |
+| Gejala di simulator | Arti |
 | --- | --- |
-| Semua `AA`, baris ada | Lulus |
-| `AE` | API tidak menyimpan. Lihat `$IC logs ingest`: `store_failed:HTTPError:401` = `INGEST_API_KEY` tidak cocok dengan `GATEWAY_API_KEY_SHA256` (atau `api` belum dibuat ulang setelah `.env` diubah); `:404` = image `api` belum berisi `/v1/ingest/raw`, `docker compose up -d --build api`; `URLError` / `TimeoutError` = api mati atau tidak satu network |
-| `closed` tanpa ACK | Ditolak: tanpa TLS, IP di luar `INGEST_ALLOWED_CIDRS`, pesan > `INGEST_MAX_MESSAGE_BYTES` |
-| Timeout dari laptop | Port 6661 belum terbuka di firewall provider |
-| Error sertifikat di simulator | `--cafile` salah atau hostname tidak ada di SAN |
+| `AA` | Diterima dan tersimpan di antrean; masuk DB beberapa detik kemudian |
+| `AR Perangkat tidak terdaftar untuk IP pengirim` | Monitor terdaftar di kapal lain dari IP ini |
+| `AR Perangkat tidak terdaftar` | MSH-4 tidak ada di registry |
+| `AR Batas frekuensi pesan terlampaui` | Lebih dari `max_msg_per_min` per menit |
+| `AE ...` | Pesan rusak, bukan ORU^R01, atau tanpa MSH-10 |
+| `closed` tanpa ACK | IP pengirim tidak terdaftar, atau pesan > `INGEST_MAX_MESSAGE_BYTES` |
+| Timeout | Port belum dibuka di firewall provider |
 
-### Masalah umum saat start
+`AA` tapi baris tidak muncul di DB: lihat `$IC logs gateway`.
 
-| Gejala (`$IC ps -a`, `$IC logs ingest nginx`) | Penyebab dan perbaikan |
+| Event di log | Arti dan perbaikan |
 | --- | --- |
-| `nginx` tidak ada / `Created`, `ingest` `unhealthy` | nginx menunggu ingest sehat. Ingest tidak menjangkau API: jalankan `docker compose up -d` di root (api ikut `medsa_ingest_net`), cek `INGEST_API_URL=http://api:8000` |
-| `network medsa_ingest_net ... not found` | Stack aplikasi belum diperbarui: `docker compose up -d` di root dulu |
-| `nginx` `Exited`, log `cannot load certificate` | File di `deploy/ingest/certs/` tidak ada atau nama salah (harus `fullchain.pem` dan `privkey.pem`) |
-| `nginx` `Exited`, log `bind() ... address already in use` | Port `INGEST_TLS_PORT` dipakai proses lain: `sudo ss -ltnp \| grep 6661` |
+| `DELIVERY_RETRY` `HTTPError:401` | Token salah: ulangi langkah 3-4, lalu `$IC up -d` |
+| `DELIVERY_RETRY` `URLError` | API mati atau tidak satu network: `docker compose up -d` di root |
+| `DELIVERY_REJECTED` `HTTPError:422` | API menolak isi (mis. monitor tidak terpasang di kapal itu pada waktu ukur); tidak dikirim ulang |
+| `REGISTRY_REFRESH_FAILED` | Gateway tidak bisa mengambil registry; pakai salinan terakhir di volume |
+| `UNKNOWN_SENDER_IP` | Koneksi dari IP yang tidak terdaftar (langkah 2) |
+| `CLOCK_SKEW` | Jam monitor berbeda > 5 menit dari server (GW-10) |
 
-Catatan: nginx gateway **bukan** nginx `web` aplikasi. `web` melayani HTTP di belakang Caddy; nginx gateway melayani
-TCP/TLS (modul `stream`) di port 6661 untuk monitor. Keduanya sengaja terpisah.
+Pesan yang `AA` tidak hilang walaupun API mati atau gateway restart: tersimpan di volume `gatewaydata` dan dikirim
+ulang otomatis.
 
 ## 8. Uji monitor Contec asli
 
-1. Isi `INGEST_ALLOWED_CIDRS` dengan IP publik lokasi monitor, lalu `$IC up -d`.
-2. Di setting monitor: tujuan = hostname (atau IP) server, port `6661`, TLS aktif. `TODO(VENDOR)`: CA yang dipercaya,
-   apakah monitor mendukung TLS sama sekali.
-3. Pantau `$IC logs -f ingest`; tiap pesan muncul `stored ... source_ref=<MSH-3^MSH-4> event=<MSH-10>`.
-4. Ambil sampel pesan untuk mapping worker (tugas 6): `payload_raw` berisi data pasien, jadi hanya dengan simulator
-   pasien/data sintetis.
-
-Data di `ingest_events` belum masuk RME; worker yang memprosesnya belum dibangun (menunggu sampel vendor).
+1. Daftarkan IP publik kapal/lokasi uji (langkah 2) dan buka firewall untuk IP itu (langkah 5).
+2. Daftarkan monitornya: `devices.external_id` harus sama persis dengan isi MSH-4 yang dikirim monitor, lalu
+   `gateway_devices` dan `device_assignments` ke kapal itu. `TODO(VENDOR)`: isi MSH-4 Contec.
+3. Di menu jaringan monitor: IP server HL7 = IP publik server, port = `INGEST_MLLP_PORT`. Jangan isi identitas pasien
+   di monitor.
+4. Pantau `$IC logs -f gateway`: tiap pesan muncul `ACCEPTED` lalu `DELIVERED`.
+5. Kode parameter Contec yang belum dipetakan tercatat di `ingest_events.unmapped_codes`; tambahkan ke
+   `measure_code_map` setelah ada dokumen HL7 resmi Contec.
 
 ## Operasi
 
 | Tugas | Perintah |
 | --- | --- |
 | Update | `git pull && docker compose up -d --build && $IC up -d --build` |
-| Log | `$IC logs -f ingest` (pesan) / `$IC logs -f nginx` (koneksi TLS) |
-| Ganti sertifikat | salin file baru ke `certs/`, lalu `$IC exec nginx nginx -s reload` |
-| Ganti key | langkah 2, isi `INGEST_API_KEY`, lalu `$IC up -d` |
-| Hentikan | `$IC down` (aplikasi tidak terpengaruh) |
+| Log | `$IC logs -f gateway` |
+| Antrean belum terkirim | `$IC exec gateway python -c "from gateway.store import Store; s=Store('/data/queue.sqlite3'); print({k: s.count(k) for k in ('PENDING','DELIVERED','FAILED','UNKNOWN_DEVICE')})"` |
+| Ganti token | langkah 3-4, lalu `$IC up -d` |
+| Hentikan | `$IC down` (antrean tetap di volume; `down -v` menghapusnya) |
 
-Log tidak pernah berisi isi pesan (data pasien); hanya koneksi, IP, `source_ref`, dan MSH-10.
+Log tidak pernah berisi isi pesan HL7 atau nilai vital; hanya event, IP, ID monitor, dan MSH-10.

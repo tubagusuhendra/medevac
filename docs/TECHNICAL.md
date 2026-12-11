@@ -35,7 +35,7 @@ Versi persis dikunci di `uv.lock` dan `package-lock.json`.
 
 Deploy: Caddy (TLS, host) → nginx container (SPA + proxy `/v1`, header keamanan) → API → PostgreSQL + MinIO (lampiran).
 Semua lingkungan yang dipakai Site Medic wajib HTTPS (Geolocation API). Diagram dan per-lingkungan: `deploy/README.md` §Arsitektur.
-Data perangkat (Contec HL7, GPS): stack terpisah `medsa-ingest` (Nginx stream TLS → Ingest Gateway tanpa DB → `POST /v1/ingest/raw` → `ingest_events`) → worker. Desain, env `INGEST_*`, deploy: `docs/INGEST_GATEWAY.md`.
+Data perangkat (Contec HL7): stack terpisah `medsa-ingest` (gateway MLLP tanpa DB → `POST /v1/ingest/monitor` → `ingest_events` + `monitor_readings`). Spec: `docs/specs/GATEWAY_CONTEC.md`; ringkasan di §Gateway Contec; deploy: `deploy/ingest/README.md`.
 
 ### Struktur backend
 
@@ -451,7 +451,13 @@ Migrasi `013`: `monitor_sessions`, `vital_recordings`, `observations.recording_i
 
 Status `RUNNING` → `COMPLETED` (sistem, `planned_end_at`) / `STOPPED` (user + alasan, atau `AUTO_STOP` saat sesi diakhiri). Penutupan otomatis sementara dijalankan saat panel dibaca atau aksi rekam (`close_expired`), sampai job perekaman (VR-06) ada. Satu `RUNNING` per pasien dan per sesi monitor dijaga index unik parsial; dua klik Mulai bersamaan = satu 201, satu 409.
 
-**Pesan mentah (migrasi `015`).** Ingest Gateway mengirim `POST /ingest/raw` (key yang sama) → `ingest_events` (dedup `source_ref` + `source_event_id`, `stored: false` = kiriman ulang); diproses worker (`docs/INGEST_GATEWAY.md`).
+### Gateway Contec (`medevac-gateway/`, `app/api/v1/gateway.py`, `docs/specs/GATEWAY_CONTEC.md`)
+
+Gateway (project terpisah, tanpa DB, hanya `pydantic-settings`) menerima MLLP di `INGEST_MLLP_PORT`, memeriksa IP pengirim → kapal (`gateway_vessel_ips`), MSH-4 → monitor (`gateway_devices` + `devices.external_id`), kecocokan kapal, dan batas frekuensi; membalas `AA`/`AE`/`AR` dengan alasan; menyimpan pesan di SQLite (volume `/data`) **sebelum** `AA`; lalu mengubah OBX ke JSON (`measure_code_map`, waktu lokal kapal → UTC) dan mengirim `POST /v1/ingest/monitor` (Bearer token = key gateway yang sama) dengan backoff. Registry diambil dari `GET /v1/ingest/registry` tiap `INGEST_REGISTRY_REFRESH_SEC` dan disalin ke volume.
+
+API (`gateway_service.ingest`): dedup `(device_id, source_event_id)` → `duplicate: true`; penempatan alat pada **waktu ukur** harus di kapal pengirim (`DEVICE_VESSEL_MISMATCH`); simpan `ingest_events` + `monitor_readings` (`ingest_event_id`); balas sesi monitor aktif.
+
+Penyimpangan dari spec (disepakati 11 Des): kode status Inggris (`ACTIVE`/`INACTIVE`, `RECEIVED`, `UNKNOWN_DEVICE`); `BP_SYS`/`BP_DIA` dipertahankan (spec `NIBP_*`); zona waktu dan kapal saat ini dari `vessels`/`device_assignments`, bukan salinan; dedup per monitor; path tetap berbasis kasus; HTTP di network internal satu server. Belum: layar Admin "Integrasi perangkat" / "Tinjauan data perangkat" (G6), Assessment 5 keadaan + `import-monitor` (G7).
 
 **Data monitor dan job (VR-00, VR-06, migrasi `014`).** Gateway mengirim `POST /ingest/monitor-readings` (header `X-Api-Key`; server menyimpan hanya `GATEWAY_API_KEY_SHA256`) ke `monitor_readings` (staging, append-only, unik per alat + `source_event_id` + kode ukur). Worker `python -m app.worker` (`make worker`, service `worker` di compose, satu instance) tiap `VITAL_RECORDING_INTERVAL_SECONDS`: salin nilai terakhir per kode ukur per interval ke `observations` (`ON CONFLICT DO NOTHING` pada `(recording_id, measure_code, bucket_start)`), hitung `points_recorded`/`gap_intervals` (interval yang belum selesai tidak dihitung celah), tutup yang lewat `planned_end_at`, dan proses ulang perekaman yang berakhir < 30 menit lalu untuk kiriman terlambat. `observations` append-only (trigger). Simulator: `python simulate_monitor.py <external_id> --offline 3-5 --resend --late 30`.
 

@@ -37,7 +37,7 @@ PR berikutnya: `feat/vital-recording` → `main` (merge commit). Stack lama suda
 | 5 | **P1.15 Backup lengkap** (wajib go-live) | File MinIO belum ikut backup | `NEXT_TICKETS.md` P1.15 |
 | 6 | P1.03 Addendum klinis, P1.06 Audit IP/Device, P1.10 Reset demo, P1.11 Sesi aktif | Siap | `NEXT_TICKETS.md` |
 | — | Tertahan: P1.04 SLA (Q1), P1.07 ambang GPS (Q2), P1.08 formulir klinis (Q3), P1.13 (Q8); format HL7 Contec (vendor) untuk gateway asli; ingest GPS kapal P0.06 | | `NEXT_TICKETS.md` §A |
-| 7 | Ingest Gateway tugas 1–5 (migrasi `ingest_events` + `POST /v1/ingest/raw`, MLLP, listener, simulator HL7, stack Nginx TLS); selesai di `feat/ingest-gateway` | Menggantikan VR-18/19 (VR-17 `devices.ip_address` tetap, tugas 1b) | `docs/INGEST_GATEWAY.md` §10 |
+| 7 | Gateway Contec G1–G5 selesai di `feat/ingest-gateway` (registry, `POST /v1/ingest/monitor`, gateway dengan cek IP + MSH-4, antrean, parse, deploy tanpa TLS). Berikutnya G6 layar Admin registry, G7 Assessment 5 keadaan + `import-monitor` | Spec 11 Des menggantikan desain 10 Des | `docs/specs/GATEWAY_CONTEC.md`, `deploy/ingest/README.md` |
 
 ### Perlu dicek di dev server
 
@@ -146,6 +146,7 @@ Catatan langkah 6:
 | 10 Des | Data perangkat lewat Ingest Gateway terpisah (stack Docker sendiri: Nginx TLS + ingest), tanpa instalasi di kapal; kapal kirim langsung via internet dengan TLS, VPN tidak wajib. Device dikenali dari header pesan; `devices.ip_address` (IP publik) tetap sebagai pengecekan (beda IP: ditahan `HELD_UNKNOWN_DEVICE`) dan cadangan identitas bila header tanpa serial, dicek worker. `docs/INGEST_GATEWAY.md`. |
 | 10 Des | Gateway tanpa DB: pesan mentah dikirim ke API `POST /v1/ingest/raw` (API key gateway), API menyimpan ke `ingest_events`, ACK `AA` setelah API 2xx. Role `ingest_writer` dan network ke DB dihapus. |
 | 10 Des | Kode gateway di folder `medevac-gateway/` (project + image sendiri); migrasi `ingest_events` dan worker tetap di `medevac-backend`. |
+| 11 Des | Spec Gateway Contec (`docs/specs/GATEWAY_CONTEC.md`) menggantikan desain 10 Des: MLLP tanpa enkripsi + firewall IP kapal, gateway cek IP + MSH-4 dan menyimpan antrean lokal, parsing di gateway. Penyimpangan disepakati: kode status Inggris, `BP_SYS/BP_DIA`, dedup per monitor, registry tanpa salinan kapal/zona waktu, path berbasis kasus. |
 | 10 Des | Auth device = mTLS di Nginx (D-11); sampai vendor konfirmasi, auth menyusul dengan kontrol pengganti (firewall IP kapal, device + IP terdaftar, data masuk RME hanya saat sesi terkonfirmasi + perekaman berjalan). |
 
 ## Hutang / belum

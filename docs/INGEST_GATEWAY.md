@@ -5,7 +5,12 @@ Melengkapi `TECHNICAL.md` dan `Rancangan_Teknis_MEDSA_Kapal_Pertamina.md` (bagia
 Backlog terkait: **P0.05** (HL7 Contec), **P0.06** (GPS).
 Menggantikan HL7-01/04/07/09 dan VR-18/19 di `docs/specs/VITAL_RECORDING.md` §Koneksi langsung Contec HL7 (jalur internet + TLS, bukan LAN/VPN; identitas utama dari header pesan, `devices.ip_address` tetap sebagai pengecekan + cadangan, D-10).
 
-> Status dokumen: **draft**. Bagian bertanda `TODO(VENDOR)` atau `TODO(INFRA)` menunggu jawaban pihak luar.
+> **Digantikan oleh `docs/specs/GATEWAY_CONTEC.md` (11 Des 2026).** Dokumen ini catatan desain 10 Des (TLS lewat Nginx,
+> gateway tipis, parsing di worker) dan tidak lagi berlaku untuk implementasi. Yang dipakai sekarang: MLLP tanpa
+> enkripsi dibatasi firewall, gateway memeriksa IP kapal + MSH-4, antrean lokal, parsing di gateway,
+> `POST /v1/ingest/monitor`. Ringkasan implementasi dan penyimpangan dari spec: `docs/TECHNICAL.md` §Gateway Contec.
+>
+> Status dokumen: **arsip**. Bagian bertanda `TODO(VENDOR)` atau `TODO(INFRA)` menunggu jawaban pihak luar.
 > Jangan mengarang nilainya. Pakai default yang bisa dikonfigurasi.
 
 ---
