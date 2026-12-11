@@ -29,6 +29,10 @@ stream {
         limit_conn     per_ip 10;
         proxy_protocol on;  # real client IP to ingest (D-9, IG-13)
         proxy_timeout  300s;
-        proxy_pass     ingest:${INGEST_MLLP_PORT};
+        # Docker DNS per connection, not once at start, so a recreated ingest (new IP) is followed.
+        # shortcut: in a local test ingest often got its old IP back; kept so it never depends on that.
+        resolver       127.0.0.11 valid=10s ipv6=off;
+        set $ingest    ingest:${INGEST_MLLP_PORT};
+        proxy_pass     $ingest;
     }
 }
