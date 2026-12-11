@@ -1116,6 +1116,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cases/{case_id}/vitals/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * SSE: tanda bahwa data vital kasus berubah (layar lalu memuat ulang)
+         * @description Server-Sent Events, bukan amplop JSON. Event `ready` saat tersambung, `vitals` saat data monitor, sesi, perekaman, atau vital tersimpan berubah (maks. 1/detik), komentar `: keepalive` tiap 15 detik. Tanpa isi data (ambil lewat endpoint biasa). Stream ditutup server setelah 5 menit; klien menyambung lagi (akses dicek ulang).
+         */
+        get: operations["vitals_stream_v1_cases__case_id__vitals_stream_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cases/{case_id}/observations": {
         parameters: {
             query?: never;
@@ -8189,6 +8209,60 @@ export interface operations {
                 content?: never;
             };
             /** @description MONITOR_SESSION_REQUIRED / NO_MONITOR_DATA */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    vitals_stream_v1_cases__case_id__vitals_stream_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: vitals
+                     *     data: {}
+                     */
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
             422: {
                 headers: {
                     [name: string]: unknown;

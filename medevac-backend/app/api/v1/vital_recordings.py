@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.auth.deps import DbDep, Principal, gateway_key, require_role
@@ -18,6 +19,7 @@ from app.core.errors import AppError
 from app.core.response import ApiResponse, ok
 from app.domain.state_machines import RecordingStatus
 from app.services import vital_recording_service as svc
+from app.services import vitals_stream as vitals_stream_svc
 from app.services.case_service import EventTime
 
 router = APIRouter(prefix="/v1", tags=["vital-recordings"])
@@ -353,6 +355,33 @@ def import_monitor(
     return ok(ImportOut(observations_created=n, skipped_already_saved=skipped,
                         oldest_measured_at=min(times, default=None),
                         newest_measured_at=max(times, default=None)))  # fmt: skip
+
+
+@router.get(
+    "/cases/{case_id}/vitals/stream",
+    summary="SSE: tanda bahwa data vital kasus berubah (layar lalu memuat ulang)",
+    description=(
+        "Server-Sent Events, bukan amplop JSON. Event `ready` saat tersambung, `vitals` saat data "
+        "monitor, sesi, perekaman, atau vital tersimpan berubah (maks. 1/detik), komentar "
+        "`: keepalive` tiap 15 detik. Tanpa isi data (ambil lewat endpoint biasa). Stream ditutup "
+        "server setelah 5 menit; klien menyambung lagi (akses dicek ulang)."
+    ),
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {"example": "event: vitals\ndata: {}\n\n"}}},
+               **ERRORS},
+)  # fmt: skip
+def vitals_stream(case_id: Uuid, p: Reader, db: DbDep) -> StreamingResponse:
+    wanted = svc.stream_keys(db, p, case_id)
+    dsn = vitals_stream_svc.conninfo(db.get_bind().engine.url.render_as_string(hide_password=False))
+    db.close()  # no pooled connection held for the life of the stream
+    return StreamingResponse(
+        vitals_stream_svc.events(dsn, wanted, STREAM_MAX_SECONDS),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},  # nginx: do not buffer
+    )
+
+
+STREAM_MAX_SECONDS = 300.0
 
 
 # ---------------------------------------------------------------- vitals series and history

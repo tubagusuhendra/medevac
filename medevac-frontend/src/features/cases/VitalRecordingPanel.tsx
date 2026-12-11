@@ -7,11 +7,13 @@ import { confirm } from '../../lib/confirm'
 import { pushToast } from '../../lib/toast'
 import { useAuth } from '../auth/AuthProvider'
 import { formatTime } from './labels'
+import { useVitalsStream } from './useVitalsStream'
 
 type Panel = components['schemas']['VitalPanelOut']
 type Recording = components['schemas']['RecordingOut']
 
 const POLL_MS = 7_000 // status, countdown and points change while the recording runs
+const LIVE_POLL_MS = 60_000 // while the SSE stream is up
 const card = 'rounded-[14px] border border-card-line bg-white p-4'
 const btn = 'h-10 rounded-lg border px-4 text-sm font-semibold disabled:opacity-50'
 const btnPrimary = `${btn} border-primary bg-primary text-white hover:bg-primary-hover`
@@ -27,10 +29,12 @@ const ROLE: Record<Recording['started_role'], string> = { DOCTOR: 'Dokter', ALAR
 const key = (caseId: string) => ['cases', 'vital-panel', caseId] as const
 
 export function useVitalPanel(caseId: string) {
+  const live = useVitalsStream(caseId)
   return useQuery({
     queryKey: key(caseId),
     queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/vital-panel', { params: { path: { case_id: caseId } } })),
-    refetchInterval: POLL_MS,
+    // SSE refetches on change; the slow poll only moves the countdown and catches a missed event.
+    refetchInterval: live ? LIVE_POLL_MS : POLL_MS,
   })
 }
 
@@ -369,15 +373,16 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
 type Feed = components['schemas']['MonitorFeedPanelOut']
 type FeedValue = components['schemas']['LatestValueOut']
 
-const FEED_POLL_MS = 7_000 // spec: polling 5–10 s, SSE later
+const FEED_POLL_MS = 7_000 // spec: polling 5–10 s when SSE is down
 const MEASURE: Record<string, string> = { HR: 'Nadi', SPO2: 'SpO₂', BP_SYS: 'TD sistolik', BP_DIA: 'TD diastolik', RR: 'Laju napas', TEMP: 'Suhu', PAIN: 'Nyeri' }
 const UNIT: Record<string, string> = { '/min': 'x/mnt', Cel: '°C' }
 
 export function useMonitorFeed(caseId: string) {
+  const live = useVitalsStream(caseId)
   return useQuery({
     queryKey: ['cases', 'monitor-feed', caseId],
     queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/monitor-feed', { params: { path: { case_id: caseId } } })),
-    refetchInterval: FEED_POLL_MS,
+    refetchInterval: live ? LIVE_POLL_MS : FEED_POLL_MS, // stale state ("Data lama") needs a clock tick too
   })
 }
 

@@ -782,3 +782,11 @@ def import_monitor(
 def user_names(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
     rows = db.execute(select(User.id, User.full_name).where(User.id.in_(ids))).all() if ids else []
     return {uid: name for uid, name in rows}
+
+
+def stream_keys(db: Session, p: Principal, case_id: uuid.UUID) -> set[str]:
+    """NOTIFY payloads one case screen listens to: the case itself, and every monitor on its
+    vessel (a new reading may start the Site Medic preview). Same access rule as the reads."""
+    case = visible_case(db, p, case_id)
+    devices = monitors_on_vessel(db, case.vessel_id, datetime.now(UTC))
+    return {f"c:{case.id}"} | {f"d:{d.id}" for d in devices}

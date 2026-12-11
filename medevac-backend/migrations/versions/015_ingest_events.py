@@ -93,9 +93,35 @@ CREATE INDEX ix_ingest_events_received ON ingest_events (received_at DESC);
 -- encounter outside a recording (recordings have their own unique bucket index).
 CREATE UNIQUE INDEX uq_observations_imported_reading ON observations (encounter_id, monitor_reading_id)
   WHERE recording_id IS NULL AND monitor_reading_id IS NOT NULL;
+
+-- Live screens (SSE, GET /v1/cases/{id}/vitals/stream): one NOTIFY on channel "vitals" per changed
+-- device ('d:<device_id>') or case ('c:<case_id>'). Delivered on commit; PostgreSQL folds identical
+-- payloads of one transaction into one. Ids only, never values (rule 5).
+CREATE FUNCTION notify_vitals() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'monitor_readings' THEN
+    PERFORM pg_notify('vitals', 'd:' || NEW.device_id);
+  ELSE
+    PERFORM pg_notify('vitals', 'c:' || (SELECT case_id FROM encounters WHERE id = NEW.encounter_id));
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER trg_monitor_readings_notify AFTER INSERT ON monitor_readings
+  FOR EACH ROW EXECUTE FUNCTION notify_vitals();
+CREATE TRIGGER trg_observations_notify AFTER INSERT ON observations
+  FOR EACH ROW EXECUTE FUNCTION notify_vitals();
+CREATE TRIGGER trg_monitor_sessions_notify AFTER INSERT OR UPDATE ON monitor_sessions
+  FOR EACH ROW EXECUTE FUNCTION notify_vitals();
+CREATE TRIGGER trg_vital_recordings_notify AFTER INSERT OR UPDATE ON vital_recordings
+  FOR EACH ROW EXECUTE FUNCTION notify_vitals();
 """
 
 DOWNGRADE = r"""
+DROP TRIGGER IF EXISTS trg_vital_recordings_notify ON vital_recordings;
+DROP TRIGGER IF EXISTS trg_monitor_sessions_notify ON monitor_sessions;
+DROP TRIGGER IF EXISTS trg_observations_notify ON observations;
+DROP TRIGGER IF EXISTS trg_monitor_readings_notify ON monitor_readings;
+DROP FUNCTION IF EXISTS notify_vitals();
 DROP INDEX IF EXISTS uq_observations_imported_reading;
 DROP TABLE IF EXISTS gateway_rejections;
 ALTER TABLE monitor_readings DROP COLUMN IF EXISTS ingest_event_id;
