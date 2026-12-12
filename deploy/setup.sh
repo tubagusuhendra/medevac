@@ -19,6 +19,10 @@ if [ ! -f .env ]; then
   pw=$(openssl rand -hex 24)
   sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${pw}|" .env
   sed -i "s|^MINIO_ROOT_PASSWORD=.*|MINIO_ROOT_PASSWORD=$(openssl rand -hex 24)|" .env
+  # Gateway API key: only its SHA-256 goes into .env; the key itself is printed once for the gateway.
+  gw=$(openssl rand -hex 32)
+  sed -i "s|^GATEWAY_API_KEY_SHA256=.*|GATEWAY_API_KEY_SHA256=$(printf %s "$gw" | sha256sum | cut -d' ' -f1)|" .env
+  echo "gateway API key (store it in the monitor gateway, it is not saved here): ${gw}"
   chmod 600 .env
   echo "created .env  -> edit PUBLIC_URL and COOKIE_SECURE before the first start"
 else

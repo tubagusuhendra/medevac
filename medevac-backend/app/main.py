@@ -3,7 +3,18 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import admin, assignments, attachments, auth, cases, master, reports
+from app.api.v1 import (
+    admin,
+    assignments,
+    attachments,
+    auth,
+    cases,
+    gateway,
+    gateway_admin,
+    master,
+    reports,
+    vital_recordings,
+)
 from app.core.config import settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import setup_logging
@@ -42,6 +53,9 @@ def create_app() -> FastAPI:
     app.include_router(reports.router)
     app.include_router(admin.router)
     app.include_router(attachments.router)
+    app.include_router(vital_recordings.router)
+    app.include_router(gateway.router)
+    app.include_router(gateway_admin.router)
 
     return app
 

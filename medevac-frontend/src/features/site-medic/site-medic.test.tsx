@@ -397,3 +397,104 @@ describe('attachments (P1.02)', () => {
   })
 })
 
+
+describe('patient monitor session (VITAL_RECORDING.md VR-01, VR-08)', () => {
+  const config = { min_minutes: 5, max_minutes: 240, interval_seconds: 60, quick_options: [15, 30, 60, 120] }
+  const monitor = { id: 'm1', vendor: 'Contec', model: 'CMS8000', external_id: 'KPL-1-MON' }
+  const session = { id: 's1', device: monitor, started_at: new Date().toISOString(), confirmer: { id: 'u1', full_name: '[Site Medic 1]' }, ended_at: null }
+  const running = {
+    id: 'r1', status: 'RUNNING', duration_minutes: 60, interval_seconds: 60, started_at: new Date().toISOString(),
+    planned_end_at: new Date(Date.now() + 34 * 60_000).toISOString(), ended_at: null, starter: { id: 'ac1', full_name: '[AC]' },
+    started_role: 'ALARM_CENTER', stopper: null, stop_reason: null, note: null, points_recorded: 0, gap_intervals: 0,
+  }
+  const open = () => {
+    current = detail({ workflow: 'ALARM_REVIEW', submitted_at: new Date().toISOString() })
+    routes['GET /v1/cases/c1/attachments'] = () => ok([])
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+  }
+
+  it('a draft cannot confirm a monitor yet', async () => {
+    window.history.pushState({}, '', '/site-medic?case=c1')
+    render(<App />)
+    expect(await screen.findByText('Konfirmasi monitor pasien tersedia setelah kasus dikirim ke Alarm Center.')).toBeInTheDocument()
+    expect(sent('GET', '/v1/cases/c1/vital-panel')).toHaveLength(0)
+  })
+
+  it('confirms the only monitor on the vessel', async () => {
+    let s: unknown = null
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: s, recordings: [], monitors: [monitor], config })
+    routes['POST /v1/cases/c1/monitor-sessions'] = () => ((s = session), ok(session, 201))
+    open()
+    await userEvent.click(await screen.findByRole('button', { name: 'Konfirmasi monitor terpasang pada pasien' }))
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/monitor-sessions').map((c) => c.body)).toEqual([{ device_id: 'm1' }]))
+    expect(await screen.findByRole('button', { name: 'Akhiri sesi monitor' })).toBeInTheDocument()
+  })
+
+  it('warns that ending the session stops the running recording', async () => {
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [running], monitors: [monitor], config })
+    routes['POST /v1/monitor-sessions/s1/end'] = () => ok({ ...session, ended_at: new Date().toISOString() })
+    open()
+    expect(await screen.findByText(/Perekaman vital berjalan · sisa 34 menit · jangan lepas monitor/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Akhiri sesi monitor' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText('Perekaman vital yang sedang berjalan ikut berhenti.')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Akhiri sesi' }))
+    await waitFor(() => expect(sent('POST', '/v1/monitor-sessions/s1/end')).toHaveLength(1))
+  })
+
+  it('previews unlinked monitor data, then saves the linked values to the assessment (GATEWAY_CONTEC AS-01..03)', async () => {
+    const sessionAt = new Date(Date.now() - 120_000).toISOString()
+    const at = new Date(Date.now() - 60_000).toISOString()
+    const values = (saved: boolean) => [
+      { reading_id: 'r-hr', measure_code: 'HR', value: '112', unit: '/min', measured_at: at, saved: saved ? { entered_at: new Date().toISOString(), entered_by_name: '[Site Medic 1]' } : null },
+      { reading_id: 'r-sp', measure_code: 'SPO2', value: '96', unit: '%', measured_at: at, saved: null },
+    ]
+    let state: 'UNLINKED' | 'LINKED' = 'UNLINKED'
+    let saved = false
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: state === 'LINKED' ? session : null, recordings: [], monitors: [monitor], config })
+    routes['GET /v1/cases/c1/monitor-feed'] = () =>
+      ok({
+        state, stale_after_seconds: 300, session_id: state === 'LINKED' ? 's1' : null, session_started_at: state === 'LINKED' ? sessionAt : null,
+        monitors: [{ device: monitor, last_received_at: at, linked: state === 'LINKED', values: values(saved) }],
+      })
+    routes['POST /v1/cases/c1/monitor-sessions'] = () => ((state = 'LINKED'), ok(session, 201))
+    routes['POST /v1/cases/c1/import-monitor'] = () =>
+      ((saved = true), ok({ status: 'created', observations_created: 1, skipped_already_saved: 0, oldest_measured_at: at, newest_measured_at: at }, 201))
+    open()
+    // state 2: grey preview, not in the record yet
+    const preview = await screen.findByRole('table', { name: 'Pratinjau monitor KPL-1-MON' })
+    expect(within(preview).getByRole('row', { name: /Nadi/ })).toHaveTextContent('112 x/mnt')
+    expect(within(preview).getAllByText('Belum masuk rekam medis')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Simpan vital ke assessment' })).not.toBeInTheDocument()
+    // state 3: confirmed
+    await userEvent.click(screen.getByRole('button', { name: 'Konfirmasi monitor terpasang pada pasien' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Simpan vital ke assessment' }))
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/import-monitor').map((c) => c.body)).toEqual([{ monitor_session_id: 's1', mode: 'LATEST_PER_MEASURE' }]))
+    // state 4: saved value is marked, the button offers a new point in time
+    const linked = await screen.findByRole('table', { name: 'Nilai terbaru monitor KPL-1-MON' })
+    expect(await within(linked).findAllByText('Tersimpan')).toHaveLength(1)
+    expect(within(linked).getByText(/Terakhir disimpan ke assessment .* oleh \[Site Medic 1\]/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Simpan lagi (titik waktu baru)' })).toBeEnabled()
+  })
+
+  it('warns when the monitor data is old (AS-05)', async () => {
+    const at = new Date(Date.now() - 12 * 60_000).toISOString()
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [], monitors: [monitor], config })
+    routes['GET /v1/cases/c1/monitor-feed'] = () =>
+      ok({ state: 'STALE', stale_after_seconds: 300, session_id: 's1', session_started_at: at, monitors: [{ device: monitor, last_received_at: at, linked: true, values: [] }] })
+    open()
+    expect(await screen.findByText(/Data monitor terakhir 12 menit lalu/)).toBeInTheDocument()
+  })
+
+  it('cannot save values measured before the monitor was confirmed (AS-04)', async () => {
+    const before = new Date(Date.now() - 60_000).toISOString()
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [], monitors: [monitor], config })
+    routes['GET /v1/cases/c1/monitor-feed'] = () =>
+      ok({ state: 'LINKED', stale_after_seconds: 300, session_id: 's1', session_started_at: new Date().toISOString(), monitors: [{ device: monitor, last_received_at: before, linked: true,
+        values: [{ reading_id: 'r1', measure_code: 'HR', value: '90', unit: '/min', measured_at: before, saved: null }] }] })
+    open()
+    expect(await screen.findByRole('button', { name: 'Simpan vital ke assessment' })).toBeDisabled()
+    expect(screen.getByText(/Menunggu nilai yang diukur setelah konfirmasi monitor/)).toBeInTheDocument()
+  })
+})

@@ -34,7 +34,11 @@ ignore = ["S101"]
 [tool.ruff.lint.per-file-ignores]
 "migrations/versions/*" = ["E501"]  # raw SQL strings
 "tests/db/*" = ["E501", "S106"]
-"tests/api/test_master.py" = ["E501"]  # long request literals  # raw SQL strings, synthetic fixtures
+"tests/api/test_master.py" = ["E501"]
+"tests/api/test_gateway*.py" = ["E501"]  # long request literals
+"tests/api/test_monitor_feed.py" = ["E501"]
+"tests/api/test_vitals_stream.py" = ["E501"]
+"tests/api/gateway_helpers.py" = ["E501"]  # long request literals  # raw SQL strings, synthetic fixtures
 "seed.py" = ["E501"]
 "seed_cases.py" = ["S311"]  # random for synthetic demo data, not security
 

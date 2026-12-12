@@ -1,50 +1,75 @@
 # STATUS — lanjut dari sini
 
 Satu file ini cukup untuk melanjutkan kerja di mesin lain. Baca dulu, baru buka kode yang disebut di "Langkah berikutnya".
-Terakhir diperbarui: 7 Des 2026, branch **`feat/my-cases-paging`** (berisi semua kerja terbaru, lihat "Branch").
+Terakhir diperbarui: 11 Des 2026, branch **`feat/ingest-gateway`** (di atas `feat/vital-recording`, yang dibuat dari `main`).
 
-## Mulai di sini (rekap 7 Des)
+## Mulai di sini (rekap 11 Des)
 
 ### Branch
 
 | Branch | Isi | Remote | Status |
 | --- | --- | --- | --- |
-| `feat/design-handoff` | Alur web + lampiran MinIO (P1.02) + spec export/import (P1.14–P1.16) | ada | basis |
-| `feat/geo-location` | GPS Location + peta OSM + cek jarak ke kapal + HTTPS docs | ada | PR 1 (di atas `feat/design-handoff`) |
-| `feat/my-cases-paging` | `feat/geo-location` + My cases paging/chip/search + Reports paging/search (P1.17) + docs arsitektur deploy | ada (commit lokal terakhir perlu push) | PR 2 (setelah PR 1 merge) |
-| `docs/data-export-import` | Spec export/import | lokal saja | **sudah ikut `feat/design-handoff`, boleh dihapus** |
+| `main` | Semua kerja s.d. 8 Des: alur web, lampiran MinIO, GPS, paging My cases/Reports, modal konfirmasi, AC buat kasus Site Medic (ACS), footer disclaimer | ada | PR #14–#21 merged |
+| `feat/vital-recording` | Perekaman vital + riwayat assessment (VR-00..14, lihat di bawah) | ada (`c261a74`) | **belum ada PR**; tidak konflik dengan `main` |
+| `feat/ingest-gateway` | Gateway Contec G1–G7 + SSE (lihat "Selesai 10–11 Des"); 23 commit di atas `feat/vital-recording` | ada (`c2976ff`) | **belum ada PR**; menunggu PR vital recording |
 
-Deploy dev server = branch `feat/my-cases-paging`. Backend + frontend **harus di-deploy bersamaan** (`/v1/cases/counts`
-sudah dihapus, angka chip pindah ke `meta.counts`).
+Urutan PR: `feat/vital-recording` → `main` dulu, lalu `feat/ingest-gateway` → `main` (diff-nya baru bersih setelah yang pertama di-merge). Merge commit.
 
-### Selesai sejak 4 Des
+### Selesai 10–11 Des: Gateway Contec (`docs/specs/GATEWAY_CONTEC.md`)
 
-| Fitur | Ringkas | Dokumen |
+Desain 10 Des (`docs/INGEST_GATEWAY.md`: TLS lewat Nginx, gateway tipis, parsing di worker) sudah **diarsipkan**; yang berlaku spec 11 Des. Ringkasan implementasi dan penyimpangan yang disepakati: `docs/TECHNICAL.md` §Gateway Contec.
+
+| Slice | Isi | Commit |
+| Spec | Docx spec gateway → `docs/specs/GATEWAY_CONTEC.md` + 2 diagram (`docs/specs/img/`); docx dihapus | `f3531cc`, `b7397a8` |
+| G1–G2 API | Migrasi `015`: `gateway_vessels`, `gateway_vessel_ips`, `gateway_devices`, `measure_code_map`, `ingest_events`, `monitor_readings.ingest_event_id`; `GET /v1/ingest/registry`, `POST /v1/ingest/monitor` (Bearer/X-Api-Key, dedup per monitor + MSH-10, penempatan pada waktu ukur) | `f69a93d` |
+| G3–G5 Gateway | `medevac-gateway/` (project + image sendiri, tanpa DB): cek IP kapal + MSH-4, ACK `AA`/`AE`/`AR`, batas frekuensi, antrean SQLite sebelum `AA`, OBX → JSON + UTC, kirim ulang bertahap; deploy `deploy/ingest/` MLLP polos tanpa Nginx/TLS | `e5c4b07`, `80bf5f8` |
+| G6 Admin | Menu **Integrasi perangkat** (`/gateway`): IP kapal, monitor, kode parameter, Tinjauan data perangkat; gateway melapor penolakan (`POST /v1/ingest/rejections`) | `ca407e8` |
+| G7 Assessment | `GET /cases/{id}/monitor-feed` (NO_DATA/UNLINKED/LINKED/STALE; pratinjau hanya Site Medic), `POST /cases/{id}/import-monitor` (Simpan vital ke assessment, tanpa ganda); kartu di Site Medic, tampilan langsung AC/dokter | `de67f2e` |
+| SSE | `GET /cases/{id}/vitals/stream` (trigger `NOTIFY`, event tanpa data, maks 1/detik); polling 60 s saat hidup, 7 s saat putus | `c2976ff` |
+| Perbaikan | nginx `web` resolve `api` per request (login 502 setelah `api` dibuat ulang); log gateway menyertakan status HTTP; tabel master tidak melebar di ponsel | `da214e2`, `c788db3`, `ca407e8` |
+
+Diuji ujung ke ujung di Docker (stack app + gateway asli + simulator HL7): GW-01/03/04/05/06/08/09, login, SSE lewat nginx (~1,7 detik dari HL7 ke browser). Browser (Chromium 1366/390 px): layar gateway axe 0; layar Assessment hanya temuan lama.
+
+**Deploy staging** (`deploy/ingest/README.md`): migrasi `015` berubah beberapa kali (belum rilis) → `alembic downgrade 014 && alembic upgrade head` sekali, lalu `bash deploy/seed.sh` (mengisi registry). Env baru `MONITOR_STALE_AFTER_SECONDS` (default 300 di compose). Firewall provider: port MLLP (`INGEST_MLLP_PORT`, default 2575) hanya dari IP kapal; Docker melewati ufw. Stack gateway lama (nginx + ingest) dimatikan: `$IC down`.
+
+### Selesai 9 Des: perekaman vital dan riwayat (`docs/specs/VITAL_RECORDING.md`)
+
+| Bagian | Isi | Commit |
 | --- | --- | --- |
-| GPS Location (SM-29) | Peta Leaflet + tile OSM (lazy), Ambil Lokasi (akurasi tinggi, pesan per error, peringatan >100 m, `MOBILE_GPS`/`BROWSER_GPS` dari ukuran layar), klik/geser titik = `MANUAL`, validasi `geo` (lat/lng berpasangan, sumber + waktu wajib, tidak di masa depan), `geo_check` jarak ke posisi kapal vs `GEO_MISMATCH_KM` (banner di Alarm Center), pesan "hanya lewat HTTPS" di HTTP | `docs/specs/GPS_LOCATION.md` |
-| My cases (SM-01) | Chip Editable/Pending/Locked difilter di server (`?group=`), angka dari `meta.counts`, cari no. case/nama/site, "Muat lebih banyak" | `TECHNICAL.md` §2 (`PageMeta`) |
-| Reports (P1.17) | Cursor paging + `meta.total` + cari di 3 tabel; filter evakuasi/rujukan di SQL; **draft dan draft terhapus tidak lagi masuk tabel/KPI**; `LIMIT 1000` dihapus | `NEXT_TICKETS.md` P1.17 |
-| Pagination generik | `PageMeta`: `next_cursor`, `limit`, `total`, `counts` (total/counts hanya halaman pertama). Pola untuk semua list baru | `TECHNICAL.md` §2 |
-| HTTPS dev server | `https://103-54-170-156.sslip.io` (Caddy di host → nginx container `127.0.0.1:8080`), console MinIO `https://minio.103-54-170-156.sslip.io` (allowlist IP), header keamanan nginx diperbaiki | `deploy/HTTPS.md`, `deploy/Caddyfile.example`, `deploy/README.md` §Arsitektur |
-| Spec export/import | Master per menu (`.xlsx`, Admin), laporan export, backup lengkap; keputusan Q9–Q13 sudah diambil | `docs/specs/DATA_EXPORT_IMPORT.md` |
+| Spec + keputusan | PDF dikonversi ke markdown, dibandingkan dengan requirement lama, keputusan K-1..K-7 (kode Inggris, AC boleh lihat riwayat lengkap, encounter otomatis, AC rekam kapan saja, dokter setelah menerima) | `980aaa8` |
+| Sesi monitor + perekaman (VR-01..05) | Migrasi `013`; Site Medic konfirmasi monitor; mulai/hentikan rekam; satu perekaman berjalan per pasien/monitor (index DB); auto-stop saat sesi diakhiri; user `system` untuk event otomatis | `27dee26` |
+| UI panel (VR-10, VR-13) | Panel Perekaman vital di AC (tab Assessment) dan dokter (tab Vital Sign & EKG); kartu monitor + banner di Site Medic | `5736891` |
+| Ingest + job (VR-00, VR-06, VR-14) | Migrasi `014` (`monitor_readings`, `observations` append-only); `POST /v1/ingest/monitor-readings` (API key gateway); worker `make worker` / service `worker`; simulator `simulate_monitor.py` | `ca9572f` |
+| Grafik + Riwayat (VR-07/08/11/12) | `GET /cases/{id}/observations`, `GET /cases/{id}/history` (dibaca = diaudit); grafik SVG per parameter (pita perekaman, celah tidak disambung, tabel); tab Riwayat di AC, dokter, Site Medic | `79b92ee` |
+
+**Deploy:** env baru wajib `VITAL_RECORDING_MIN_MINUTES`, `VITAL_RECORDING_MAX_MINUTES`, `VITAL_RECORDING_INTERVAL_SECONDS`, `GATEWAY_API_KEY_SHA256` (`.env` server lama harus ditambah manual; `deploy/setup.sh` membuatnya untuk instalasi baru). Jalankan migrasi `013`, `014` dan service `worker`.
 
 ### Implementasi berikutnya (urut)
 
 | # | Tiket | Kenapa sekarang | Mulai dari |
 | --- | --- | --- | --- |
-| 1 | **Buka PR** `feat/geo-location` lalu `feat/my-cases-paging` (P1.01: pecah be/fe bila tetap diminta) | Kerja selesai belum di-merge | `git log origin/feat/design-handoff..feat/my-cases-paging` |
-| 2 | **Perbaiki test FE HEIC** ("Lihat opens… HEIC") | Merah sejak `16590da` (bukan dari geo/paging); CI FE merah | `src/features/site-medic/site-medic.test.tsx` + `src/features/cases/Attachments.tsx` |
-| 3 | **P1.14 Export/import master** (wajib go-live) | Isi master produksi | Spec §2–§5, §8 langkah 1–4. Mulai: migrasi `must_change_password` + `POST /v1/auth/password` (IMP-12a/b), lalu `services/data_transfer.py`, tombol di `ResourceScreen` (`features/master/MasterPage.tsx`) |
-| 4 | **P1.16 Export laporan `.xlsx`** (wajib go-live) | Tombol Export Excel sekarang hanya audit, tanpa file | Spec §6. Pakai `_table_conds` di `repositories/reports.py` (filter sama dengan tabel) |
-| 5 | **P1.15 Backup lengkap** (wajib go-live) | `deploy/backup.sh` hanya `pg_dump`, file MinIO tidak ikut | `NEXT_TICKETS.md` P1.15 |
-| 6 | P1.03 Addendum klinis, P1.06 Audit IP/Device, P1.09 CI, P1.10 Reset demo, P1.11 Sesi aktif | Siap, tidak tertahan keputusan | `NEXT_TICKETS.md` |
-| — | Tertahan keputusan: P1.04 SLA (Q1), P1.07 ambang GPS (Q2), P1.08 formulir klinis (Q3), P1.13 (Q8); ingest GPS kapal P0.06 (`latest_position()` di `repositories/positions.py` masih `None`) | | `NEXT_TICKETS.md` §A |
+| 1 | **Buka PR** `feat/vital-recording` → `main`, lalu `feat/ingest-gateway` → `main` | Kedua fitur selesai end-to-end, belum di-merge | `git log origin/main..feat/ingest-gateway` |
+| 1a | **Deploy + UAT gateway di staging**: GW-01..10, AS-01..07 dengan bukti per ID; cek SSE lewat Caddy | Belum pernah jalan di staging dengan versi 11 Des | `deploy/ingest/README.md`, `docs/specs/GATEWAY_CONTEC.md` §Skenario uji |
+| 2 | **VR-15 UAT perekaman** dengan bukti per ID (VR-UAT-01..13, RA-UAT-01..05) di dev server | Fitur klinis; perlu bukti sebelum dipakai | `docs/specs/VITAL_RECORDING.md` §Kriteria penerimaan + `simulate_monitor.py` |
+| 3 | **P1.14 Export/import master** (wajib go-live) | Isi master produksi | `NEXT_TICKETS.md` P1.14 |
+| 4 | **P1.16 Export laporan `.xlsx`** (wajib go-live) | Tombol Export Excel tanpa file | `NEXT_TICKETS.md` P1.16 |
+| 5 | **P1.15 Backup lengkap** (wajib go-live) | File MinIO belum ikut backup | `NEXT_TICKETS.md` P1.15 |
+| 6 | P1.03 Addendum klinis, P1.06 Audit IP/Device, P1.10 Reset demo, P1.11 Sesi aktif | Siap | `NEXT_TICKETS.md` |
+| — | Tertahan: P1.04 SLA (Q1), P1.07 ambang GPS (Q2), P1.08 formulir klinis (Q3), P1.13 (Q8); format HL7 Contec (vendor) untuk gateway asli; ingest GPS kapal P0.06 | | `NEXT_TICKETS.md` §A |
+| 7 | Gateway: proses ulang pesan monitor tak dikenal setelah didaftarkan (mentah ada di antrean gateway, status `UNKNOWN_DEVICE`); How-to Admin → rekam vital untuk tim | Spec "Tinjauan data perangkat" | `medevac-gateway/gateway/store.py`, `docs/TECHNICAL.md` §Gateway Contec |
+| — | Tertahan vendor/infra gateway: dokumen HL7 resmi Contec (MSH-4, kode OBX, kirim ulang saat `AE`), IP publik statis 5 kapal, port yang disepakati, persetujuan keamanan Pertamina untuk HL7 tanpa enkripsi | | `docs/specs/GATEWAY_CONTEC.md` §Pertanyaan terbuka |
 
 ### Perlu dicek di dev server
 
 - Console MinIO masih bisa dibuka dari IP `36.67.216.250` (7 Des). Bila bukan IP tim, perbaiki `remote_ip` di `/etc/caddy/Caddyfile` server.
-- Setelah deploy terbaru, KPI Reports turun: draft tidak lagi dihitung (perbaikan, bukan bug).
 - Posisi kapal untuk `geo_check` sementara hanya dari `POST /v1/cases/{id}/position` (Alarm Center, belum ada tombol UI).
+- Setelah deploy `feat/vital-recording`: `docker compose ps` harus menampilkan `worker` berjalan; key gateway dicetak sekali oleh `setup.sh` (simpan di gateway).
+- Staging sempat menjalankan gateway versi 10 Des (TLS, stack `nginx` + `ingest`) dan key gateway sudah diganti 10 Des; setelah deploy versi 11 Des matikan stack lama dan pastikan `INGEST_API_KEY` cocok dengan `GATEWAY_API_KEY_SHA256`.
+- SSE (`/v1/cases/{id}/vitals/stream`) belum dicek lewat Caddy; bila event telat, periksa buffering Caddy.
+
+### Arsip rekap 7 Des
+
+Branch `feat/design-handoff`, `feat/geo-location`, `feat/my-cases-paging`, `feat/modal-dialog` sudah merged ke `main` (PR #16–#21, 9 Des). Test FE HEIC sudah hijau (`b9035ce`).
 
 ## Cara baca dokumen (urutan)
 
@@ -56,12 +81,12 @@ sudah dihapus, angka chip pindah ke `meta.counts`).
 
 ## Setup di laptop baru
 
-1. `git fetch && git checkout feat/my-cases-paging`.
+1. `git fetch && git checkout feat/ingest-gateway` (berisi juga `feat/vital-recording`; `main` untuk kerja di luar fitur ini).
 2. `uv` (`curl -LsSf https://astral.sh/uv/install.sh | sh`), lalu `cd medevac-backend && uv sync --frozen`.
-3. `medevac-backend/.env` dari `.env.example`: DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`, key JWT (lihat komentar), `GEO_MISMATCH_KM=5`, blok `S3_*` + `ATTACHMENT_*`. MinIO: pakai server staging, atau MinIO lokal (`docs/HOWTO_ATTACHMENTS.md`). `TEST_S3_BUCKET` kosong = 10 test lampiran di-skip. `.env` dan `.secrets/` tidak di-commit.
-4. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`). Migrasi terakhir: `012`.
+3. `medevac-backend/.env` dari `.env.example`: DB, `TEST_DATABASE_URL`, `SEED_USER_PASSWORD`, key JWT (lihat komentar), `GEO_MISMATCH_KM=5`, blok `S3_*` + `ATTACHMENT_*`, `VITAL_RECORDING_*`, `GATEWAY_API_KEY_SHA256` (SHA-256 dari key yang dipakai `simulate_monitor.py`). MinIO: pakai server staging, atau MinIO lokal (`docs/HOWTO_ATTACHMENTS.md`). `TEST_S3_BUCKET` kosong = 10 test lampiran di-skip. `.env` dan `.secrets/` tidak di-commit.
+4. PostgreSQL 16 lokal, dua DB (dev + test). `make migrate && make seed` (opsional `make seed-cases`). Migrasi terakhir: `015`. Gateway lokal: `cp medevac-gateway/.env.example medevac-gateway/.env`, isi `INGEST_API_KEY`, `make ingest`, kirim dengan `cd medevac-gateway && uv run python -m gateway.simulator --device VSL-001-MONITOR` (IP pengirim harus terdaftar di Integrasi perangkat). Perekaman vital lokal: `make up` + `make worker`, data monitor dari `GATEWAY_API_KEY=… python simulate_monitor.py VSL-001-MONITOR`.
 5. `cd medevac-frontend && npm ci`.
-6. Cek: `make lint && make test` (7 Des: backend 238 lulus + 10 skip; frontend 131 lulus, 1 gagal = test HEIC, lihat "Implementasi berikutnya" #2).
+6. Cek: `make lint && make test` (11 Des: backend 339, gateway 24, frontend 169 lulus). `pytest` me-reset DB test: jangan dijalankan bersamaan dengan uji manual di DB yang sama.
 7. Geolocation hanya jalan di `localhost` atau HTTPS. Uji dari HP: dev server `https://103-54-170-156.sslip.io`.
 
 ## Progres HANDOFF §8
@@ -136,10 +161,23 @@ Catatan langkah 6:
 | 7 Des | Dev server lewat HTTPS (Caddy + sslip.io); nginx tetap di image (SPA, proxy, header). Port DB tidak pernah dibuka; akses lewat `deploy/psql.sh` / SSH tunnel. |
 | 7 Des | Tidak ada endpoint `/counts` terpisah: `total`/`counts` di `PageMeta` halaman pertama, untuk cases dan reports. |
 | 7 Des | Export/import master: per menu, `.xlsx`, Admin saja, template dari aplikasi, user baru password default lalu wajib ganti sendiri, tanpa persetujuan kedua. Laporan hanya export. |
+| 9 Des | Stack PR lama selesai (merged ke `main`); branch fitur baru dari `main`, PR ke `main`, merge commit. |
+| 9 Des | Perekaman vital: kode Inggris (`RUNNING`/`COMPLETED`/`STOPPED`); Alarm Center boleh lihat riwayat assessment lengkap; encounter + pasien sementara dibuat saat sesi monitor pertama, API berbasis kasus; Riwayat fase 1 dari sumber yang ada (RME terstruktur menyusul). |
+| 9 Des | Alarm Center boleh mulai rekam kapan saja (riwayat ada sebelum dokter menerima); dokter baru boleh rekam setelah `ACCEPTED`/`IN_CONSULTATION`. |
+| 9 Des | Footer disclaimer = baris tetap di bawah layar (shell setinggi jendela, konten yang di-scroll), tidak menutupi bar simpan Site Medic. |
+| 10 Des | Data perangkat lewat Ingest Gateway terpisah (stack Docker sendiri: Nginx TLS + ingest), tanpa instalasi di kapal; kapal kirim langsung via internet dengan TLS, VPN tidak wajib. Device dikenali dari header pesan; `devices.ip_address` (IP publik) tetap sebagai pengecekan (beda IP: ditahan `HELD_UNKNOWN_DEVICE`) dan cadangan identitas bila header tanpa serial, dicek worker. `docs/INGEST_GATEWAY.md`. |
+| 10 Des | Gateway tanpa DB: pesan mentah dikirim ke API `POST /v1/ingest/raw` (API key gateway), API menyimpan ke `ingest_events`, ACK `AA` setelah API 2xx. Role `ingest_writer` dan network ke DB dihapus. |
+| 10 Des | Kode gateway di folder `medevac-gateway/` (project + image sendiri); migrasi `ingest_events` dan worker tetap di `medevac-backend`. |
+| 11 Des | Spec Gateway Contec (`docs/specs/GATEWAY_CONTEC.md`) menggantikan desain 10 Des: MLLP tanpa enkripsi + firewall IP kapal, gateway cek IP + MSH-4 dan menyimpan antrean lokal, parsing di gateway. Penyimpangan disepakati: kode status Inggris, `BP_SYS/BP_DIA`, dedup per monitor, registry tanpa salinan kapal/zona waktu, path berbasis kasus. |
+| 11 Des | Pembaruan layar vital lewat SSE (PostgreSQL `LISTEN/NOTIFY`, tanpa broker baru); event tanpa data, layar memuat ulang lewat endpoint yang diaudit; polling tetap sebagai cadangan. Pratinjau monitor yang belum dikonfirmasi hanya untuk Site Medic. |
+| 10 Des | Auth device = mTLS di Nginx (D-11); sampai vendor konfirmasi, auth menyusul dengan kontrol pengganti (firewall IP kapal, device + IP terdaftar, data masuk RME hanya saat sesi terkonfirmasi + perekaman berjalan). |
 
 ## Hutang / belum
 
-- Test FE HEIC attachment gagal (sejak `16590da`).
+- Perekaman vital: Riwayat belum memuat catatan klinis DRAFT/SIGNED (RA-05) karena `clinical_notes` belum dipakai; `observations` tanpa agregasi per menit (maks 5000 titik); Riwayat tanpa paging; kiriman monitor tak dikenal tersimpan di antrean gateway + Tinjauan, tapi belum bisa diproses ulang dari UI; satu API key untuk semua gateway dan simulator (ADM-13); konfigurasi durasi/interval dari env, belum layar PJ Klinik.
+- Halaman Site Medic: axe `color-contrast` pada badge P2 (`bg-p2`), temuan lama; juga `landmark-unique` (dua section berlabel sama) di Site Medic dan Alarm Center.
+- Gateway: arsip pesan mentah di SQLite gateway belum dipangkas (retensi = pertanyaan terbuka 8); `measure_code_map` masih kode LOINC contoh (`TODO(VENDOR)`); SSE satu koneksi PostgreSQL per stream terbuka (cukup puluhan penonton).
+- Dokumen VR-16: ERD Rancangan Teknis dan mockup belum diperbarui untuk `monitor_sessions`/`vital_recordings`.
 - Audit Trail kolom IP/Device belum diisi (P1.06).
 - Reports: SLA Report + rata-rata waktu per tahap butuh timestamp per tahap (P1.05); export `.xlsx` (P1.16).
 - Alarm Center masih filter/sort antrean di browser dari halaman yang termuat; pindahkan ke server (`group`/`status`/`q` + `meta.counts`) seperti My cases bila antrean > 50.

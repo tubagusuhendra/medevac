@@ -57,6 +57,8 @@ export type ResourceDef<Row> = {
   contacts?: { list: (r: Row) => ContactRow[]; withRole: boolean }
   /** Status column + filter wording; default ["Aktif", "Nonaktif"]. */
   statusLabels?: [on: string, off: string]
+  /** false = rows come from another screen (no "Tambah" button), e.g. gateway settings per vessel. */
+  canCreate?: boolean
   /** Extra section under the form of a saved row (role scopes, device placement, delete). */
   Extra?: ComponentType<ExtraProps<Row>>
   adapter: Adapter<Row>

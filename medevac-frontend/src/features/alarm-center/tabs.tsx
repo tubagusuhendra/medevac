@@ -1,7 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { DataTable } from '../../components/DataTable'
-import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
 import { KvCard } from '../../components/KvCard'
@@ -27,6 +26,9 @@ import { displayStatus, isCritical, type CaseState } from '../cases/domain'
 import { formatTime } from '../cases/labels'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { Attachments } from '../cases/Attachments'
+import { HistoryTab } from '../cases/HistoryTab'
+import { VitalChart } from '../cases/VitalChart'
+import { MonitorVitals, VitalRecordingPanel } from '../cases/VitalRecordingPanel'
 import { useAuth } from '../auth/AuthProvider'
 
 export const TABS = [
@@ -36,6 +38,7 @@ export const TABS = [
   'Clinical Decision',
   'Evacuation & Referral',
   'Medical Work Log',
+  'Riwayat',
   'Timeline',
   'Audit Trail',
   'Final Report',
@@ -106,7 +109,8 @@ function Summary({ detail: d, state: c }: Props) {
 }
 
 /** Assessment from Site Medic, read-only (shared with the Doctor workspace). */
-export function AssessmentView({ detail: d }: { detail: CaseDetail }) {
+/** `vitals` false: the caller shows the recording panel and chart elsewhere (doctor Vital tab). */
+export function AssessmentView({ detail: d, vitals = true }: { detail: CaseDetail; vitals?: boolean }) {
   const l = useLabels()
   const { session } = useAuth()
   // Alarm Center adds files after claiming, until Closed (same rule as the API); others read only.
@@ -117,7 +121,13 @@ export function AssessmentView({ detail: d }: { detail: CaseDetail }) {
   const v = d.vital ?? {}
   return (
     <div className="flex flex-col gap-4">
-      <DeviceTodo title="Live Patient Monitor feed" />
+      {vitals && (
+        <>
+          <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
+          <MonitorVitals caseId={d.id} siteMedic={false} />
+          <VitalChart caseId={d.id} openedAt={d.created_at} />
+        </>
+      )}
       <div className={`${card} grid grid-cols-3 gap-2 text-sm md:grid-cols-6`}>
         {(['hr', 'bp', 'spo2', 'rr', 'temp'] as const).map((k) => (
           <p key={k}>
@@ -667,6 +677,8 @@ export function TabBody({ tab, ...p }: Props & { tab: Tab }) {
       return <Evacuation {...p} />
     case 'Medical Work Log':
       return <WorkLogPanel caseId={p.detail.id} types={[...WL_TYPES]} disabled={p.state.status === 'Closed'} />
+    case 'Riwayat':
+      return <HistoryTab caseId={p.detail.id} openedAt={p.detail.created_at} />
     case 'Timeline':
       return <Timeline {...p} />
     case 'Audit Trail':

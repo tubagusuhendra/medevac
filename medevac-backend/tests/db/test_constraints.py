@@ -154,3 +154,14 @@ def test_case_queue_indexes_exist(conn: Connection) -> None:
         ).scalars()
     )  # fmt: skip
     assert names == {"ix_cases_created", "ix_intake_reports_case_reported"}
+
+
+def test_gateway_registry_constraints(conn: Connection, base: dict[str, uuid.UUID]) -> None:
+    """One public IP belongs to one vessel; English status codes only (GATEWAY_CONTEC.md)."""
+    v2 = ins(conn, "vessels", code=f"V-{uuid.uuid4()}", name="Kapal 2", timezone="Asia/Makassar")
+    for v in (base["vessel"], v2):
+        conn.execute(text("INSERT INTO gateway_vessels (vessel_id) VALUES (:v)"), {"v": v})
+    conn.execute(text("INSERT INTO gateway_vessel_ips VALUES ('203.0.113.45', :v)"),
+                 {"v": base["vessel"]})  # fmt: skip
+    raises(conn, IntegrityError, "INSERT INTO gateway_vessel_ips VALUES ('203.0.113.45', :v)", v=v2)
+    raises(conn, IntegrityError, "UPDATE gateway_vessels SET status = 'AKTIF'")

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.auth.deps import DbDep, Principal, require_role
 from app.core.response import ApiResponse, ok
 from app.models.access import (
+    SYSTEM_USER_ID,
     Device,
     DeviceAssignment,
     DoctorProfile,
@@ -139,7 +140,8 @@ def _user_out(db: Session, u: User) -> AdminUserOut:
 
 @router.get("/users", summary="Daftar pengguna + cakupan role/kapal aktif")
 def list_users(_: Admin, db: DbDep) -> ApiResponse[list[AdminUserOut]]:
-    users = list(db.scalars(select(User).order_by(User.username).limit(CAP)))
+    q = select(User).where(User.id != SYSTEM_USER_ID).order_by(User.username).limit(CAP)
+    users = list(db.scalars(q))
     return ok(_users_out(db, users))
 
 

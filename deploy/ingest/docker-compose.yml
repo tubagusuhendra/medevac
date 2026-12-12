@@ -1,0 +1,32 @@
+# Contec gateway stack (docs/specs/GATEWAY_CONTEC.md): monitors -> MLLP :INGEST_MLLP_PORT -> gateway
+# -> POST /v1/ingest/monitor on api. Plain MLLP, no TLS (spec decision): the host/provider
+# firewall must allow the port only from the vessels' public IPs (spec A2, B1).
+# Separate from the app stack; shares only network medsa_ingest_net with api (created by the app
+# stack, so start that first). The gateway has no database. From the repo root:
+#   docker compose -f deploy/ingest/docker-compose.yml --env-file deploy/ingest/.env up -d --build
+name: medsa-ingest
+
+services:
+  gateway:
+    build: ../../medevac-gateway
+    image: medevac-gateway:${APP_VERSION:-dev}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      INGEST_LISTEN_HOST: 0.0.0.0
+      INGEST_DATA_DIR: /data
+    ports:
+      - "${INGEST_MLLP_PORT:?set INGEST_MLLP_PORT in deploy/ingest/.env}:${INGEST_MLLP_PORT}"
+    volumes:
+      - gatewaydata:/data  # queue + raw archive + registry cache; survives restarts (B8)
+    networks: [medsa_ingest_net]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }  # a flood must not starve the API
+
+networks:
+  medsa_ingest_net:
+    external: true
+
+volumes:
+  gatewaydata:

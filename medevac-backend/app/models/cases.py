@@ -3,15 +3,16 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from ipaddress import IPv4Address, IPv6Address
 from typing import Any
 
 from sqlalchemy import FetchedValue, ForeignKey, func, select, text
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 from sqlalchemy.types import Text
 
 from app.core.db import Base
-from app.models.access import User, Vessel, uuid_pk
+from app.models.access import Device, User, Vessel, uuid_pk
 
 
 class RefCode(Base):
@@ -241,3 +242,193 @@ class Attachment(Base):
     deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
 
     uploader: Mapped[User] = relationship(lazy="joined", foreign_keys=[uploaded_by])
+
+
+class Patient(Base):
+    """Minimal mapping: the encounter needs a patient row (001). Identity stays in `cases.patient`
+    until the structured RME (P0.03) is built; this row only carries the display name."""
+
+    __tablename__ = "patients"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    full_name: Mapped[str]
+    is_temporary: Mapped[bool] = mapped_column(server_default=text("false"))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+
+
+class Encounter(Base):
+    """One per case (`uq_encounters_case_id`): the patient episode vitals and recordings hang on."""
+
+    __tablename__ = "encounters"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    case_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("cases.id"))
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("patients.id"))
+    status: Mapped[str] = mapped_column(server_default=text("'OPEN'"))
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+
+class MonitorSession(Base):
+    """Site Medic confirmed a monitor is on the patient (VR-01); ended_at NULL = active."""
+
+    __tablename__ = "monitor_sessions"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    encounter_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("encounters.id"))
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"))
+    started_at: Mapped[datetime]
+    time_source: Mapped[str]
+    confirmed_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    ended_at: Mapped[datetime | None]
+    ended_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    end_reason: Mapped[str | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+    device: Mapped[Device] = relationship(lazy="joined")
+    confirmer: Mapped[User] = relationship(lazy="joined", foreign_keys=[confirmed_by])
+
+
+class VitalRecording(Base):
+    """Timed copy of monitor readings into observations (VR-02..13). Status RUNNING / COMPLETED /
+    STOPPED; the last two are final."""
+
+    __tablename__ = "vital_recordings"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    encounter_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("encounters.id"))
+    monitor_session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("monitor_sessions.id"))
+    status: Mapped[str] = mapped_column(server_default=text("'RUNNING'"))
+    duration_minutes: Mapped[int]
+    interval_seconds: Mapped[int]
+    started_at: Mapped[datetime]
+    planned_end_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    started_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    started_role: Mapped[str]
+    stopped_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    stop_reason: Mapped[str | None]
+    note: Mapped[str | None]
+    points_recorded: Mapped[int] = mapped_column(server_default=text("0"))
+    gap_intervals: Mapped[int] = mapped_column(server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+    starter: Mapped[User] = relationship(lazy="joined", foreign_keys=[started_by])
+    stopper: Mapped[User | None] = relationship(lazy="joined", foreign_keys=[stopped_by])
+    session: Mapped[MonitorSession] = relationship(lazy="joined")
+
+
+class MonitorReading(Base):
+    """Staging value from a patient monitor (not RME). Append-only (DB trigger)."""
+
+    __tablename__ = "monitor_readings"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"))
+    device_assignment_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("device_assignments.id"))
+    source_event_id: Mapped[str]
+    measure_code: Mapped[str]
+    value: Mapped[Decimal]
+    unit: Mapped[str | None]
+    measured_at: Mapped[datetime]
+    received_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    ingest_event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ingest_events.id"))
+
+
+class Observation(Base):
+    """Vital in the RME. Append-only (DB trigger, VR-13). recording_id = copied by a recording."""
+
+    __tablename__ = "observations"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    encounter_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("encounters.id"))
+    measure_code: Mapped[str]
+    value: Mapped[Decimal]
+    unit: Mapped[str | None]
+    source_type: Mapped[str]
+    measured_at: Mapped[datetime]
+    entered_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    time_source: Mapped[str]
+    entered_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    recording_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vital_recordings.id"))
+    bucket_start: Mapped[datetime | None]
+    monitor_reading_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("monitor_readings.id"))
+
+
+class GatewayVessel(Base):
+    """Vessel known to the Contec gateway (GATEWAY_CONTEC.md B2); IPs in GatewayVesselIp."""
+
+    __tablename__ = "gateway_vessels"
+
+    vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("vessels.id"), primary_key=True)
+    status: Mapped[str] = mapped_column(server_default=text("'ACTIVE'"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    vessel: Mapped[Vessel] = relationship(lazy="joined")
+    ips: Mapped[list["GatewayVesselIp"]] = relationship(lazy="selectin")
+
+
+class GatewayVesselIp(Base):
+    __tablename__ = "gateway_vessel_ips"
+
+    ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET, primary_key=True)
+    vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("gateway_vessels.vessel_id"))
+
+
+class GatewayDevice(Base):
+    """Monitor allowed through the gateway (B5, B7); MSH-4 = devices.external_id."""
+
+    __tablename__ = "gateway_devices"
+
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), primary_key=True)
+    max_msg_per_min: Mapped[int] = mapped_column(server_default=text("120"))
+    status: Mapped[str] = mapped_column(server_default=text("'ACTIVE'"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    device: Mapped[Device] = relationship(lazy="joined")
+
+
+class MeasureCodeMap(Base):
+    __tablename__ = "measure_code_map"
+
+    source: Mapped[str] = mapped_column(primary_key=True)
+    source_code: Mapped[str] = mapped_column(primary_key=True)
+    measure_code: Mapped[str]
+    unit: Mapped[str]
+
+
+class IngestEvent(Base):
+    """One accepted gateway message (C3). The raw HL7 stays in the gateway archive (raw_ref)."""
+
+    __tablename__ = "ingest_events"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    source: Mapped[str]
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"))
+    source_event_id: Mapped[str]
+    gateway_id: Mapped[str]
+    sender_ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET)
+    hl7_version: Mapped[str | None]
+    sent_at: Mapped[datetime | None]
+    received_at: Mapped[datetime]
+    clock_skew_seconds: Mapped[int | None]
+    unmapped_codes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    raw_ref: Mapped[str | None]
+    raw_sha256: Mapped[str | None]
+
+
+class GatewayRejection(Base):
+    """Message refused at the gateway (UNKNOWN_DEVICE, DEVICE_IP_MISMATCH); metadata only."""
+
+    __tablename__ = "gateway_rejections"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    gateway_id: Mapped[str]
+    reason: Mapped[str]
+    device_external_id: Mapped[str]
+    source_event_id: Mapped[str]
+    sender_ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET)
+    vessel_code: Mapped[str | None]
+    received_at: Mapped[datetime]

@@ -35,6 +35,7 @@ Versi persis dikunci di `uv.lock` dan `package-lock.json`.
 
 Deploy: Caddy (TLS, host) → nginx container (SPA + proxy `/v1`, header keamanan) → API → PostgreSQL + MinIO (lampiran).
 Semua lingkungan yang dipakai Site Medic wajib HTTPS (Geolocation API). Diagram dan per-lingkungan: `deploy/README.md` §Arsitektur.
+Data perangkat (Contec HL7): stack terpisah `medsa-ingest` (gateway MLLP tanpa DB → `POST /v1/ingest/monitor` → `ingest_events` + `monitor_readings`). Spec: `docs/specs/GATEWAY_CONTEC.md`; ringkasan di §Gateway Contec; deploy: `deploy/ingest/README.md`.
 
 ### Struktur backend
 
@@ -205,6 +206,11 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `NOTE_INCOMPLETE` | 422 | Sign ditolak, completeness ≠ COMPLETE |
 | `NOTE_LOCKED` | 422 | Catatan SIGNED tidak bisa diubah |
 | `VALIDATION_ERROR` | 422 | Validasi input |
+| `MONITOR_SESSION_REQUIRED` | 422 | Mulai rekam tanpa sesi monitor aktif (Site Medic belum konfirmasi) |
+| `DURATION_OUT_OF_RANGE` | 422 | Durasi rekam di luar `VITAL_RECORDING_MIN/MAX_MINUTES` |
+| `RECORDING_ACTIVE` | 409 | Pasien sudah punya perekaman berjalan |
+| `MONITOR_SESSION_ACTIVE` | 409 | Monitor atau pasien sudah punya sesi monitor aktif |
+| `DEVICE_UNKNOWN` | 422 | Ingest: monitor tidak terdaftar atau tidak terpasang di kapal pada waktu ukur |
 | `INTERNAL_ERROR` | 500 | Error tak terduga |
 
 ---
@@ -432,6 +438,30 @@ Belum dibuat: formulir klinis (alur persetujuan PJ Klinik), aturan SLA dan GPS (
 ### Lampiran kasus (`app/api/v1/attachments.py`, P1.02)
 
 `GET/POST /cases/{id}/attachments`, `GET /cases/{id}/attachments/{att_id}/content` (file, bukan amplop), `DELETE /cases/{id}/attachments/{att_id}` (soft delete). File di MinIO/S3 (bucket privat, config `S3_*`), metadata + SHA-256 di `attachments` (migrasi `012`: `category`, `caption`, `event_at`). Jenis file dari isi (magic bytes). Admin dan Viewer tidak bisa membaca lampiran. Unggah = satu transaksi (baris + `case_events` + work log + audit + outbox); gagal di DB = objek dihapus. Unduhan diaudit. Panduan setup dan aturan lengkap: `docs/HOWTO_ATTACHMENTS.md`.
+
+### Perekaman vital (`app/api/v1/vital_recordings.py`, `docs/specs/VITAL_RECORDING.md`)
+
+Migrasi `013`: `monitor_sessions`, `vital_recordings`, `observations.recording_id` + `bucket_start`, user nonaktif `system` (`SYSTEM_USER_ID`, aktor event sistem, disembunyikan dari daftar user Admin). `encounters` + `patients` (sementara, nama dari `cases.patient`) dibuat saat sesi monitor pertama; path API berbasis kasus.
+
+| Method & path | Role |
+| --- | --- |
+| `GET /cases/{id}/vital-panel` (sesi aktif, perekaman, monitor di kapal, config) | Alarm Center, Site Medic, PJ Klinik, Dokter (pernah ditugaskan) |
+| `POST /cases/{id}/monitor-sessions`, `POST /monitor-sessions/{id}/end` | Site Medic |
+| `POST /cases/{id}/vital-recordings`, `POST /vital-recordings/{id}/stop` (alasan wajib) | Alarm Center (cakupan kapal, kapan saja); Dokter hanya `ACCEPTED`/`IN_CONSULTATION` |
+
+Status `RUNNING` → `COMPLETED` (sistem, `planned_end_at`) / `STOPPED` (user + alasan, atau `AUTO_STOP` saat sesi diakhiri). Penutupan otomatis sementara dijalankan saat panel dibaca atau aksi rekam (`close_expired`), sampai job perekaman (VR-06) ada. Satu `RUNNING` per pasien dan per sesi monitor dijaga index unik parsial; dua klik Mulai bersamaan = satu 201, satu 409.
+
+### Gateway Contec (`medevac-gateway/`, `app/api/v1/gateway.py`, `docs/specs/GATEWAY_CONTEC.md`)
+
+Gateway (project terpisah, tanpa DB, hanya `pydantic-settings`) menerima MLLP di `INGEST_MLLP_PORT`, memeriksa IP pengirim → kapal (`gateway_vessel_ips`), MSH-4 → monitor (`gateway_devices` + `devices.external_id`), kecocokan kapal, dan batas frekuensi; membalas `AA`/`AE`/`AR` dengan alasan; menyimpan pesan di SQLite (volume `/data`) **sebelum** `AA`; lalu mengubah OBX ke JSON (`measure_code_map`, waktu lokal kapal → UTC) dan mengirim `POST /v1/ingest/monitor` (Bearer token = key gateway yang sama) dengan backoff. Registry diambil dari `GET /v1/ingest/registry` tiap `INGEST_REGISTRY_REFRESH_SEC` dan disalin ke volume.
+
+API (`gateway_service.ingest`): dedup `(device_id, source_event_id)` → `duplicate: true`; penempatan alat pada **waktu ukur** harus di kapal pengirim (`DEVICE_VESSEL_MISMATCH`); simpan `ingest_events` + `monitor_readings` (`ingest_event_id`); balas sesi monitor aktif.
+
+Penyimpangan dari spec (disepakati 11 Des): kode status Inggris (`ACTIVE`/`INACTIVE`, `RECEIVED`, `UNKNOWN_DEVICE`); `BP_SYS`/`BP_DIA` dipertahankan (spec `NIBP_*`); zona waktu dan kapal saat ini dari `vessels`/`device_assignments`, bukan salinan; dedup per monitor; path tetap berbasis kasus; HTTP di network internal satu server. Admin (`/gateway`, `app/api/v1/gateway_admin.py`): IP publik kapal (satu IP satu kapal, bukan IP privat), monitor yang boleh mengirim + batas per menit, pemetaan kode Contec → `ref_codes MEASURE`, dan Tinjauan data perangkat (kiriman diterima: jumlah nilai, kode tak dikenal, selisih jam; penolakan `UNKNOWN_DEVICE`/`DEVICE_IP_MISMATCH` dari `POST /v1/ingest/rejections`, tanpa nilai vital). Semua perubahan diaudit. Assessment (`GET /cases/{id}/monitor-feed`, `POST /cases/{id}/import-monitor`, komponen `MonitorVitals`): keadaan `NO_DATA` / `UNLINKED` (pratinjau abu-abu, **hanya Site Medic**) / `LINKED` / `STALE` (> `MONITOR_STALE_AFTER_SECONDS`, default 300). "Simpan vital ke assessment" (Site Medic) menyalin nilai terbaru per parameter yang diukur sejak konfirmasi sesi (detik dibulatkan ke bawah: HL7 TS tanpa milidetik) ke `observations` (`source_type = DEVICE`, `monitor_reading_id`, `entered_by` = Site Medic), event `VITALS_IMPORTED`; unique parsial `(encounter_id, monitor_reading_id) WHERE recording_id IS NULL` mencegah simpan ganda (AS-03). Alarm Center dan dokter melihat nilai sesi terkonfirmasi langsung ("belum tersimpan"), tanpa tombol simpan. Pembaruan layar: SSE `GET /cases/{id}/vitals/stream` (akses sama dengan baca vital). Trigger `notify_vitals()` (migrasi `015`) mengirim `NOTIFY vitals` berisi id saja (`d:<device>` untuk `monitor_readings`, `c:<case>` untuk `observations`/`monitor_sessions`/`vital_recordings`) saat commit; endpoint `LISTEN` lalu mengirim event `vitals` (maks 1/detik, tanpa isi data; layar memuat ulang lewat endpoint biasa yang diaudit), keepalive tiap 15 detik, stream ditutup server tiap 5 menit agar token dan akses dicek ulang. Frontend (`useVitalsStream`, satu stream per kasus lewat client ter-generate karena `EventSource` tidak bisa mengirim header Authorization) menurunkan polling ke 60 detik saat stream hidup, kembali ke 7 detik saat putus. nginx tidak mem-buffer (`X-Accel-Buffering: no`). Satu koneksi PostgreSQL per stream terbuka (shortcut sampai puluhan penonton). Belum: proses ulang pesan monitor tak dikenal (mentah tetap di antrean gateway, status `UNKNOWN_DEVICE`).
+
+**Data monitor dan job (VR-00, VR-06, migrasi `014`).** Gateway mengirim `POST /ingest/monitor-readings` (header `X-Api-Key`; server menyimpan hanya `GATEWAY_API_KEY_SHA256`) ke `monitor_readings` (staging, append-only, unik per alat + `source_event_id` + kode ukur). Worker `python -m app.worker` (`make worker`, service `worker` di compose, satu instance) tiap `VITAL_RECORDING_INTERVAL_SECONDS`: salin nilai terakhir per kode ukur per interval ke `observations` (`ON CONFLICT DO NOTHING` pada `(recording_id, measure_code, bucket_start)`), hitung `points_recorded`/`gap_intervals` (interval yang belum selesai tidak dihitung celah), tutup yang lewat `planned_end_at`, dan proses ulang perekaman yang berakhir < 30 menit lalu untuk kiriman terlambat. `observations` append-only (trigger). Simulator: `python simulate_monitor.py <external_id> --offline 3-5 --resend --late 30`.
+
+**Baca (VR-07, VR-08).** `GET /cases/{id}/observations?from=&to=&recording_id=` (deret titik, maks 5000, tanpa agregasi per menit) dan `GET /cases/{id}/history?from=&to=&kind=` (garis waktu gabungan dari `case_events`, `case_work_logs`, `vital_recordings`; terbaru dulu, tanpa paging). Keduanya untuk Alarm Center, Site Medic, PJ Klinik, Dokter (pernah ditugaskan); setiap baca diaudit (`VIEW_VITALS`, `VIEW_HISTORY`). Catatan klinis DRAFT/SIGNED (RA-05) menyusul bersama RME terstruktur.
 
 ### Master data frontend (`src/features/master/`)
 
