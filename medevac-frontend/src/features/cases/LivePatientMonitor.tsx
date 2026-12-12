@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { age, useMonitorFeed } from './VitalRecordingPanel'
 import { formatTime } from './labels'
+import { VitalTrend } from './VitalTrend'
 import { WaveformStrip } from './WaveformStrip'
 import { byCode, display, NORMAL, tileState, type TileState } from './vitals'
 
@@ -121,6 +122,7 @@ export function LivePatientMonitor({ caseId }: { caseId: string }) {
               )
             })}
           </ul>
+          {linked && <VitalTrend caseId={caseId} values={linked.values} now={now} />}
           {linked && <WaveformStrip hr={Number(display(['HR'], values)) || null} />}
         </>
       )}

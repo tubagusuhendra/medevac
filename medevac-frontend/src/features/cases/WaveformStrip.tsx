@@ -1,55 +1,71 @@
 import { useEffect, useRef } from 'react'
-import { sample, WAVES } from './waveform'
+import { RANGE, sample, WAVES } from './waveform'
 
-const ROW = 44
-const SPEED = 90 // px per second
-const GAP = 14 // erase bar ahead of sweep head
+const WINDOW_S = 3 // seconds across one card, like the prototype's sweep
+const FADE = 28 // px of dimming behind the sweep cursor
+const BG = '#07131a'
 
 /**
- * Sweep-style waveform panel, SIMULATED (no waveform feed from Contec yet). Stateless: every pixel is a
- * pure function of time, so no sample buffers. Static frame when the user prefers reduced motion.
+ * Bedside-style waveform grid, SIMULATED (no waveform feed from Contec yet): one dark card per channel,
+ * glowing trace, sweep cursor. Stateless: each pixel is a pure function of time, so no sample buffers;
+ * swap `sample` for real buffers when the feed exists. One animation loop draws all cards.
+ * Static frame when the user prefers reduced motion.
  */
 export function WaveformStrip({ hr }: { hr: number | null }) {
-  const ref = useRef<HTMLCanvasElement>(null)
+  const cvs = useRef<(HTMLCanvasElement | null)[]>([])
   const rate = hr && hr > 20 ? hr : 75
   useEffect(() => {
-    const cv = ref.current
-    const ctx = cv?.getContext('2d')
-    if (!cv || !ctx) return
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     let raf = 0
     const draw = (ms: number) => {
-      const dpr = window.devicePixelRatio || 1
-      const w = cv.clientWidth
-      const h = ROW * WAVES.length
-      if (cv.width !== w * dpr || cv.height !== h * dpr) {
-        cv.width = w * dpr
-        cv.height = h * dpr
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.fillStyle = '#0B1220'
-      ctx.fillRect(0, 0, w, h)
       const now = ms / 1000
-      const head = (now * SPEED) % w
-      WAVES.forEach((wv, r) => {
-        const base = r * ROW + ROW - 8
-        ctx.strokeStyle = wv.color
-        ctx.lineWidth = 1.5
+      WAVES.forEach((wv, i) => {
+        const cv = cvs.current[i]
+        const ctx = cv?.getContext('2d')
+        if (!cv || !ctx) return
+        const dpr = window.devicePixelRatio || 1
+        const w = cv.clientWidth
+        const h = cv.clientHeight
+        if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+          cv.width = Math.round(w * dpr)
+          cv.height = Math.round(h * dpr)
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        ctx.fillStyle = BG
+        ctx.fillRect(0, 0, w, h)
+        ctx.strokeStyle = 'rgba(45, 212, 191, 0.08)'
+        ctx.lineWidth = 1
         ctx.beginPath()
-        let pen = false
+        for (let g = 1; g < 4; g++) { ctx.moveTo(0, (h * g) / 4); ctx.lineTo(w, (h * g) / 4) }
+        for (let g = 1; g < 8; g++) { ctx.moveTo((w * g) / 8, 0); ctx.lineTo((w * g) / 8, h) }
+        ctx.stroke()
+        const speed = w / WINDOW_S // px per second
+        const head = still ? w : (now * speed) % w
+        const [lo, hi] = RANGE[wv.shape]
+        const top = 22 // room for the label
+        ctx.strokeStyle = wv.color
+        ctx.lineWidth = 1.6
+        ctx.shadowColor = wv.color
+        ctx.shadowBlur = 6
+        ctx.beginPath()
         for (let x = 0; x < w; x++) {
-          const ahead = (x - head + w) % w
-          if (!still && ahead < GAP) { pen = false; continue }
-          // age of this pixel: left of head = current sweep, right of head = previous sweep
-          const t = now - (((head - x + w) % w) / SPEED)
-          const y = base - sample(wv.shape, t, rate) * (ROW - 16)
-          if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y)
-          pen = true
+          const t = now - ((head - x + w) % w) / speed // right of the head = previous sweep
+          const y = h - 6 - ((sample(wv.shape, t, rate) - lo) / (hi - lo)) * (h - top - 6)
+          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
         }
         ctx.stroke()
-        ctx.fillStyle = wv.color
-        ctx.font = '600 10px ui-monospace, monospace'
-        ctx.fillText(`${wv.label}  ${wv.scale}`, 6, r * ROW + 12)
+        ctx.shadowBlur = 0
+        if (!still) {
+          const f = ctx.createLinearGradient(head - FADE, 0, head + 8, 0)
+          f.addColorStop(0, 'rgba(7, 19, 26, 0)')
+          f.addColorStop(0.55, 'rgba(7, 19, 26, 0.55)')
+          f.addColorStop(1, 'rgba(7, 19, 26, 0.92)')
+          ctx.fillStyle = f
+          ctx.fillRect(head - FADE, 0, FADE + 8, h)
+          ctx.strokeStyle = 'rgba(255,255,255,0.35)'
+          ctx.lineWidth = 1
+          ctx.beginPath(); ctx.moveTo(head, 0); ctx.lineTo(head, h); ctx.stroke()
+        }
       })
       if (!still) raf = requestAnimationFrame(draw)
     }
@@ -57,13 +73,23 @@ export function WaveformStrip({ hr }: { hr: number | null }) {
     return () => cancelAnimationFrame(raf)
   }, [rate])
   return (
-    <figure className="m-0 flex flex-col gap-1.5">
-      <figcaption className="flex items-center gap-2 text-xs text-label">
-        <span className="font-semibold text-text">Waveform</span>
+    <figure className="m-0 flex flex-col gap-2 rounded-[14px] bg-[#041015] p-3">
+      <figcaption className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+        <span className="font-semibold text-white">Waveforms</span>
         <span className="rounded-full bg-amber-bg px-2 py-0.5 font-bold text-amber-text">SIMULASI</span>
-        <span>Bentuk gelombang contoh, bukan data pasien. Menunggu feed waveform Contec.</span>
+        <span className="flex-1">Bentuk gelombang contoh, bukan data pasien. Menunggu feed waveform Contec.</span>
+        <span className="font-mono text-slate-400">{WAVES.length} CH</span>
       </figcaption>
-      <canvas ref={ref} role="img" aria-label="Waveform simulasi, bukan data pasien" className="w-full rounded-lg" style={{ height: ROW * WAVES.length }} />
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-2" role="img" aria-label="Waveform simulasi, bukan data pasien">
+        {WAVES.map((wv, i) => (
+          <div key={wv.label} className="relative h-[110px] overflow-hidden rounded-xl border border-[#1d3a44]">
+            <span className="absolute top-1.5 left-2.5 z-10 font-mono text-[10px] font-semibold tracking-[0.12em] uppercase" style={{ color: wv.color }}>
+              {wv.label} · {wv.scale}
+            </span>
+            <canvas ref={(el) => { cvs.current[i] = el }} className="block h-full w-full" />
+          </div>
+        ))}
+      </div>
     </figure>
   )
 }

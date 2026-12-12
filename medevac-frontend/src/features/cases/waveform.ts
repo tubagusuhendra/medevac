@@ -37,3 +37,11 @@ export function sample(shape: Shape, tSec: number, perMin: number): number {
   const ph = (tSec * rate) / 60
   return SHAPE[shape](ph - Math.floor(ph))
 }
+
+/** [min, max] of one beat of a shape, so each channel fills its card like the prototype. */
+export const RANGE: Record<Shape, [number, number]> = Object.fromEntries(
+  (Object.keys(SHAPE) as Shape[]).map((k) => {
+    const xs = Array.from({ length: 200 }, (_, i) => SHAPE[k](i / 200))
+    return [k, [Math.min(...xs), Math.max(...xs)]]
+  }),
+) as Record<Shape, [number, number]>
