@@ -139,7 +139,7 @@ export function AssessmentView({ detail: d, vitals = true }: { detail: CaseDetai
       </div>
       <Grid>
         <KvCard
-          title="Patient / SAMPLE History"
+          title="Patient"
           rows={[
             ['Nama', p.name],
             ['NIP', p.employee_id],

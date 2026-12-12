@@ -323,7 +323,7 @@ export function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDel
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Section title="Patient / SAMPLE history">
+        <Section title="Patient">
           <FormGrid fields={sample} register={register as UseFormRegister<Form>} disabled={ro} idPrefix="sm" />
         </Section>
         {/* Vitals come from the bedside monitor (web reference); no manual snapshot here. The monitor
