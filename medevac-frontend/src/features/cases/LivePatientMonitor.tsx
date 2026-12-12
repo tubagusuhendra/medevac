@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { age, useMonitorFeed } from './VitalRecordingPanel'
 import { formatTime } from './labels'
+import { WaveformStrip } from './WaveformStrip'
 import { byCode, display, NORMAL, tileState, type TileState } from './vitals'
 
 /** Six primary tiles (SPEC A). ETCO2 has no measure code yet: always NO DATA. */
@@ -36,7 +37,7 @@ function useClock(): number {
 /**
  * Live Patient Monitor (SPEC A) for Alarm Center and Doctor: the confirmed monitor's latest values as
  * state tiles. Only the linked monitor is shown (no preview outside Site Medic, AS-04); the API
- * refuses Admin and Viewer. Not built yet, no data: secondary tiles, waveform, monitor alarms.
+ * refuses Admin and Viewer. Waveform is SIMULATED (WaveformStrip). Not built, no data: secondary tiles, real waveform, monitor alarms.
  */
 export function LivePatientMonitor({ caseId }: { caseId: string }) {
   const id = useId()
@@ -120,6 +121,7 @@ export function LivePatientMonitor({ caseId }: { caseId: string }) {
               )
             })}
           </ul>
+          {linked && <WaveformStrip hr={Number(display(['HR'], values)) || null} />}
         </>
       )}
     </section>
