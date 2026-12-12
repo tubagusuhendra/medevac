@@ -56,7 +56,13 @@ Isi pesan ada di antrean gateway (kolom `raw`) dan memuat data klinis. Hanya dat
 ... exec gateway python -c "import sqlite3;print(sqlite3.connect('/data/queue.sqlite3').execute(\"select raw from messages where source_event_id=?\",('<MSH-10>',)).fetchone())"
 ```
 
+## Log akses API
+
+Tiap request menulis satu baris logger `app.access`: `GET /v1/cases 200 12ms` plus `request_id`. Hanya path, tanpa query string (bisa memuat identitas pasien). `/health` tidak dicatat. Contoh:
+```
+docker compose logs --no-log-prefix api | jq -c 'select(.logger=="app.access" and (.msg|test(" 5[0-9][0-9] ")))'
+```
+
 ## Belum ada
 
-- Log akses per request (method, path, status, durasi) di API.
 - Log terpusat dan alert; sekarang hanya `docker compose logs`.
