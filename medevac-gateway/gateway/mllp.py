@@ -51,6 +51,7 @@ class Message:
     version: str  # MSH-12
     obr_time: str  # OBR-7
     obx: tuple[Obx, ...]
+    event_id: str  # source_event_id: MSH-10, plus @MSH-7 when the id came from MSH-10 (Contec)
 
 
 def parse(raw: str) -> Message | None:
@@ -67,15 +68,25 @@ def parse(raw: str) -> Message | None:
     def comp(value: str) -> str:
         return value.split(cs, 1)[0].strip()
 
+    def unit(value: str) -> str:  # Contec sends OBX-6 as `16^bpm`: numeric id, then the text
+        c = [x.strip() for x in value.split(cs)]
+        return c[1] if len(c) > 1 and c[0].isdigit() else c[0]
+
     msh = fields(segs[0], 12)  # msh[n-1] = MSH-n, because MSH-1 is the separator itself
     obr = next((fields(s, 8) for s in segs if s.startswith("OBR" + fs)), [""] * 8)
     obx = tuple(
-        Obx(f[2].strip(), comp(f[3]), f[5].strip(), comp(f[6]), f[11].strip(), comp(f[14]))
+        Obx(f[2].strip(), comp(f[3]), f[5].strip(), unit(f[6]), f[11].strip(), comp(f[14]))
         for f in (fields(s, 15) for s in segs if s.startswith("OBX" + fs))
     )
     mtype = cs.join(msh[8].split(cs)[:2])
-    return Message(msh[2].strip(), msh[3].strip(), comp(msh[6]), mtype, msh[9].strip(),
-                   comp(msh[10]), comp(msh[11]), comp(obr[7]), obx)  # fmt: skip
+    control, sent, device = msh[9].strip(), comp(msh[6]), msh[3].strip()
+    event = control
+    if not device and "-" in control:
+        # Contec CMS (real capture): MSH-3/4 empty, MSH-10 `CONTEC1-9999` reused per message.
+        # Monitor id = prefix of MSH-10; MSH-7 makes the event unique (a resend keeps MSH-7).
+        device, event = control.split("-", 1)[0], f"{control}@{sent}"
+    return Message(msh[2].strip(), device, sent, mtype, control, comp(msh[10]), comp(msh[11]),
+                   comp(obr[7]), obx, event)  # fmt: skip
 
 
 def problem(m: Message | None) -> str | None:

@@ -252,7 +252,7 @@ class Gateway:
         if (why := problem(m)) is not None or m is None:  # B4
             event(logging.WARNING, "INVALID_MESSAGE", reason=why, **base)
             return "AE", why or ""
-        base |= {"device_external_id": m.device_id, "source_event_id": m.control_id}
+        base |= {"device_external_id": m.device_id, "source_event_id": m.event_id}
         assert self.reg is not None
         device = self.reg.devices.get(m.device_id)
         if not vessel:  # unknown IP + trust_device_id: vessel comes from the registered monitor
@@ -261,7 +261,7 @@ class Gateway:
                 return "AR", "Perangkat tidak terdaftar"
             vessel = base["ip_vessel"] = device[1]
             event(logging.WARNING, "VESSEL_BY_DEVICE_ID", **base)
-        row = Row(0, datetime.now(UTC).isoformat(), ip, vessel, m.device_id, m.control_id, raw,
+        row = Row(0, datetime.now(UTC).isoformat(), ip, vessel, m.device_id, m.event_id, raw,
                   hashlib.sha256(raw.encode()).hexdigest(), 0)  # fmt: skip
         if not self._within_rate(m.device_id, device[2] if device else 120):  # B7, before storing
             event(logging.WARNING, "RATE_LIMITED", ack="AR", **base)

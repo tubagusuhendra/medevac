@@ -63,6 +63,34 @@ def test_parse_spec_example() -> None:
     ]
 
 
+# Shape of a real Contec CMS capture (values synthetic, waveform shortened): MSH-3/4 empty,
+# MSH-10 reused, OBX-3 Contec codes, OBX-6 `id^text`.
+CONTEC = (
+    "MSH|^~\\&|||||20261212173137.89+0800||ORU^R01^ORU_R01|CONTEC1-9999|P|2.4||||||UNICODE UTF-8\r"
+    "PID||||||||M\rPV1||I|^^100\rOBR|||||||20261212173137\r"
+    "OBX||NM|1^HR|2|80|16^bpm|120\\S\\50||||F\r"
+    "OBX||NM|4^ST-1|2|327.67|9^mV|0.2\\S\\-0.2||||F\r"
+    "OBX||ST|1^?||fX19fX19gA==||51\\S\\4||||F\r"
+)
+
+
+def test_parse_contec_capture() -> None:
+    m = parse(CONTEC)
+    assert m is not None and problem(m) is None
+    assert (m.device_id, m.control_id, m.event_id, m.message_type, m.version) == (
+        "CONTEC1", "CONTEC1-9999", "CONTEC1-9999@20261212173137.89+0800", "ORU^R01", "2.4",
+    )  # fmt: skip
+    assert [(o.code, o.value, o.unit) for o in m.obx][:2] == [
+        ("1", "80", "bpm"),
+        ("4", "327.67", "mV"),
+    ]
+    other = parse(CONTEC.replace("173137.89", "173138.90"))
+    assert other is not None and other.event_id != m.event_id  # next message is not a duplicate
+    assert hl7_time(m.sent, WIB) == datetime(2026, 12, 12, 9, 31, 37, tzinfo=UTC)
+    s = parse(SPEC)
+    assert s is not None and s.event_id == s.control_id  # spec monitors unchanged
+
+
 @pytest.mark.parametrize(
     ("raw", "why"),
     [
