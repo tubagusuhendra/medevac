@@ -17,7 +17,8 @@ import { useCase, useCaseAction, useRefCodes, useUpdateCase, type CaseDetail, ty
 import { displayStatus } from '../cases/domain'
 import { HistoryTab } from '../cases/HistoryTab'
 import { VitalChart } from '../cases/VitalChart'
-import { MonitorVitals, VitalRecordingPanel } from '../cases/VitalRecordingPanel'
+import { LivePatientMonitor } from '../cases/LivePatientMonitor'
+import { VitalRecordingPanel } from '../cases/VitalRecordingPanel'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { useMyCases, type MyCase } from './api'
 
@@ -134,7 +135,7 @@ function VitalSnapshot({ detail: d }: { detail: CaseDetail }) {
   return (
     <div className="flex flex-col gap-4">
       <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
-      <MonitorVitals caseId={d.id} siteMedic={false} />
+      <LivePatientMonitor caseId={d.id} />
       <VitalChart caseId={d.id} openedAt={d.created_at} />
       <KvCard
         title="Snapshot vital sign"

@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Live Patient Monitor — komponen grafik device</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap">
+<style>
+body{margin:0;background:#F1F7F5}
+button,select{font-family:inherit;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid #2563EB;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height:100vh;box-sizing:border-box;padding:28px;font-family:Inter,system-ui,sans-serif;color:#0F172A;display:flex;flex-direction:column;gap:18px;max-width:1400px;margin:0 auto">
+
+  <div>
+    <div style="font-size:11px;font-weight:600;letter-spacing:.14em;color:#475569">KOMPONEN · DEVICE</div>
+    <h1 style="margin:4px 0 4px;font-size:24px">Live Patient Monitor</h1>
+    <p style="margin:0;font-size:14px;color:#334155;max-width:860px">Dipakai di Site Medic (form), Alarm Center tab Assessment, Doctor tab Vital Sign &amp; EKG / Telemedicine, dan halaman Monitor. Data dari Contec (db_monitor). Ubah state di Tweaks: live, sebagian alarm, atau tidak ada data.</p>
+  </div>
+
+  <!-- Bar live monitor (header Alarm Center) -->
+  <div style="background:#0B2A2E;color:#E2F3EE;border-radius:12px;padding:9px 14px;font-size:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+    <b style="display:flex;align-items:center;gap:6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Live monitor</b>
+    <span style="background:{{liveBg}};color:#fff;padding:2px 8px;border-radius:999px;font-weight:700">{{liveLabel}}</span>
+    <span>2 clinics · 2 beds · 2 patients</span>
+    <span style="background:#7F1D1D;color:#FECACA;padding:2px 8px;border-radius:6px;font-weight:700">{{alarmCount}} alarms</span>
+    <span style="color:#FDE68A;font-weight:600">{{unread}} unread</span>
+    <sc-for list="{{topAlarms}}" as="a" hint-placeholder-count="3"><span style="display:flex;gap:6px;align-items:center;background:#11373B;padding:2px 8px;border-radius:6px"><span style="background:{{a.bg}};color:{{a.fg}};padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700">{{a.sev}}</span>{{a.where}}: {{a.code}}</span></sc-for>
+    <span style="flex:1"></span><span style="color:#94A3B8">sync {{sync}}</span>
+  </div>
+
+  <!-- Card -->
+  <section aria-label="Live Patient Monitor" style="background:#fff;border:1px solid #DCE7E3;border-left:4px solid {{accent}};border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+      <h2 style="margin:0;font-size:16px">Live Patient Monitor</h2>
+      <span style="display:inline-flex;align-items:center;gap:6px;background:{{modeBg}};color:{{modeFg}};border:1px solid {{modeBd}};padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700"><span style="width:7px;height:7px;border-radius:999px;background:{{modeDot}}" aria-hidden="true"></span>{{modeLabel}}</span>
+      <span style="flex:1"></span>
+      <a href="#" style="font-size:13px;font-weight:600;color:#0F5F58;text-decoration:none">Full dashboard</a>
+      <button type="button" aria-label="Muat ulang feed" style="width:36px;height:36px;border:1px solid #CFDDD8;background:#fff;border-radius:8px;color:#0F172A;display:inline-flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg></button>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px;color:#475569">
+      <span style="background:#DCFCE7;color:#166534;padding:2px 8px;border-radius:6px;font-weight:700">{{feedBadge}}</span><span>Feed MySQL <code style="font-family:'JetBrains Mono',monospace">db_monitor</code></span><span>·</span><span>Data live + data case. "Pull into case" menulis vital ke case.</span>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+      <label for="bed" style="position:absolute;left:-9999px">Pilih bed</label>
+      <select id="bed" style="height:40px;min-width:280px;border:1px solid #CFDDD8;border-radius:8px;padding:0 10px;font-size:14px;background:#fff;color:#0F172A"><option>Klinik Demo · Bed 5 · aleks</option><option>Saka Gresik · Bed 1 · Fajar P</option></select>
+      <button type="button" style="height:40px;padding:0 14px;border:1px solid #9FD4C4;background:#ECFDF5;border-radius:8px;font-size:13px;font-weight:600;color:#065F46">Pull into case</button>
+      <span style="background:{{alarmChipBg}};color:{{alarmChipFg}};padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700">{{alarmCount}} active alarms</span>
+      <span style="flex:1"></span>
+      <span style="font-size:12px;color:#475569;font-family:'JetBrains Mono',monospace">contec · bed 5 · {{readAt}}</span>
+    </div>
+
+    <!-- Primary vitals -->
+    <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px">
+      <sc-for list="{{primary}}" as="v" hint-placeholder-count="6">
+        <div style="border:1px solid {{v.bd}};border-top:3px solid {{v.color}};border-radius:14px;padding:12px;background:{{v.bg}};display:flex;flex-direction:column;gap:4px;min-width:0">
+          <div style="display:flex;align-items:center;gap:6px"><span style="font-size:11px;font-weight:700;letter-spacing:.08em;color:#334155;flex:1">{{v.k}}</span><span style="width:8px;height:8px;border-radius:999px;background:{{v.dot}}" aria-hidden="true"></span></div>
+          <div style="display:flex;align-items:baseline;gap:4px"><span style="font-family:'JetBrains Mono',monospace;font-size:30px;font-weight:700;color:{{v.valFg}}">{{v.val}}</span><span style="font-size:12px;color:#475569">{{v.unit}}</span></div>
+          <svg viewBox="0 0 120 28" preserveAspectRatio="none" style="width:100%;height:28px" aria-hidden="true"><path d="{{v.spark}}" fill="none" stroke="{{v.color}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:#475569"><span style="flex:1">{{v.range}}</span><span style="background:{{v.chipBg}};color:{{v.chipFg}};padding:1px 6px;border-radius:4px;font-weight:700">{{v.chip}}</span></div>
+        </div>
+      </sc-for>
+    </div>
+
+    <!-- Secondary vitals -->
+    <div style="display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px">
+      <sc-for list="{{secondary}}" as="v" hint-placeholder-count="8">
+        <div style="border:1px solid {{v.bd}};border-top:3px solid {{v.color}};border-radius:12px;padding:8px 10px;background:{{v.bg}};display:flex;flex-direction:column;gap:2px;min-width:0">
+          <div style="display:flex;align-items:center;gap:6px"><span style="font-size:10px;font-weight:700;letter-spacing:.06em;color:#334155;flex:1">{{v.k}}</span><span style="width:6px;height:6px;border-radius:999px;background:{{v.dot}}" aria-hidden="true"></span></div>
+          <div style="display:flex;align-items:baseline;gap:4px"><span style="font-family:'JetBrains Mono',monospace;font-size:18px;font-weight:700;color:{{v.valFg}}">{{v.val}}</span><span style="font-size:11px;color:#475569">{{v.unit}}</span></div>
+          <span style="align-self:flex-start;background:{{v.chipBg}};color:{{v.chipFg}};padding:0 5px;border-radius:4px;font-size:10px;font-weight:700">{{v.chip}}</span>
+        </div>
+      </sc-for>
+    </div>
+
+    <!-- Waveforms -->
+    <div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;font-size:14px">Waveform</h3><span style="font-size:12px;color:#475569">25 mm/s · sweep kiri ke kanan · garis vertikal = posisi sweep</span></div>
+    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+      <sc-for list="{{waves}}" as="w" hint-placeholder-count="14">
+        <div style="position:relative;height:80px;border-radius:12px;overflow:hidden;background:#07131A;border:1px solid #1E3A40">
+          <svg viewBox="0 0 600 80" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true">
+            <path d="M0 20H600M0 40H600M0 60H600M100 0V80M200 0V80M300 0V80M400 0V80M500 0V80" stroke="#12323A" stroke-width="1"></path>
+            <path d="{{w.path}}" fill="none" stroke="{{w.color}}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" style="filter:drop-shadow(0 0 3px {{w.glow}})"></path>
+            <rect x="{{w.sweepX}}" y="0" width="14" height="80" fill="#07131A"></rect>
+            <path d="{{w.sweepLine}}" stroke="#3B5B63" stroke-width="1"></path>
+          </svg>
+          <span style="position:absolute;left:10px;top:8px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:{{w.color}}">{{w.name}}</span>
+          <span style="position:absolute;right:10px;top:8px;font-family:'JetBrains Mono',monospace;font-size:10px;color:#64748B">{{w.scale}}</span>
+          <sc-if value="{{ w.noSignal }}" hint-placeholder-val="{{ false }}"><span style="position:absolute;right:10px;bottom:8px;font-size:10px;font-weight:700;color:#94A3B8;background:#0F242B;padding:2px 6px;border-radius:4px">NO SIGNAL</span></sc-if>
+        </div>
+      </sc-for>
+    </div>
+
+    <!-- Alarms -->
+    <div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;font-size:14px">Alarm aktif</h3><span style="font-size:12px;color:#475569">urut berat → ringan · klik Ack untuk tandai dibaca</span></div>
+    <sc-if value="{{ noAlarms }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px;color:#475569">Tidak ada alarm aktif.</div></sc-if>
+    <ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px">
+      <sc-for list="{{alarms}}" as="a" hint-placeholder-count="4">
+        <li style="display:flex;align-items:center;gap:10px;border:1px solid #E2EEEA;border-left:4px solid {{a.edge}};border-radius:10px;padding:8px 12px;background:{{a.rowBg}};font-size:13px">
+          <span style="background:{{a.bg}};color:{{a.fg}};padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;min-width:64px;text-align:center">{{a.sev}}</span>
+          <span style="font-family:'JetBrains Mono',monospace;color:#475569;width:44px">{{a.code}}</span>
+          <span style="flex:1;font-weight:{{a.fw}}">{{a.text}}</span>
+          <span style="font-size:12px;color:#475569">{{a.time}}</span>
+          <button type="button" onClick="{{ a.ack }}" disabled="{{ a.acked }}" style="height:32px;padding:0 10px;border:1px solid #CFDDD8;background:#fff;border-radius:6px;font-size:12px;font-weight:600;color:#0F172A">{{a.ackLabel}}</button>
+        </li>
+      </sc-for>
+    </ul>
+  </section>
+
+  <!-- Grafik vital (riwayat rekaman) -->
+  <section aria-label="Grafik vital" style="background:#fff;border:1px solid #DCE7E3;border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:0;font-size:15px">Grafik vital</h2>
+      <span style="font-size:12px;color:#475569">{{histSummary}}</span>
+      <span style="flex:1"></span>
+      <div role="group" aria-label="Rentang waktu" style="display:flex;gap:6px">
+        <sc-for list="{{ranges}}" as="r" hint-placeholder-count="4"><button onClick="{{r.pick}}" aria-pressed="{{r.on}}" style="height:32px;padding:0 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid {{r.bd}};background:{{r.bg}};color:{{r.fg}}">{{r.label}}</button></sc-for>
+      </div>
+    </div>
+    <sc-if value="{{ histEmpty }}" hint-placeholder-val="{{ false }}">
+      <div style="border:1px dashed #CBD5E1;border-radius:12px;padding:20px;display:flex;align-items:center;gap:16px;background:#F8FAFC">
+        <div style="flex:1;display:flex;flex-direction:column;gap:4px">
+          <strong style="font-size:14px;color:#0F172A">Belum ada data rekaman pada rentang ini</strong>
+          <span style="font-size:13px;color:#475569">{{emptyNote}}</span>
+        </div>
+        <button style="height:36px;padding:0 14px;border-radius:8px;border:0;background:#0F766E;color:#fff;font-weight:600;font-size:13px">Mulai rekam 15 menit</button>
+      </div>
+    </sc-if>
+    <sc-if value="{{ histHas }}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <div style="display:grid;grid-template-columns:120px 1fr 96px;gap:10px;align-items:end">
+          <span style="font-size:11px;color:#64748B">Sesi rekam</span>
+          <div style="position:relative;height:20px">
+            <sc-for list="{{sessions}}" as="b" hint-placeholder-count="3"><span style="position:absolute;left:{{b.left}}%;width:{{b.width}}%;top:0;height:18px;border-radius:4px;background:{{b.bg}};color:{{b.fg}};font-size:10px;font-weight:700;line-height:18px;padding:0 4px;overflow:hidden;white-space:nowrap;box-sizing:border-box">{{b.label}}</span></sc-for>
+          </div>
+          <span style="font-size:11px;color:#64748B;text-align:right">Terakhir</span>
+        </div>
+        <sc-for list="{{panels}}" as="p" hint-placeholder-count="5">
+          <div style="display:grid;grid-template-columns:120px 1fr 96px;gap:10px;align-items:center;border-top:1px solid #EEF2F1;padding:4px 0">
+            <div style="display:flex;flex-direction:column;gap:2px">
+              <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#0F172A"><span style="width:10px;height:3px;border-radius:2px;background:{{p.color}}" aria-hidden="true"></span>{{p.label}}</span>
+              <span style="font-size:11px;color:#64748B">{{p.unit}} · normal {{p.normal}}</span>
+            </div>
+            <svg viewBox="0 0 1000 72" width="100%" style="display:block" role="img" aria-label="{{p.aria}}">
+              <defs><pattern id="{{p.hatchId}}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="#FDBA74"></rect></pattern></defs>
+              <path d="{{p.sessPath}}" fill="#F0FDF9"></path>
+              <rect x="0" y="{{p.bandY}}" width="1000" height="{{p.bandH}}" fill="{{p.bandFill}}"></rect>
+              <path d="{{p.gapPath}}" fill="{{p.hatchUrl}}" opacity="0.8"></path>
+              <path d="M0 0H1000M0 36H1000M0 72H1000" stroke="#E2E8F0" stroke-width="1" fill="none"></path>
+              <path d="{{p.path2}}" stroke="{{p.color2}}" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"></path>
+              <path d="{{p.path}}" stroke="{{p.color}}" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"></path>
+              <path d="{{p.dots}}" fill="#DC2626" stroke="#fff" stroke-width="1"></path>
+            </svg>
+            <div style="text-align:right;display:flex;flex-direction:column;gap:1px">
+              <span style="font-family:'JetBrains Mono',monospace;font-size:18px;font-weight:700;color:{{p.lastFg}}">{{p.last}}</span>
+              <span style="font-size:10px;color:#64748B">{{p.yScale}}</span>
+            </div>
+          </div>
+        </sc-for>
+        <div style="display:grid;grid-template-columns:120px 1fr 96px;gap:10px;border-top:1px solid #E2E8F0;padding-top:4px">
+          <span></span>
+          <div style="position:relative;height:16px">
+            <sc-for list="{{ticks}}" as="k" hint-placeholder-count="5"><span style="position:absolute;left:{{k.left}}%;transform:translateX({{k.shift}});font-size:11px;color:#64748B;font-family:'JetBrains Mono',monospace">{{k.label}}</span></sc-for>
+          </div>
+          <span></span>
+        </div>
+      </div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:#475569">
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:10px;background:#F0FDF9;border:1px solid #A7F3D0"></span>Sesi rekam</span>
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:10px;background:#F1F5F9"></span>Rentang normal</span>
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:10px;background:repeating-linear-gradient(45deg,#FDBA74 0 3px,#fff 3px 6px)"></span>Celah (titik tidak masuk)</span>
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:9px;height:9px;border-radius:999px;background:#DC2626"></span>Di luar rentang normal</span>
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:2px;background:#94A3B8"></span>Di luar sesi: tidak direkam (kosong)</span>
+      </div>
+    </sc-if>
+    <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px">
+      <sc-for list="{{summary}}" as="v" hint-placeholder-count="6">
+        <div style="border:1px solid #DCE7E3;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;background:{{v.bg}}">
+          <span style="font-size:11px;font-weight:700;letter-spacing:.08em;color:#334155">{{v.k}}</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:20px;font-weight:700;color:{{v.fg}}">{{v.val}} <span style="font-family:Inter,sans-serif;font-size:11px;font-weight:500;color:#64748B">{{v.unit}}</span></span>
+          <span style="align-self:flex-start;background:{{v.chipBg}};color:{{v.chipFg}};padding:1px 6px;border-radius:4px;font-size:10px;font-weight:700">{{v.src}}</span>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+
+  <!-- State legend -->
+  <section aria-label="State tile" style="background:#fff;border:1px solid #DCE7E3;border-radius:16px;padding:16px 18px">
+    <h2 style="margin:0 0 10px;font-size:15px">State tile vital</h2>
+    <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px">
+      <sc-for list="{{legend}}" as="v" hint-placeholder-count="5">
+        <div style="border:1px solid {{v.bd}};border-top:3px solid {{v.color}};border-radius:14px;padding:12px;background:{{v.bg}};display:flex;flex-direction:column;gap:4px">
+          <div style="display:flex;align-items:center;gap:6px"><span style="font-size:11px;font-weight:700;letter-spacing:.08em;color:#334155;flex:1">{{v.k}}</span><span style="width:8px;height:8px;border-radius:999px;background:{{v.dot}}" aria-hidden="true"></span></div>
+          <div style="display:flex;align-items:baseline;gap:4px"><span style="font-family:'JetBrains Mono',monospace;font-size:26px;font-weight:700;color:{{v.valFg}}">{{v.val}}</span><span style="font-size:12px;color:#475569">{{v.unit}}</span></div>
+          <span style="align-self:flex-start;background:{{v.chipBg}};color:{{v.chipFg}};padding:1px 6px;border-radius:4px;font-size:11px;font-weight:700">{{v.chip}}</span>
+          <span style="font-size:12px;color:#475569">{{v.note}}</span>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"state":{"editor":"enum","options":["live","alarm","nodata"],"default":"alarm","section":"Feed"},"animate":{"editor":"boolean","default":true,"section":"Feed"},"$preview":{"width":1440,"height":2240}}'>
+const PARAMS_P = [
+  ['HR', 'bpm', '#EF4444', 'hr', [50, 120]], ['SPO2', '%', '#06B6D4', 'spo2', [94, 100]], ['NIBP', 'mmHg', '#EAB308', 'nibp', null],
+  ['RR', 'rpm', '#10B981', 'rr', [10, 24]], ['T1', '°C', '#F97316', 't1', [36, 37.5]], ['ETCO2', 'mmHg', '#22C55E', 'etco2', [35, 45]]
+];
+const PARAMS_S = [
+  ['PR', 'bpm', '#A78BFA', 'pr'], ['NIBP MEAN', 'mmHg', '#EAB308', 'map'], ['T2', '°C', '#F97316', 't2'], ['TD', '°C', '#F97316', 'td'],
+  ['ST-1', 'mV', '#60A5FA', 'st1'], ['ST-2', 'mV', '#60A5FA', 'st2'], ['ST-3', 'mV', '#60A5FA', 'st3'], ['PVC', '/min', '#F472B6', 'pvc'],
+  ['ABP1 SYS', 'mmHg', '#34D399', 'a1s'], ['ABP1 MEAN', 'mmHg', '#34D399', 'a1m'], ['ABP1 DIA', 'mmHg', '#34D399', 'a1d'], ['ABP2 SYS', 'mmHg', '#34D399', 'a2s'],
+  ['ABP2 MEAN', 'mmHg', '#34D399', 'a2m'], ['ABP2 DIA', 'mmHg', '#34D399', 'a2d']
+];
+const DATA = {
+  live: { hr: 88, spo2: 98, nibp: '118/76', rr: 16, t1: 36.8, etco2: 38, pr: 88, map: 90, t2: 36.6, td: 0.2, st1: 0.1, st2: 0.0, st3: -0.1, pvc: 0, a1s: null, a1m: null, a1d: null, a2s: null, a2m: null, a2d: null },
+  alarm: { hr: 124, spo2: 91, nibp: '90/60', rr: 26, t1: 38.9, etco2: null, pr: 122, map: 70, t2: null, td: null, st1: 0.32, st2: 0.28, st3: 0.05, pvc: 6, a1s: null, a1m: null, a1d: null, a2s: null, a2m: null, a2d: null },
+  nodata: {}
+};
+const ALARMS = {
+  live: [['INFO', 63, 'T1 Sensor Off', '20.51']],
+  alarm: [['CRITICAL', 91, 'ECG Lead Off', '20.57'], ['CRITICAL', 12, 'SpO₂ rendah (91%)', '20.56'], ['WARNING', 60, '*Sensor Off', '20.55'], ['WARNING', -118, 'Resp leads fall off', '20.54'], ['WARNING', 31, '*NIBP Loose Cuff', '20.50'], ['INFO', 64, 'T2 Sensor Off', '20.49']],
+  nodata: [['WARNING', 60, '*Sensor Off', '20.40']]
+};
+const SEVC = { CRITICAL: ['#FEE2E2', '#B91C1C', '#DC2626', '#FEF2F2'], WARNING: ['#FEF3C7', '#92400E', '#F59E0B', '#FFFBEB'], INFO: ['#E0F2FE', '#075985', '#38BDF8', '#FFFFFF'] };
+const WAVES = [
+  ['ECG1', '#2DD4BF', 'ecg', '1 mV'], ['ECG2', '#2DD4BF', 'ecg', '1 mV'], ['ECG3', '#2DD4BF', 'ecg2', '1 mV'], ['PLETH', '#38BDF8', 'pleth', 'auto'],
+  ['RESP', '#F5B417', 'resp', 'x1'], ['CH9', '#F5B417', 'ecgInv', '1 mV'], ['CH10', '#F5B417', 'ecg', '1 mV'], ['CH11', '#F5B417', 'ecg', '1 mV'],
+  ['CH12', '#F5B417', 'ecg', '1 mV'], ['CH13', '#F5B417', 'ecg2', '1 mV'], ['CH16', '#F5B417', 'abp', '0–200'], ['CH17', '#F5B417', 'abp', '0–200'],
+  ['CH19', '#F5B417', 'abp', '0–200'], ['CH20', '#F5B417', 'abp', '0–200']
+];
+const g = (x, m, s) => Math.exp(-((x - m) * (x - m)) / (2 * s * s));
+const SHAPE = {
+  ecg: (p) => 0.12 * g(p, 0.15, 0.03) - 0.12 * g(p, 0.29, 0.008) + 1 * g(p, 0.31, 0.01) - 0.25 * g(p, 0.335, 0.01) + 0.25 * g(p, 0.6, 0.05),
+  ecg2: (p) => 0.08 * g(p, 0.15, 0.03) + 0.7 * g(p, 0.31, 0.012) - 0.15 * g(p, 0.34, 0.01) + 0.18 * g(p, 0.62, 0.06),
+  ecgInv: (p) => 0.1 * g(p, 0.15, 0.03) + 0.35 * g(p, 0.29, 0.01) - 0.9 * g(p, 0.32, 0.015) + 0.22 * g(p, 0.6, 0.06),
+  pleth: (p) => 0.9 * g(p, 0.25, 0.08) + 0.35 * g(p, 0.5, 0.07),
+  abp: (p) => (p < 0.12 ? p / 0.12 : Math.exp(-(p - 0.12) * 3.2)) * 0.95 + 0.12 * g(p, 0.35, 0.03),
+  resp: (p) => 0.5 + 0.5 * Math.sin(p * Math.PI * 2)
+};
+const NOW = 21 * 60 + 3; // 21.03
+const RANGES = [['15 menit', 15, 1], ['1 jam', 60, 1], ['6 jam', 360, 5], ['Sejak kasus dibuka', 350, 5]];
+const SESS = [[340, 325], [230, 215], [130, 115], [62, 47], [14, 0]]; // menit-lalu [mulai, selesai]
+const GAPS = { live: [120, 52], alarm: [9, 8, 121, 122, 55], nodata: [] };
+const PANELS = [
+  ['HR', 'bpm', '#EF4444', 'hr', [50, 120], [40, 160]], ['SPO2', '%', '#06B6D4', 'spo2', [94, 100], [84, 100]],
+  ['NIBP', 'mmHg', '#EAB308', 'sys', [90, 140], [40, 180], 'dia'], ['RR', 'rpm', '#10B981', 'rr', [10, 24], [0, 40]], ['TEMP', '°C', '#F97316', 'temp', [36, 37.5], [35, 40]]
+];
+const hhmm = (min) => { const m = ((min % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + '.' + String(m % 60).padStart(2, '0'); };
+const vital = (st, key, m) => {
+  const w = Math.sin(m * 0.37) * 0.5 + Math.sin(m * 0.11 + 1) * 0.5;
+  const tr = st === 'alarm' && m <= 14 ? (14 - m) / 14 : 0;
+  const base = { hr: 86 + w * 5 + tr * 38, spo2: 97.5 + w * 0.8 - tr * 6.5, sys: 120 + w * 6 - tr * 30, dia: 78 + w * 4 - tr * 18, rr: 16 + w * 1.5 + tr * 10, temp: 36.9 + w * 0.15 + tr * 2 };
+  return base[key];
+};
+const spark = (seed, flat) => { let d = ''; for (let i = 0; i <= 24; i++) { const x = i * 5; const y = flat ? 14 : 14 + Math.sin(i * 0.7 + seed) * 6 + Math.sin(i * 1.9 + seed * 2) * 3; d += (i ? 'L' : 'M') + x + ' ' + y.toFixed(1); } return d; };
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { t: 0, acked: {}, range: 1 }; }
+  componentDidMount() { this.timer = setInterval(() => { if (this.props.animate ?? true) this.setState({ t: this.state.t + 1 }); }, 120); }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const st = this.props.state ?? 'alarm';
+    const D = DATA[st]; const none = st === 'nodata';
+    const tile = ([k, unit, color, key, range], big) => {
+      const raw = D[key]; const has = raw !== undefined && raw !== null;
+      const num = typeof raw === 'number' ? raw : null;
+      const out = has && range && num !== null && (num < range[0] || num > range[1]);
+      const val = has ? (typeof raw === 'number' && !Number.isInteger(raw) ? raw.toFixed(1) : String(raw)) : '—';
+      const s = !has ? 'nd' : out ? 'al' : 'ok';
+      return { k, unit, color, val, range: range ? 'Normal ' + range[0] + '–' + range[1] : (key === 'nibp' ? 'Normal 90–140/60–90' : ''),
+        bd: s === 'al' ? '#FCA5A5' : '#DCE7E3', bg: s === 'al' ? '#FEF2F2' : '#FFFFFF', valFg: s === 'nd' ? '#94A3B8' : s === 'al' ? '#B91C1C' : '#0F172A',
+        dot: s === 'nd' ? '#CBD5E1' : s === 'al' ? '#DC2626' : '#16A34A', chip: s === 'nd' ? 'NO DATA' : s === 'al' ? 'ALARM' : 'LIVE',
+        chipBg: s === 'nd' ? '#F1F5F9' : s === 'al' ? '#FEE2E2' : '#DCFCE7', chipFg: s === 'nd' ? '#475569' : s === 'al' ? '#B91C1C' : '#166534',
+        spark: spark(k.length + this.state.t * 0.15, !has) };
+    };
+    const t = this.state.t;
+    const W = 600, step = 4, beat = 150;
+    const sweep = (t * 9) % W;
+    const waves = WAVES.map(([name, color, shape, scale], wi) => {
+      const flatSig = none || (st === 'alarm' && name.startsWith('ECG') && wi === 2);
+      const per = shape === 'resp' ? 420 : beat;
+      let d = '';
+      for (let x = 0; x <= W; x += step) {
+        const ph = (((x + wi * 37) % per) + per) % per / per;
+        const v = flatSig ? 0 : SHAPE[shape](ph);
+        const y = shape === 'resp' ? 64 - v * 40 : shape === 'abp' || shape === 'pleth' ? 68 - v * 50 : 50 - v * 34;
+        d += (x ? 'L' : 'M') + x + ' ' + (flatSig ? 66 : y).toFixed(1);
+      }
+      return { name, color, glow: color + '88', scale, path: d, sweepX: sweep, sweepLine: 'M' + sweep + ' 0V80', noSignal: flatSig };
+    });
+    const al = (ALARMS[st] || []).map(([sev, code, text, time], i) => { const c = SEVC[sev]; const acked = !!this.state.acked[st + i]; return { sev, code, text, time, bg: c[0], fg: c[1], edge: c[2], rowBg: acked ? '#FFFFFF' : c[3], fw: acked ? '500' : '600', acked, ackLabel: acked ? 'Dibaca' : 'Ack', ack: () => this.setState({ acked: { ...this.state.acked, [st + i]: true } }) }; });
+    const unacked = al.filter(a => !a.acked).length;
+    const crit = al.some(a => a.sev === 'CRITICAL');
+    const ri = this.state.range ?? 1; const [, R, stepM] = RANGES[ri];
+    const inSess = (m) => SESS.some(([a, b]) => m <= a && m >= b);
+    const gapSet = new Set(GAPS[st] || []);
+    const X = (m) => (R - m) / R * 1000;
+    const mins = []; for (let m = R; m >= 0; m -= stepM) mins.push(m);
+    let nPts = 0, nGaps = 0;
+    const panels = none ? [] : PANELS.map(([label, unit, color, key, nr, yr, key2]) => {
+      const Y = (v) => 72 - (v - yr[0]) / (yr[1] - yr[0]) * 72;
+      const line = (k) => { let d = '', pen = false; for (const m of mins) { const ok = inSess(m) && !gapSet.has(m); if (!ok) { pen = false; continue; } const y = Math.max(1, Math.min(71, Y(vital(st, k, m)))); d += (pen ? 'L' : 'M') + X(m).toFixed(1) + ' ' + y.toFixed(1); pen = true; } return d; };
+      let dots = '', gapPath = '', last = null, lastOut = false;
+      for (const m of mins) {
+        if (!inSess(m)) continue;
+        if (gapSet.has(m)) { const x0 = X(m + stepM / 2), x1 = Math.max(X(m - stepM / 2), x0 + 4); gapPath += 'M' + x0.toFixed(1) + ' 0H' + x1.toFixed(1) + 'V72H' + x0.toFixed(1) + 'Z'; if (key === 'hr') nGaps++; continue; }
+        if (key === 'hr') nPts++;
+        const v = vital(st, key, m); const out = v < nr[0] || v > nr[1];
+        if (out) { const x = X(m), y = Math.max(3, Math.min(69, Y(v))); dots += 'M' + (x - 3).toFixed(1) + ' ' + y.toFixed(1) + 'a3 3 0 1 0 6 0a3 3 0 1 0 -6 0'; }
+        last = key2 ? Math.round(v) + '/' + Math.round(vital(st, key2, m)) : (key === 'temp' ? v.toFixed(1) : String(Math.round(v))); lastOut = out;
+      }
+      const sessPath = SESS.filter(([a, b]) => b <= R).map(([a, b]) => { const x0 = X(Math.min(a, R)), x1 = X(b); return 'M' + x0.toFixed(1) + ' 0H' + x1.toFixed(1) + 'V72H' + x0.toFixed(1) + 'Z'; }).join('');
+      const bandTop = Y(nr[1]), bandBot = Y(nr[0]);
+      return { label, unit, color, color2: color + '99', normal: nr[0] + '–' + nr[1], yScale: 'skala ' + yr[0] + '–' + yr[1],
+        path: line(key), path2: key2 ? line(key2) : '', dots, gapPath, sessPath, bandY: bandTop.toFixed(1), bandH: (bandBot - bandTop).toFixed(1), bandFill: '#F1F5F9',
+        hatchId: 'hatch-' + key, hatchUrl: 'url(#hatch-' + key + ')', last: last ?? '—', lastFg: last === null ? '#94A3B8' : lastOut ? '#B91C1C' : '#0F172A',
+        aria: label + ' ' + R + ' menit terakhir' };
+    });
+    const sessions = none ? [] : SESS.filter(([a, b]) => b <= R).map(([a, b]) => { const a2 = Math.min(a, R); const active = b === 0;
+      return { left: (X(a2) / 10).toFixed(2), width: Math.max(0.6, (X(b) - X(a2)) / 10).toFixed(2), bg: active ? '#0F766E' : '#CCFBF1', fg: active ? '#fff' : '#115E59', label: active ? '● Merekam' : hhmm(NOW - a) + '–' + hhmm(NOW - b) }; });
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((f, i) => ({ left: (f * 100).toFixed(1), shift: i === 0 ? '0' : i === 4 ? '-100%' : '-50%', label: hhmm(NOW - Math.round(R * (1 - f))) }));
+    const ranges = RANGES.map(([label], i) => ({ label, on: i === ri ? 'true' : 'false', bd: i === ri ? '#0F766E' : '#CFDDD8', bg: i === ri ? '#CCFBF1' : '#fff', fg: i === ri ? '#115E59' : '#334155', pick: () => this.setState({ range: i }) }));
+    const histHas = !none && nPts > 0;
+    const sumDefs = [['HR', 'bpm', 'hr'], ['BP', 'mmHg', 'nibp'], ['SPO2', '%', 'spo2'], ['RR', 'rpm', 'rr'], ['TEMP', '°C', 't1'], ['EKG', '', 'ecg']];
+    const summary = sumDefs.map(([k, unit, key]) => {
+      if (none) return { k, unit, val: '—', fg: '#94A3B8', src: 'TIDAK ADA DATA', chipBg: '#F1F5F9', chipFg: '#475569', bg: '#fff' };
+      if (key === 'ecg') return { k, unit, val: st === 'alarm' ? 'Lead off' : 'Sinus', fg: st === 'alarm' ? '#B91C1C' : '#0F172A', src: 'LIVE · 4 dtk', chipBg: '#DCFCE7', chipFg: '#166534', bg: '#fff' };
+      const raw = D[key]; const tl = PARAMS_P.find(p => p[3] === key); const r = tl && tl[4];
+      const out = typeof raw === 'number' && r && (raw < r[0] || raw > r[1]);
+      return { k, unit, val: raw == null ? '—' : String(raw), fg: raw == null ? '#94A3B8' : out ? '#B91C1C' : '#0F172A', bg: out ? '#FEF2F2' : '#fff',
+        src: raw == null ? 'TIDAK ADA DATA' : 'LIVE · 4 dtk', chipBg: raw == null ? '#F1F5F9' : '#DCFCE7', chipFg: raw == null ? '#475569' : '#166534' };
+    });
+    const legendDefs = [
+      ['HR', 'bpm', '#EF4444', '88', 'ok', 'LIVE', 'Nilai dalam rentang normal'],
+      ['SPO2', '%', '#06B6D4', '91', 'al', 'ALARM', 'Di luar ambang (Admin › thresholds)'],
+      ['T1', '°C', '#F97316', '—', 'nd', 'NO DATA', 'Sensor tidak mengirim nilai'],
+      ['RR', 'rpm', '#10B981', '18', 'stale', 'DATA LAMA', 'Nilai terakhir > 60 dtk lalu'],
+      ['NIBP', 'mmHg', '#EAB308', '118/76', 'man', 'MANUAL', 'Diinput Site Medic (Pull/manual)']
+    ];
+    const legend = legendDefs.map(([k, unit, color, val, s, chip, note]) => ({ k, unit, color, val, note, chip,
+      bd: s === 'al' ? '#FCA5A5' : '#DCE7E3', bg: s === 'al' ? '#FEF2F2' : s === 'stale' ? '#F8FAFC' : '#FFFFFF',
+      valFg: s === 'nd' ? '#94A3B8' : s === 'al' ? '#B91C1C' : s === 'stale' ? '#64748B' : '#0F172A',
+      dot: s === 'nd' ? '#CBD5E1' : s === 'al' ? '#DC2626' : s === 'stale' ? '#F59E0B' : s === 'man' ? '#6366F1' : '#16A34A',
+      chipBg: s === 'nd' ? '#F1F5F9' : s === 'al' ? '#FEE2E2' : s === 'stale' ? '#FEF3C7' : s === 'man' ? '#E0E7FF' : '#DCFCE7',
+      chipFg: s === 'nd' ? '#475569' : s === 'al' ? '#B91C1C' : s === 'stale' ? '#92400E' : s === 'man' ? '#3730A3' : '#166534' }));
+    return {
+      primary: PARAMS_P.map(p => tile(p, true)), secondary: PARAMS_S.map(p => tile(p, false)), waves, alarms: al, noAlarms: al.length === 0,
+      alarmCount: al.length, unread: unacked, topAlarms: al.slice(0, 3).map(a => ({ sev: a.sev, bg: a.bg, fg: a.fg, code: a.code, where: 'Klinik Demo/5' })),
+      liveLabel: none ? 'OFFLINE' : 'LIVE', liveBg: none ? '#64748B' : '#16A34A', sync: '12/12/26 20.57.32', readAt: none ? 'tidak ada data' : '12/12/26 20.57.31',
+      modeLabel: none ? 'OFFLINE' : 'HYBRID', modeBg: none ? '#F1F5F9' : '#FEF9C3', modeFg: none ? '#475569' : '#854D0E', modeBd: none ? '#CBD5E1' : '#FDE68A', modeDot: none ? '#94A3B8' : '#EAB308',
+      feedBadge: none ? 'OFFLINE' : 'LIVE', accent: crit ? '#DC2626' : none ? '#94A3B8' : '#10B981',
+      alarmChipBg: crit ? '#FEE2E2' : '#F1F5F9', alarmChipFg: crit ? '#B91C1C' : '#334155', legend,
+      panels, sessions, ticks, ranges, histHas, histEmpty: !histHas, summary,
+      histSummary: none ? 'Monitor offline' : nPts + ' titik · ' + nGaps + ' celah · ' + sessions.length + ' sesi dalam rentang',
+      emptyNote: none ? 'Monitor CONTEC1 offline. Tile di bawah kosong sampai monitor terhubung lagi.' : 'Monitor CONTEC1 mengirim nilai live (lihat tile di bawah) tapi belum ada sesi rekam di rentang ini.'
+    };
+  }
+}
+</script>
+</body>
+</html>

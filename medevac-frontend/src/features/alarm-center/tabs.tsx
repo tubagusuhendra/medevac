@@ -28,7 +28,8 @@ import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { Attachments } from '../cases/Attachments'
 import { HistoryTab } from '../cases/HistoryTab'
 import { VitalChart } from '../cases/VitalChart'
-import { MonitorVitals, VitalRecordingPanel } from '../cases/VitalRecordingPanel'
+import { LivePatientMonitor } from '../cases/LivePatientMonitor'
+import { VitalRecordingPanel } from '../cases/VitalRecordingPanel'
 import { useAuth } from '../auth/AuthProvider'
 
 export const TABS = [
@@ -118,25 +119,15 @@ export function AssessmentView({ detail: d, vitals = true }: { detail: CaseDetai
   const p = d.patient ?? {}
   const g = d.geo ?? {}
   const f = d.field_situation ?? {}
-  const v = d.vital ?? {}
   return (
     <div className="flex flex-col gap-4">
       {vitals && (
         <>
           <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
-          <MonitorVitals caseId={d.id} siteMedic={false} />
+          <LivePatientMonitor caseId={d.id} />
           <VitalChart caseId={d.id} openedAt={d.created_at} />
         </>
       )}
-      <div className={`${card} grid grid-cols-3 gap-2 text-sm md:grid-cols-6`}>
-        {(['hr', 'bp', 'spo2', 'rr', 'temp'] as const).map((k) => (
-          <p key={k}>
-            <span className="label-caps block">{k.toUpperCase()}</span>
-            <b>{s(v[k]) || '—'}</b>
-          </p>
-        ))}
-        <p className="col-span-full text-xs text-label">EKG: {(v.ekg ?? []).map((e, i) => `Ch${i + 1}: ${e || '—'}`).join(' · ') || '—'}</p>
-      </div>
       <Grid>
         <KvCard
           title="Patient"
