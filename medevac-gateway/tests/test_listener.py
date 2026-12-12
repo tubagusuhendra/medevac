@@ -156,6 +156,16 @@ def test_gw02_unknown_ip_is_closed(gw: Gateway) -> None:
     assert codes(lines) == ["closed"] and gw.store.count("PENDING") == 0
 
 
+def test_trust_device_id_accepts_unknown_ip(api: FakeApi, tmp_path: Path) -> None:
+    gw = Gateway(settings(api, tmp_path, trust_device_id=True), Store(str(tmp_path / "q.sqlite3")))
+    gw.refresh()
+    ok, unknown = run(
+        gw, ("127.0.0.9", ["--device", "MON-1"]), ("127.0.0.9", ["--device", "MON-X"])
+    )
+    assert codes(ok)[0].startswith("AA") and codes(unknown)[0].startswith("AR")
+    assert gw.store.count("PENDING") == 1
+
+
 def test_gw03_unknown_device_ar_and_kept_for_review(gw: Gateway, api: FakeApi) -> None:
     [lines] = run(gw, ("127.0.0.2", ["--device", "MON-X"]))
     assert codes(lines) == ["AR Perangkat tidak terdaftar"]

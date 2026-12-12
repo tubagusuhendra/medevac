@@ -81,6 +81,10 @@ class Settings(BaseSettings):
     clock_skew_warn_sec: int  # GW-10: MSH-7 vs received time
     data_dir: str  # queue + registry cache (a Docker volume)
     log_level: str
+    # ponytail: testing aid for monitors behind dynamic IPs (SIM/Starlink). When true, an unknown
+    # sender IP is resolved by the registered MSH-4 instead of being closed. Keep false in
+    # production; real fix = static IP/VPN per vessel (spec A2).
+    trust_device_id: bool = False
 
 
 # ---------------------------------------------------------------- registry
@@ -210,8 +214,11 @@ class Gateway:
                 return
             vessel = self.reg.vessel_by_ip.get(ip) if self.reg else None
             if vessel is None:  # B2
-                event(logging.WARNING, "UNKNOWN_SENDER_IP", sender_ip=ip, correlation_id=cid)
-                return
+                event(logging.WARNING, "UNKNOWN_SENDER_IP", sender_ip=ip, correlation_id=cid,
+                      trust_device_id=self.cfg.trust_device_id)  # fmt: skip
+                if not self.cfg.trust_device_id or self.reg is None:
+                    return
+                vessel = ""  # resolved per message from MSH-4 in _decide
             await self._messages(cid, ip, vessel, reader, writer)
         except (ConnectionError, TimeoutError):
             pass
@@ -248,6 +255,12 @@ class Gateway:
         base |= {"device_external_id": m.device_id, "source_event_id": m.control_id}
         assert self.reg is not None
         device = self.reg.devices.get(m.device_id)
+        if not vessel:  # unknown IP + trust_device_id: vessel comes from the registered monitor
+            if device is None:
+                event(logging.WARNING, "UNKNOWN_DEVICE", ack="AR", **base)
+                return "AR", "Perangkat tidak terdaftar"
+            vessel = base["ip_vessel"] = device[1]
+            event(logging.WARNING, "VESSEL_BY_DEVICE_ID", **base)
         row = Row(0, datetime.now(UTC).isoformat(), ip, vessel, m.device_id, m.control_id, raw,
                   hashlib.sha256(raw.encode()).hexdigest(), 0)  # fmt: skip
         if not self._within_rate(m.device_id, device[2] if device else 120):  # B7, before storing
