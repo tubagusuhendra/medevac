@@ -11,6 +11,7 @@ services:
     build: ../../medevac-gateway
     image: medevac-gateway:${APP_VERSION:-dev}
     restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }  # cap disk: 50 MB per service
     env_file: .env
     environment:
       INGEST_LISTEN_HOST: 0.0.0.0

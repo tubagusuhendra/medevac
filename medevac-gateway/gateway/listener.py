@@ -109,15 +109,17 @@ class Registry:
         )  # fmt: skip
 
 
-def api_call(cfg: Settings, method: str, path: str, body: Any = None) -> Any:
-    """JSON request to the API; raises HTTPError on 4xx/5xx, URLError when unreachable."""
+def api_call(cfg: Settings, method: str, path: str, body: Any = None, rid: str | None = None) -> Any:
+    """JSON request to the API; raises HTTPError on 4xx/5xx, URLError when unreachable.
+    `rid` (a UUID) is sent as X-Request-ID: grep it in the API log to follow one delivery."""
     url = cfg.api_url.rstrip("/") + path
     if not url.startswith(("http://", "https://")):
         raise ValueError("INGEST_API_URL must be http(s)")
     req = urllib.request.Request(  # noqa: S310  # scheme checked above
         url, json.dumps(body).encode() if body is not None else None, method=method,
         headers={"Content-Type": "application/json",
-                 "Authorization": f"Bearer {cfg.api_key.get_secret_value()}"},
+                 "Authorization": f"Bearer {cfg.api_key.get_secret_value()}",
+                 **({"X-Request-ID": rid} if rid else {})},
     )  # fmt: skip
     with urllib.request.urlopen(req, timeout=cfg.api_timeout_sec) as r:  # noqa: S310
         return json.loads(r.read())
@@ -294,12 +296,14 @@ class Gateway:
                 "sender_ip": r.sender_ip, "vessel_code": r.vessel_code,
                 "received_at": r.received_at}  # fmt: skip
 
+        rid = str(uuid.uuid4())
+
         def post() -> None:
             try:
-                api_call(self.cfg, "POST", "/v1/ingest/rejections", body)
+                api_call(self.cfg, "POST", "/v1/ingest/rejections", body, rid)
             except Exception as e:
                 event(logging.WARNING, "REJECTION_REPORT_FAILED", error=_err(e),
-                      source_event_id=r.source_event_id)  # fmt: skip
+                      source_event_id=r.source_event_id, request_id=rid)  # fmt: skip
 
         task = asyncio.get_running_loop().run_in_executor(None, post)
         self.pending.add(task)
@@ -325,24 +329,25 @@ class Gateway:
             return 0
         rows = self.store.due(time.time(), 50)
         for r in rows:
+            rid = str(uuid.uuid4())
             try:
-                d = api_call(self.cfg, "POST", "/v1/ingest/monitor", to_json(self.cfg, self.reg, r))
+                d = api_call(self.cfg, "POST", "/v1/ingest/monitor", to_json(self.cfg, self.reg, r), rid)
                 self.store.delivered(r.id)
                 event(logging.INFO, "DELIVERED", source_event_id=r.source_event_id,
-                      device_external_id=r.device_external_id,
+                      device_external_id=r.device_external_id, request_id=rid,
                       duplicate=d["data"]["duplicate"])  # fmt: skip
             except urllib.error.HTTPError as e:
                 if e.code == 422:  # the API refuses the content: retrying cannot help
                     self.store.failed(r.id, _err(e))
                     event(logging.ERROR, "DELIVERY_REJECTED", error=_err(e),
-                          source_event_id=r.source_event_id)  # fmt: skip
+                          source_event_id=r.source_event_id, request_id=rid)  # fmt: skip
                 else:  # 401 (wrong token: alert), 5xx: keep in the queue
-                    self._retry(r, e)
+                    self._retry(r, e, rid)
             except Exception as e:
-                self._retry(r, e)
+                self._retry(r, e, rid)
         return len(rows)
 
-    def _retry(self, r: Row, e: Exception) -> None:
+    def _retry(self, r: Row, e: Exception, rid: str) -> None:
         self.store.retry(r.id, _err(e), time.time() + min(2 ** (r.attempts + 1), 300))
         level = (
             logging.ERROR
@@ -350,7 +355,7 @@ class Gateway:
             else logging.WARNING
         )
         event(level, "DELIVERY_RETRY", error=_err(e), attempts=r.attempts + 1,
-              source_event_id=r.source_event_id)  # fmt: skip
+              source_event_id=r.source_event_id, request_id=rid)  # fmt: skip
 
     async def deliver_loop(self) -> None:
         while True:

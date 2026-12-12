@@ -6,6 +6,7 @@ services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }  # cap disk: 50 MB per service
     environment:
       POSTGRES_USER: medevac
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -22,6 +23,7 @@ services:
   api:
     build: ./medevac-backend
     restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }  # cap disk: 50 MB per service
     depends_on:
       db: { condition: service_healthy }
       minio: { condition: service_started }
@@ -71,6 +73,7 @@ services:
   worker:
     build: ./medevac-backend
     restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }  # cap disk: 50 MB per service
     depends_on:
       migrate: { condition: service_completed_successfully }
     environment: *api-env
@@ -87,6 +90,7 @@ services:
   minio:
     image: cgr.dev/chainguard/minio:latest
     restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }  # cap disk: 50 MB per service
     command: ["server", "/data", "--console-address", ":9001"]
     ports:
       - "${MINIO_CONSOLE_BIND:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
@@ -142,6 +146,7 @@ services:
   web:
     build: ./medevac-frontend
     restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }  # cap disk: 50 MB per service
     depends_on:
       api: { condition: service_healthy }
     ports:
