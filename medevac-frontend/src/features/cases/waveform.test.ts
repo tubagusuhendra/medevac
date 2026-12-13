@@ -39,6 +39,10 @@ describe('range', () => {
   })
 })
 
-it('shows only channels with a known meaning (no ECG leads yet)', () => {
-  expect(CHANNELS.map((c) => c.code)).toEqual(['15', '14', '16', '17', '19', '20'])
+it('names PLETH/RESP/ABP and keeps the ECG candidates unconfirmed (CHn, never an ECG lead name)', () => {
+  expect(CHANNELS.filter((c) => c.confirmed).map((c) => c.code)).toEqual(['15', '14', '16', '17', '19', '20'])
+  const rest = CHANNELS.filter((c) => !c.confirmed)
+  expect(rest.map((c) => c.code)).toEqual(['1', '2', '7', '9', '10', '11', '12', '13'])
+  expect(rest.map((c) => c.label)).toEqual(['CH1', 'CH2', 'CH7', 'CH9', 'CH10', 'CH11', 'CH12', 'CH13'])
+  expect(new Set(CHANNELS.map((c) => c.code)).size).toBe(CHANNELS.length) // no code twice
 })

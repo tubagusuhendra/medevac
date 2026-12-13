@@ -171,13 +171,30 @@ def test_waveform_obx_goes_to_waveforms_not_unmapped() -> None:
         "MSH|^~\\&|||||20261213141922+0800||ORU^R01^ORU_R01|CONTEC1-9999|P|2.4\r"
         "OBR|||||||20261213141922\r"
         "OBX||ST|15^Pleth||VlZWVVRTUlBOTEtJR0VDQT89Ojo5||||||F\r"  # real shape: 8-bit samples
-        "OBX||ST|1^?||fX19fX19gA==||||||F\r"  # ECG lead: not confirmed, unmapped
-        "OBX||ST|16^ABP||not base64!||||||F\r"
+        "OBX||ST|1^?||fX19fX19gA==||||||F\r"  # ECG candidate: same Base64 format, now a waveform
+        "OBX||ST|16^ABP||not base64!||||||F\r"  # not Base64: never drawn, stays unmapped
+        "OBX||NM|2^PVC||3|/min||||||F\r"  # code 2 as a number (PVC): not a waveform
+        "OBX||ST|2^?||fX19fX19gA==||||||F\r"  # code 2 as ST: a waveform
     )
     row = Row(1, "2026-12-13T07:19:24+00:00", "1.2.3.4", "VSL-1", "CONTEC1", "x", raw, "0" * 64, 0)
     cfg: Any = N(gateway_id="GW", ignore_device_offset=True)
     j = to_json(cfg, Registry({}, {"VSL-1": "Asia/Jakarta"}, {}, {}), row)
-    assert [(w["code"], w["name"]) for w in j["waveforms"]] == [("15", "Pleth")]
+    assert [(w["code"], w["name"]) for w in j["waveforms"]] == [
+        ("15", "Pleth"),
+        ("1", "?"),
+        ("2", "?"),
+    ]
     assert j["waveforms"][0]["measured_at"] == "2026-12-13T07:19:22+00:00"
-    assert j["unmapped_codes"] == ["1", "16"]  # no waveform bytes in the unmapped detail
+    assert j["unmapped_codes"] == ["16", "2"]  # no waveform bytes in the unmapped detail
     assert "VlZW" not in str(j["unmapped"])
+
+    # The API refuses a message with more than 20 waveforms, which would also lose its readings.
+    many = raw.split("OBX")[0] + "".join(
+        f"OBX||ST|{c}^?||fX19fX19gA==||||||F\r"
+        for c in ("1", "2", "7", "9", "10", "11", "12", "13") * 4
+    )
+    row2 = Row(
+        2, row.received_at, row.sender_ip, row.vessel_code, "CONTEC1", "y", many, "0" * 64, 0
+    )
+    j2 = to_json(cfg, Registry({}, {"VSL-1": "Asia/Jakarta"}, {}, {}), row2)
+    assert len(j2["waveforms"]) == 20 and len(j2["unmapped_codes"]) > 0

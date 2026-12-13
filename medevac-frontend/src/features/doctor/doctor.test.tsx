@@ -221,7 +221,10 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
       ok({ state: 'LINKED', stale_after_seconds: 300, session_id: 's1', session_started_at: at, monitors: [{ device: session.device, last_received_at: at, linked: true,
         values: [{ reading_id: 'r1', measure_code: 'SPO2', value: '96', unit: '%', measured_at: at, saved: null }] }] })
     routes['GET /v1/cases/c1/monitor-waveforms'] = () =>
-      ok({ calibrated: false, device_id: session.device.id, packets: [{ channel: '15', label: 'Pleth', measured_at: at, data: btoa(String.fromCharCode(86, 85, 84, 80, 70)) }] })
+      ok({ calibrated: false, device_id: session.device.id, packets: [
+        { channel: '15', label: 'Pleth', measured_at: at, data: btoa(String.fromCharCode(86, 85, 84, 80, 70)) },
+        { channel: '7', label: '?', measured_at: at, data: btoa(String.fromCharCode(10, 20, 30)) },
+      ] })
     await openVitals()
     const live = await screen.findByRole('list', { name: 'Nilai terbaru monitor KPL-1-MON' })
     const tiles = within(live).getAllByRole('listitem')
@@ -235,6 +238,10 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     expect(await screen.findByText('BELUM TERKALIBRASI')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Gelombang PLETH, 5 sampel, belum terkalibrasi' })).toBeInTheDocument()
     expect(screen.queryByRole('img', { name: /Gelombang RESP/ })).not.toBeInTheDocument()
+    // an unconfirmed channel is folded away and never named as an ECG lead
+    expect(screen.getByText(/1 kanal lain, belum diberi nama/)).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Gelombang CH7 · belum dikonfirmasi, 3 sampel, belum terkalibrasi' })).toBeInTheDocument()
+    expect(screen.queryByText(/EKG II|ECG II|Lead II/i)).not.toBeInTheDocument()
     expect(screen.queryByText('SIMULASI')).not.toBeInTheDocument()
   })
 

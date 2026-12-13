@@ -4,14 +4,17 @@
 
 export type Packet = { channel: string; label: string; measured_at: string; data: string }
 
-/** Channels shown: only those whose meaning is clear. ECG leads wait for the vendor. */
-export const CHANNELS: { code: string; label: string; color: string }[] = [
-  { code: '15', label: 'PLETH', color: '#38BDF8' },
-  { code: '14', label: 'RESP', color: '#F5B417' },
-  { code: '16', label: 'ABP1', color: '#F87171' },
-  { code: '17', label: 'ABP2', color: '#F87171' },
-  { code: '19', label: 'ABP3', color: '#F87171' },
-  { code: '20', label: 'ABP4', color: '#F87171' },
+/** Channels shown. PLETH, RESP and ABP are named by the monitor. The ECG candidates (codes 1, 2, 7, 9-13)
+ * arrive with garbled names and the vendor has not said which lead is which, so they are labelled by
+ * their Contec code (CH1...) and grouped as unconfirmed: never "ECG II" until confirmed (MON-10). */
+export const CHANNELS: { code: string; label: string; color: string; confirmed: boolean }[] = [
+  { code: '15', label: 'PLETH', color: '#38BDF8', confirmed: true },
+  { code: '14', label: 'RESP', color: '#F5B417', confirmed: true },
+  { code: '16', label: 'ABP1', color: '#F87171', confirmed: true },
+  { code: '17', label: 'ABP2', color: '#F87171', confirmed: true },
+  { code: '19', label: 'ABP3', color: '#F87171', confirmed: true },
+  { code: '20', label: 'ABP4', color: '#F87171', confirmed: true },
+  ...['1', '2', '7', '9', '10', '11', '12', '13'].map((code) => ({ code, label: `CH${code}`, color: '#2DD4BF', confirmed: false })),
 ]
 
 /** Packets of one channel are drawn back to back. A packet that starts later than the previous one

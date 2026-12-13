@@ -134,10 +134,16 @@ def api_call(cfg: Settings, method: str, path: str, body: Any = None, rid: str |
 
 # Contec waveform OBX (type ST, OBX-5 = Base64 of unsigned 8-bit samples).
 # Source: docs/contec data grafik.docx.
-# Only channels whose meaning is clear from the monitor's own names. ECG leads (codes 1, 2, 7, 9-13)
-# are left out until the vendor confirms which lead is which; they stay "tak dikenal" in the review.
+# Type-ST codes seen on a real Contec CMS: 14 RESP, 15 PLETH, 16/17/19/20 ABP (named by the monitor)
+# and 1, 2, 7, 9-13 (ECG candidates: their names arrive garbled and the vendor has not confirmed
+# which lead is which, so the screen labels them CHn). Codes 1 and 2 also exist as numbers
+# (1^HR, 2^PVC, type NM): only type ST is a waveform. Anything that is not valid Base64 of
+# <= 4096 bytes stays "tak dikenal", never drawn as if it were 8-bit samples.
 REPORT_EVERY_SEC = 60.0  # refused monitor: one review row + one raw sample per minute (MON-23)
-WAVEFORM_CODES = frozenset({"14", "15", "16", "17", "19", "20"})  # RESP, PLETH, ABP x4
+WAVEFORM_CODES = frozenset(
+    {"1", "2", "7", "9", "10", "11", "12", "13", "14", "15", "16", "17", "19", "20"}
+)
+MAX_WAVEFORMS = 20  # the API refuses more per message, which would lose its readings too
 MAX_WAVE_BYTES = 4096
 
 def _wave_bytes(o: Any) -> str | None:
@@ -163,7 +169,12 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
     detail: dict[str, dict[str, str]] = {}  # code -> what the admin needs to map it (no values)
     waves: list[dict[str, str]] = []
     for seq, o in enumerate(m.obx, 1):
-        if o.value_type == "ST" and o.code in WAVEFORM_CODES and (data := _wave_bytes(o)):
+        if (
+            o.value_type == "ST"
+            and o.code in WAVEFORM_CODES
+            and len(waves) < MAX_WAVEFORMS
+            and (data := _wave_bytes(o))
+        ):
             at = hl7_time(o.observed, tz, ign) or fallback
             waves.append(
                 {"code": o.code, "name": o.name, "measured_at": at.isoformat(), "data": data}

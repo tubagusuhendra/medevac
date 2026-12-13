@@ -27,6 +27,8 @@ export function WaveformStrip({ caseId }: { caseId: string }) {
     () => CHANNELS.map((c) => ({ ...c, trace: buildTrace(packets ?? [], c.code) })).filter((c) => c.trace.samples.length > 0),
     [packets],
   )
+  const named = traces.filter((c) => c.confirmed)
+  const candidates = traces.filter((c) => !c.confirmed)
   if (q.isPending || !q.data?.device_id) return null
   return (
     <figure className="m-0 flex flex-col gap-2 rounded-[14px] bg-[#041015] p-3">
@@ -41,11 +43,25 @@ export function WaveformStrip({ caseId }: { caseId: string }) {
           Belum ada gelombang dari monitor ini.
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-2 md:grid-cols-2" role="group" aria-label="Gelombang monitor, belum terkalibrasi">
-          {traces.map((c) => (
-            <Channel key={c.code} label={c.label} color={c.color} trace={c.trace} />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2" role="group" aria-label="Gelombang monitor, belum terkalibrasi">
+            {named.map((c) => (
+              <Channel key={c.code} label={c.label} color={c.color} trace={c.trace} />
+            ))}
+          </div>
+          {candidates.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-xs font-semibold text-slate-300">
+                {candidates.length} kanal lain, belum diberi nama (lead EKG menunggu konfirmasi vendor)
+              </summary>
+              <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2" role="group" aria-label="Kanal gelombang belum dikonfirmasi">
+                {candidates.map((c) => (
+                  <Channel key={c.code} label={`${c.label} · belum dikonfirmasi`} color={c.color} trace={c.trace} />
+                ))}
+              </div>
+            </details>
+          )}
+        </>
       )}
     </figure>
   )
