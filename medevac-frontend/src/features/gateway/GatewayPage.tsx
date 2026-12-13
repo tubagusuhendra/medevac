@@ -1,12 +1,13 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useDeferredValue, useState, type ReactNode } from 'react'
-import { Link, Navigate, NavLink, useParams, useSearchParams } from 'react-router-dom'
-import { api, unwrapPage } from '../../api/client'
+import { Navigate, NavLink, useParams } from 'react-router-dom'
+import { api, unwrap, unwrapPage } from '../../api/client'
 import type { components } from '../../api/schema'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { ResizableAside } from '../../components/ResizableAside'
 import { LIST_MIN, listPanelLayout, onRowClick, selectedRow, SIDE_PANEL_WIDTH, sidePanelFrame } from '../../lib/listPanel'
 import { formatTime } from '../cases/labels'
+import { useMasterList, useMasterWrites, useOptions } from '../master/api'
 import { gatewayVessels, measureCodes, suggestMeasure } from '../master/gateway'
 import { ResourceScreen, ScrollTabs, TAB } from '../master/MasterPage'
 
@@ -37,21 +38,9 @@ function Tabs() {
 /** `/gateway/:tab` (GATEWAY_CONTEC.md A3, A4, A6). Admin only. */
 export function GatewayPage() {
   const { tab } = useParams()
-  const [params] = useSearchParams()
-  // "Petakan" in the review opens the code form prefilled with what the monitor sent, plus a suggestion.
-  const sent = { code: params.get('code') ?? '', name: params.get('name') ?? '', unit: params.get('unit') ?? '' }
-  const codes = {
-    ...measureCodes,
-    empty: { source_code: sent.code, measure_code: suggestMeasure(sent.name), unit: sent.unit },
-    fields: measureCodes.fields.map((f) =>
-      f.name === 'source_code' && sent.code
-        ? { ...f, hint: `Dikirim monitor: nama "${sent.name || '–'}", satuan "${sent.unit || '–'}"` }
-        : f,
-    ),
-  }
   const screens: Record<string, () => React.ReactNode> = {
     vessels: () => <ResourceScreen def={gatewayVessels} title={TITLE} intro={INTRO} tabs={<Tabs />} />,
-    codes: () => <ResourceScreen def={codes} title={TITLE} intro={INTRO} tabs={<Tabs />} />,
+    codes: () => <ResourceScreen def={measureCodes} title={TITLE} intro={INTRO} tabs={<Tabs />} />,
     review: () => <Review />,
   }
   const render = tab ? screens[tab] : undefined
@@ -246,48 +235,108 @@ function Detail({ r, onClose }: { r: ReviewRow; onClose: () => void }) {
             </div>
           ))}
         </dl>
-        {codes.length > 0 && (
-          <div className="flex flex-col gap-2 border-t border-soft-line pt-4">
-            <h3 className="font-semibold">Kode tak dikenal ({codes.length})</h3>
-            <p className="text-xs text-label">
-              Nama dan satuan seperti dikirim monitor. Tipe ST/ED biasanya gelombang (bukan angka) dan tidak perlu dipetakan. Satuan di pemetaan harus sama persis.
-            </p>
-            <table className="w-full border-collapse text-sm">
-              <caption className="sr-only">Kode tak dikenal</caption>
-              <thead>
-                <tr className="text-left">
-                  {['Kode', 'Nama', 'Satuan', 'Tipe', ''].map((h) => (
-                    <th key={h} scope="col" className="label-caps py-1.5 pr-3">
-                      {h || <span className="sr-only">Aksi</span>}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {codes.map((c) => (
-                  <tr key={c.code} className="border-t border-soft-line">
-                    <td className="py-1.5 pr-3 font-mono text-[13px]">{c.code}</td>
-                    <td className="py-1.5 pr-3">{c.name || '–'}</td>
-                    <td className="py-1.5 pr-3 font-mono text-[13px]">{c.unit || '–'}</td>
-                    <td className="py-1.5 pr-3 font-mono text-[13px]">{c.type || '–'}</td>
-                    <td className="py-1.5 text-right">
-                      {c.type !== 'ST' && c.type !== 'ED' && (
-                        <Link
-                          to={`/gateway/codes?${new URLSearchParams({ item: 'new', code: c.code, name: c.name, unit: c.unit })}`}
-                          className="text-sm font-semibold whitespace-nowrap text-primary hover:underline"
-                          aria-label={`Petakan kode ${c.code}`}
-                        >
-                          Petakan
-                        </Link>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        {codes.length > 0 && <MapCodes key={rowKey(r)} codes={codes} />}
       </section>
     </ResizableAside>
+  )
+}
+
+type Unmapped = ReviewRow['unmapped'][number]
+const waveform = (c: Unmapped) => c.type === 'ST' || c.type === 'ED'
+
+/** Map every unknown code of one message in place: one dropdown per code (prefilled with a safe
+ * suggestion), one save. Empty choice = leave unmapped (the code stays listed here, nothing breaks). */
+function MapCodes({ codes }: { codes: Unmapped[] }) {
+  const mapped = new Map((useMasterList(measureCodes).data ?? []).map((m) => [m.source_code, m]))
+  const writes = useMasterWrites(measureCodes)
+  const { options } = useOptions('ref:MEASURE')
+  const [pick, setPick] = useState<Record<string, string>>(() =>
+    Object.fromEntries(codes.map((c) => [c.code, waveform(c) ? '' : suggestMeasure(c.name)])),
+  )
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const [done, setDone] = useState(0)
+  const todo = codes.filter((c) => !mapped.has(c.code) && pick[c.code] && c.unit)
+  const save = async () => {
+    setBusy(true)
+    setError(null)
+    setDone(0)
+    const res = await Promise.allSettled(
+      todo.map((c) =>
+        unwrap(api.PUT('/v1/gateway/measure-codes/{source_code}', { params: { path: { source_code: c.code } }, body: { measure_code: pick[c.code], unit: c.unit } })),
+      ),
+    )
+    res.forEach((x) => x.status === 'fulfilled' && writes.put(x.value))
+    setDone(res.filter((x) => x.status === 'fulfilled').length)
+    setError(res.find((x): x is PromiseRejectedResult => x.status === 'rejected')?.reason ?? null)
+    setBusy(false)
+  }
+  const label = (code: string) => options.find((o) => o.value === code)?.label ?? code
+  return (
+    <div className="flex flex-col gap-2 border-t border-soft-line pt-4">
+      <h3 className="font-semibold">Kode tak dikenal ({codes.length})</h3>
+      <p className="text-xs text-label">
+        Pilih parameter MEDSA yang artinya sama dengan nama dari monitor, lalu simpan sekali. Tidak ada yang cocok (mis. ST-1, PVCs)? Biarkan “Jangan petakan”. Gelombang (tipe ST/ED) tidak bisa dipetakan.
+      </p>
+      <table className="w-full border-collapse text-sm">
+        <caption className="sr-only">Kode tak dikenal</caption>
+        <thead>
+          <tr className="text-left">
+            {['Kode', 'Nama · satuan', 'Parameter MEDSA'].map((h) => (
+              <th key={h} scope="col" className="label-caps py-1.5 pr-3">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {codes.map((c) => {
+            const m = mapped.get(c.code)
+            return (
+              <tr key={c.code} className="border-t border-soft-line align-middle">
+                <td className="py-1.5 pr-3 font-mono text-[13px]">{c.code}</td>
+                <td className="py-1.5 pr-3">
+                  {c.name || '–'}
+                  <span className="ml-1.5 font-mono text-xs text-label">{c.unit || 'tanpa satuan'}</span>
+                </td>
+                <td className="py-1.5">
+                  {m ? (
+                    <span className="text-green-text">Dipetakan: {label(m.measure_code)}</span>
+                  ) : waveform(c) ? (
+                    <span className="text-muted">Gelombang</span>
+                  ) : !c.unit ? (
+                    <span className="text-muted">Tanpa satuan, tidak bisa</span>
+                  ) : (
+                    <select
+                      aria-label={`Parameter MEDSA untuk kode ${c.code}`}
+                      className="h-9 w-full min-w-0 rounded-lg border border-input-line bg-white px-2 text-sm"
+                      value={pick[c.code] ?? ''}
+                      disabled={busy}
+                      onChange={(e) => setPick({ ...pick, [c.code]: e.target.value })}
+                    >
+                      <option value="">Jangan petakan</option>
+                      {options.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      <ErrorNotice error={error} />
+      <div className="flex items-center gap-3">
+        <button type="button" disabled={busy || todo.length === 0} onClick={save} className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60">
+          {busy ? 'Menyimpan…' : `Simpan pemetaan (${todo.length})`}
+        </button>
+        <p role="status" className="text-sm text-prio-green">
+          {done ? `${done} kode dipetakan. Berlaku untuk kiriman berikutnya.` : ''}
+        </p>
+      </div>
+    </div>
   )
 }

@@ -30,14 +30,17 @@ beforeEach(() => {
     'GET /v1/gateway/vessels': () => ok([vessel]),
     'PUT /v1/gateway/vessels/v3': (b) => ok({ ...vessel, status: b!.status, ips: b!.ips }),
     'GET /v1/gateway/devices': () => ok([monitor, elsewhere]),
-    'GET /v1/gateway/measure-codes': () => ok([{ source_code: '1', measure_code: 'HR', unit: 'bpm' }]),
+    'GET /v1/gateway/measure-codes': () => ok([{ source_code: '10', measure_code: 'HR', unit: 'bpm' }]),
+    'PUT /v1/gateway/measure-codes/7': (b) => ok({ source_code: '7', ...b }),
+    'PUT /v1/gateway/measure-codes/9': (b) => ok({ source_code: '9', ...b }),
     'GET /v1/ref-codes': () => ok([{ code: 'HR', label: 'Nadi (x/mnt)' }, { code: 'SPO2', label: 'SpO2 (%)' }]),
     'PUT /v1/gateway/devices/d1': (b) => ok({ ...monitor, ...b }),
     'GET /v1/gateway/review': () =>
       ok([
         { kind: 'ACCEPTED', received_at: '2026-12-11T06:14:03Z', device_external_id: 'CMS-7Q2281', source_event_id: 'MSG-1',
-          sender_ip: '203.0.113.45', vessel_code: null, readings: 6, unmapped_codes: ['1', '10'], clock_skew_seconds: -1200,
-          unmapped: [{ code: '1', name: '?', unit: '', type: 'ST' }, { code: '10', name: 'PVCs', unit: 'bpm', type: 'NM' }] },
+          sender_ip: '203.0.113.45', vessel_code: null, readings: 6, unmapped_codes: ['1', '10', '7', '9'], clock_skew_seconds: -1200,
+          unmapped: [{ code: '1', name: '?', unit: '', type: 'ST' }, { code: '10', name: 'PVCs', unit: 'bpm', type: 'NM' },
+            { code: '7', name: 'HR', unit: 'bpm', type: 'NM' }, { code: '9', name: 'ST-1', unit: 'mV', type: 'NM' }] },
         { kind: 'DEVICE_IP_MISMATCH', received_at: '2026-12-11T06:16:03Z', device_external_id: 'CMS-7Q2290', source_event_id: 'MSG-2',
           sender_ip: '203.0.113.45', vessel_code: 'VSL-003', readings: null, unmapped_codes: [], unmapped: [], clock_skew_seconds: null },
       ], { next_cursor: null, limit: 200, total: 350 }),
@@ -93,7 +96,7 @@ describe('integrasi perangkat (GATEWAY_CONTEC.md A3, A6)', () => {
     const table = await screen.findByRole('table', { name: 'Kiriman perangkat terbaru' })
     const accepted = await within(table).findByRole('row', { name: /CMS-7Q2281/ })
     expect(accepted).toHaveTextContent('Diterima')
-    expect(accepted).toHaveTextContent('2 kode')
+    expect(accepted).toHaveTextContent('4 kode')
     expect(accepted).toHaveTextContent('-20 menit · tidak sinkron')
     expect(within(table).getByRole('row', { name: /CMS-7Q2290/ })).toHaveTextContent('IP tidak cocok')
     expect(screen.getByText('2 terbaru dari 350')).toBeInTheDocument()
@@ -110,12 +113,21 @@ describe('integrasi perangkat (GATEWAY_CONTEC.md A3, A6)', () => {
     await userEvent.click(within(row).getAllByRole('button')[0])
     const detail = within(await screen.findByRole('table', { name: 'Kode tak dikenal' }))
     expect(detail.getByRole('row', { name: /PVCs/ })).toHaveTextContent('bpm')
-    expect(detail.queryByRole('link', { name: 'Petakan kode 1' })).not.toBeInTheDocument() // waveform (ST)
-    await userEvent.click(detail.getByRole('link', { name: 'Petakan kode 10' }))
-    expect(await screen.findByLabelText('Kode Contec (OBX-3)')).toHaveValue('10')
-    expect(screen.getByLabelText('Satuan')).toHaveValue('bpm')
-    expect(screen.getByText('Dikirim monitor: nama "PVCs", satuan "bpm"')).toBeInTheDocument()
-    expect(screen.getByLabelText('Parameter MEDSA')).toHaveValue('') // PVCs: no MEDSA measure, not guessed
+    expect(detail.getByRole('row', { name: /PVCs/ })).toHaveTextContent('Dipetakan') // code 10 already mapped
+    expect(detail.getByRole('row', { name: /^1 \?/ })).toHaveTextContent('Gelombang') // ST, no dropdown
+    const hr = detail.getByLabelText('Parameter MEDSA untuk kode 7')
+    expect(hr).toHaveValue('HR') // suggested from the monitor name
+    expect(detail.getByLabelText('Parameter MEDSA untuk kode 9')).toHaveValue('') // ST-1: not guessed
+    await userEvent.selectOptions(detail.getByLabelText('Parameter MEDSA untuk kode 9'), 'SPO2')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan pemetaan (2)' }))
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === 'PUT').map((c) => [c.path, c.body])).toEqual([
+        ['/v1/gateway/measure-codes/7', { measure_code: 'HR', unit: 'bpm' }],
+        ['/v1/gateway/measure-codes/9', { measure_code: 'SPO2', unit: 'mV' }],
+      ]),
+    )
+    expect(await screen.findByText('2 kode dipetakan. Berlaku untuk kiriman berikutnya.')).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/gateway/review') // no redirect
   })
 
   it('code list shows the measure by the same name as the dropdown', async () => {
