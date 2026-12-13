@@ -213,6 +213,23 @@ Sudah selesai di branch ini: tab Kapal & monitor, Tinjauan (cari, filter, detail
 | MON-19 | Tes `test_listener.py` gateway gagal di macOS (butuh alias `127.0.0.2`) dan `test_attachments.py` butuh MinIO | Siap | Dokumentasikan `sudo ifconfig lo0 alias 127.0.0.2` dan MinIO untuk tes lokal, atau bind ke `127.0.0.1` di tes |
 | MON-20 | Replay riwayat waveform dan alarm teknis | Lanjutan | Langkah 8 dokumen; butuh keputusan retensi rekam medis (sekarang 24 jam, bukan RME) |
 | MON-21 | `.env` backend lokal kurang 5 setting wajib | Siap | `VITAL_RECORDING_*`, `MONITOR_STALE_AFTER_SECONDS`, `GATEWAY_API_KEY_SHA256`; perbarui `.env.example` bila belum ada `WAVEFORM_RETENTION_HOURS` (opsional, default 24) |
+| MON-22 | Retensi `ingest_events` + `monitor_readings` (tumbuh ±86.400 pesan/hari per monitor, ±6× itu untuk readings) | **K** (VITAL_RECORDING pertanyaan terbuka 7: PJ Klinik + Pertamina) | Lihat rincian di bawah tabel |
+| MON-23 | Menonaktifkan monitor memindahkan pertumbuhan, bukan menghentikannya | Siap | Monitor nonaktif hilang dari registry, jadi tiap pesan = `UNKNOWN_DEVICE`: raw HL7 disimpan di `queue.sqlite3` gateway dan 1 baris `gateway_rejections` per pesan. Perlu mode "diam" (tolak tanpa menyimpan/melapor, cukup 1 laporan per menit) |
+| MON-24 | `INGEST_TRUST_DEVICE_ID=true` melewati status kapal nonaktif | Siap | IP tak dikenal diselesaikan lewat MSH-4, dan registry monitor tidak memfilter status gateway kapal, jadi monitor di kapal nonaktif tetap diterima. Filter `gateway_vessels.status = 'ACTIVE'` di query registry perangkat |
+
+#### MON-22 Retensi data monitor (rincian)
+
+Masalah: `ingest_events` (1 baris/pesan) dan `monitor_readings` (1 baris/nilai) tidak pernah dihapus, dan `monitor_readings` dilindungi trigger append-only. Staging per 13 Des: sudah >86.000 pesan. `monitor_waveforms` sudah punya retensi 24 jam, arsip HL7 gateway belum (MON-17).
+
+Keputusan yang dibutuhkan (bukan programmer): berapa hari `monitor_readings` mentah disimpan di luar RME; apakah `ingest_events` boleh ikut terhapus. Usulan sementara: 30 hari, ikut terhapus (penolakan tetap di `gateway_rejections`).
+
+Pekerjaan setelah ada angka:
+- Setting `MONITOR_RETENTION_DAYS` (default aman, mis. 30), diteruskan lewat `docker-compose.yml` dan `.env.example`.
+- Job di worker, sama pola dengan `purge_waveforms`: hapus `monitor_readings` lebih tua dari N hari **kecuali** yang dirujuk `observations.monitor_reading_id` (rekam medis tidak boleh kehilangan asal-usul), lalu `ingest_events` yang tidak punya reading/waveform lagi.
+- Hapus bertahap (batch ±10.000 baris per tick) supaya tidak mengunci tabel.
+- Migrasi: trigger append-only tetap menolak `UPDATE`; `DELETE` hanya untuk job retensi (mis. `SET LOCAL medevac.retention = 'on'` dicek di `forbid_mutation`). Index `received_at` di kedua tabel.
+- Bila volume masih berat setelah batch: partisi bulanan (`PARTITION BY RANGE (received_at)`) agar retensi = `DROP PARTITION`.
+- Selesai bila: data lebih tua dari N hari hilang kecuali yang dipakai `observations`; test membuktikan observation tetap utuh; worker log hanya jumlah (rule 5).
 
 ---
 
