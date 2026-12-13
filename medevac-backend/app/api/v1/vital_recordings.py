@@ -482,6 +482,35 @@ def list_observations(
     return ok([ObservationOut.model_validate(o) for o in rows])
 
 
+class TrendPointOut(BaseModel):
+    measure_code: str = Field(examples=["HR"])
+    minute: datetime = Field(description="Awal menit (UTC)")
+    value: Decimal = Field(description="Rata-rata nilai monitor dalam menit itu", examples=["84.5"])
+
+
+@router.get(
+    "/cases/{case_id}/monitor-trend",
+    summary="Tren live monitor tertaut per menit (belum tersimpan di rekam medis)",
+    description=(
+        "Rata-rata per parameter per menit dari data monitor (staging), sejak monitor dikonfirmasi "
+        "pada pasien. Tidak menulis apa pun: yang masuk rekam medis tetap hanya lewat Mulai rekam "
+        "atau Simpan vital. Kosong bila belum ada sesi monitor."
+    ),
+    responses=ERRORS,
+)
+def monitor_trend(
+    case_id: Uuid, p: Reader, db: DbDep, since: Since = None, until: Until = None
+) -> ApiResponse[list[TrendPointOut]]:
+    now = datetime.now(UTC)
+    start, end = since or now - timedelta(hours=1), until or now + timedelta(minutes=1)
+    if start >= end:
+        raise AppError(422, "VALIDATION_ERROR", "Rentang waktu tidak valid")
+    pts = svc.monitor_trend(db, p, case_id, start, end)
+    return ok(
+        [TrendPointOut(measure_code=t.measure_code, minute=t.minute, value=t.value) for t in pts]
+    )
+
+
 @router.get(
     "/cases/{case_id}/history",
     summary="Riwayat assessment: garis waktu gabungan, terbaru dulu (VR-08)",

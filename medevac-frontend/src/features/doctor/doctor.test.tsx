@@ -270,16 +270,32 @@ describe('Grafik vital dan Riwayat (VR-07/08/11/12)', () => {
     render(<App />)
     await openCase()
     await userEvent.click(await screen.findByRole('tab', { name: 'Vital Sign & EKG' }))
-    const hr = await screen.findByRole('figure', { name: 'HR: 3 titik' })
+    const hr = await screen.findByRole('figure', { name: 'HR: 3 titik tersimpan, 0 titik live' })
     expect(hr.querySelectorAll('polyline')).toHaveLength(1) // minutes 0-1 joined; minute 4 alone (gap not bridged)
     expect(hr.querySelectorAll('[data-lone]')).toHaveLength(1)
     expect(hr.querySelectorAll('[data-gap]')).toHaveLength(7) // buckets 2,3,5..9 of the 10-minute recording are empty
-    expect(screen.getByRole('figure', { name: 'SpO₂: 1 titik' })).toBeInTheDocument()
+    expect(screen.getByRole('figure', { name: 'SpO₂: 1 titik tersimpan, 0 titik live' })).toBeInTheDocument()
     expect(screen.getByText('3 titik · 7 celah · 1 sesi dalam rentang')).toBeInTheDocument()
     await userEvent.click(screen.getByText('Tabel vital (4)'))
     expect(within(screen.getByRole('table', { name: 'Tabel vital' })).getAllByText('Monitor')).toHaveLength(4)
     await userEvent.click(screen.getByRole('button', { name: '6 jam' }))
     await waitFor(() => expect(sent('GET', '/v1/cases/c1/observations').length).toBeGreaterThanOrEqual(2))
+  })
+
+  it('moves live from the monitor without a recording, and nothing is saved (trend only)', async () => {
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: null, recordings: [], monitors: [], config })
+    routes['GET /v1/cases/c1/observations'] = () => ok([])
+    routes['GET /v1/cases/c1/monitor-trend'] = () =>
+      ok([{ measure_code: 'HR', minute: at(7), value: '82.0' }, { measure_code: 'HR', minute: at(8), value: '86.4' }])
+    render(<App />)
+    await openCase()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Vital Sign & EKG' }))
+    const hr = await screen.findByRole('figure', { name: 'HR: 0 titik tersimpan, 2 titik live' })
+    expect(hr.querySelectorAll('polyline[data-live]')).toHaveLength(1) // dashed live line
+    expect(hr.querySelectorAll('[data-gap]')).toHaveLength(0) // no recording: no hatched gaps
+    expect(screen.getAllByText('live, belum tersimpan').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Belum ada data rekaman/)).not.toBeInTheDocument()
+    expect(sent('POST', '/v1/cases/c1/recordings')).toHaveLength(0) // looking at the trend writes nothing
   })
 
   it('Riwayat lists items newest first, filters by kind, and opens the recording on the chart', async () => {

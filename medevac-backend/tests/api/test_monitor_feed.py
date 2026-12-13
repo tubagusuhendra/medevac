@@ -230,3 +230,28 @@ def test_waveforms_only_for_the_linked_monitor_and_purged_after_retention(
     db.execute(text("UPDATE monitor_waveforms SET received_at = now() - interval '25 hours'"))
     assert svc.purge_waveforms(db, datetime.now(UTC)) >= 1
     assert client.get(url, headers=world["alarm"]).json()["data"]["packets"] == []
+
+
+def test_live_trend_needs_no_recording_and_writes_nothing(
+    client: TestClient, db: Session, world: dict[str, Any]
+) -> None:
+    """The chart is live as soon as the monitor is confirmed on the patient: per-minute averages of
+    the staging values. Nothing goes into the medical record (observations) without Mulai rekam or
+    Simpan vital. Before confirmation: empty (no preview outside the Site Medic)."""
+    url = f"/v1/cases/{world['case']}/monitor-trend"
+    send(client, world, "T-0", datetime.now(UTC) - timedelta(seconds=30), hr=70)
+    assert client.get(url, headers=world["alarm"]).json()["data"] == []  # not linked yet
+    confirm(client, world)
+    minute = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    send(client, world, "T-1", minute + timedelta(seconds=5), hr=80)
+    send(client, world, "T-2", minute + timedelta(seconds=35), hr=90)
+    rows = client.get(url, params={"to": (minute + timedelta(minutes=2)).isoformat()},
+                      headers=world["alarm"]).json()["data"]  # fmt: skip
+    hr = [r for r in rows if r["measure_code"] == "HR"]
+    assert [(r["minute"][:16], float(r["value"])) for r in hr][-1] == (
+        minute.isoformat()[:16], 85.0)  # fmt: skip
+    obs = db.execute(text("SELECT count(*) FROM observations o JOIN encounters e ON e.id = o.encounter_id "
+                          "WHERE e.case_id = :c"), {"c": world["case"]}).scalar()  # fmt: skip
+    assert obs == 0  # live trend is not the medical record
+    for role in ("VIEWER", "ADMIN"):
+        assert err(client.get(url, headers=auth(db, role, world["vessel"])))[0] == 403

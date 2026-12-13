@@ -734,6 +734,39 @@ def monitor_feed(
 
 
 @dataclass(frozen=True)
+class TrendPoint:
+    measure_code: str
+    minute: datetime
+    value: Decimal  # average of the monitor's values in that minute
+
+
+def monitor_trend(
+    db: Session, p: Principal, case_id: uuid.UUID, start: datetime, end: datetime
+) -> list[TrendPoint]:
+    """Live trend for the chart before anything is recorded: the linked monitor's staging values
+    (not RME), one average per measure per minute, from the moment the Site Medic confirmed the
+    monitor on this patient. Same access as the Live Monitor; nothing is written."""
+    case = visible_case(db, p, case_id)
+    enc = encounter_of(db, case.id)
+    session = active_session(db, enc.id) if enc else None
+    if session is None:
+        return []
+    since = max(start, session.started_at.replace(microsecond=0))
+    # Wall-clock minutes, so points line up with the chart's axis (date_trunc uses the session zone;
+    # only zones off by a fraction of a minute would differ, none in use).
+    minute = func.date_trunc("minute", MonitorReading.measured_at).label("minute")
+    rows = db.execute(
+        select(MonitorReading.measure_code, minute, func.avg(MonitorReading.value))
+        .where(MonitorReading.device_id == session.device_id, MonitorReading.measured_at >= since,
+               MonitorReading.measured_at < end)
+        .group_by(MonitorReading.measure_code, minute)
+        .order_by(minute, MonitorReading.measure_code)
+        .limit(5000)
+    ).all()  # fmt: skip
+    return [TrendPoint(c, m, Decimal(v).quantize(Decimal("0.1"))) for c, m, v in rows]
+
+
+@dataclass(frozen=True)
 class WaveformPacket:
     channel: str
     label: str

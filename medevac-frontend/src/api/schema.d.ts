@@ -1170,6 +1170,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cases/{case_id}/monitor-trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tren live monitor tertaut per menit (belum tersimpan di rekam medis)
+         * @description Rata-rata per parameter per menit dari data monitor (staging), sejak monitor dikonfirmasi pada pasien. Tidak menulis apa pun: yang masuk rekam medis tetap hanya lewat Mulai rekam atau Simpan vital. Kosong bila belum ada sesi monitor.
+         */
+        get: operations["monitor_trend_v1_cases__case_id__monitor_trend_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cases/{case_id}/history": {
         parameters: {
             query?: never;
@@ -2155,6 +2175,20 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["ShiftOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[TrendPointOut]] */
+        ApiResponse_list_TrendPointOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["TrendPointOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -4776,6 +4810,26 @@ export interface components {
             critical_p1: number;
             /** Evacuations Running */
             evacuations_running: number;
+        };
+        /** TrendPointOut */
+        TrendPointOut: {
+            /**
+             * Measure Code
+             * @example HR
+             */
+            measure_code: string;
+            /**
+             * Minute
+             * Format: date-time
+             * @description Awal menit (UTC)
+             */
+            minute: string;
+            /**
+             * Value
+             * @description Rata-rata nilai monitor dalam menit itu
+             * @example 84.5
+             */
+            value: string;
         };
         /**
          * UnmappedIn
@@ -8522,6 +8576,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_list_ObservationOut__"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    monitor_trend_v1_cases__case_id__monitor_trend_get: {
+        parameters: {
+            query?: {
+                /** @description Mulai (inklusif) */
+                from?: string | null;
+                /** @description Sampai (eksklusif) */
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_TrendPointOut__"];
                 };
             };
             /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */

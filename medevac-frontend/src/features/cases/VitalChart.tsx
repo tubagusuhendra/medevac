@@ -9,6 +9,7 @@ import { formatTime } from './labels'
 import { byCode, display, NORMAL, outOfRange, segments, summarySource, type Reading } from './vitals'
 
 type Obs = components['schemas']['ObservationOut']
+type Trend = components['schemas']['TrendPointOut']
 type Recording = components['schemas']['RecordingOut']
 
 const card = 'rounded-[14px] border border-card-line bg-white p-4'
@@ -53,12 +54,15 @@ function gapsOf(r: Recording, rows: Obs[], from: number, to: number, now: number
   return out
 }
 
-function Panel({ p, rows, from, to, bands, gaps, step }: { p: (typeof PANELS)[number]; rows: Obs[]; from: number; to: number; bands: Recording[]; gaps: number[]; step: number }) {
+function Panel({ p, rows, live, from, to, bands, gaps, step }: { p: (typeof PANELS)[number]; rows: Obs[]; live: Trend[]; from: number; to: number; bands: Recording[]; gaps: number[]; step: number }) {
   const x = (t: number) => ((t - from) / (to - from)) * W
   const y = (v: number) => Math.max(1, Math.min(H - 1, H - ((v - p.scale[0]) / (p.scale[1] - p.scale[0])) * H))
   const series = p.codes.map((c) => rows.filter((o) => o.measure_code === c))
+  const liveLast = p.codes.map((c) => live.filter((t) => t.measure_code === c).at(-1))
   const last = series[0].at(-1)
-  const lastVal = last ? series.map((s) => s.at(-1)?.value ?? '—').join('/') : null
+  // Right column: the newer of the recorded value and the live trend (the live one is labelled).
+  const useLive = liveLast[0] != null && (!last || Date.parse(liveLast[0].minute) > Date.parse(last.measured_at))
+  const lastVal = useLive ? liveLast.map((t) => (t ? String(Math.round(Number(t.value))) : '—')).join('/') : last ? series.map((s) => s.at(-1)?.value ?? '—').join('/') : null
   const lastOut = series.some((s) => s.length > 0 && outOfRange(s.at(-1)!.measure_code, s.at(-1)!.value))
   const norm = NORMAL[p.codes[0]]
   const id = `hatch-${p.codes[0]}`
@@ -73,7 +77,7 @@ function Panel({ p, rows, from, to, bands, gaps, step }: { p: (typeof PANELS)[nu
           {p.unit} · normal {p.codes.map((c) => NORMAL[c]?.join('–')).join('/')}
         </span>
       </div>
-      <figure aria-label={`${p.label}: ${series[0].length} titik`} className="m-0">
+      <figure aria-label={`${p.label}: ${series[0].length} titik tersimpan, ${live.filter((t) => t.measure_code === p.codes[0]).length} titik live`} className="m-0">
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block h-[72px] w-full" aria-hidden="true">
           <defs>
             <pattern id={id} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -90,6 +94,27 @@ function Panel({ p, rows, from, to, bands, gaps, step }: { p: (typeof PANELS)[nu
             <rect key={g} data-gap x={x(g)} width={Math.max(4, x(g + step) - x(g))} y={0} height={H} fill={`url(#${id})`} opacity={0.8} />
           ))}
           <path d={`M0 0H${W}M0 ${H / 2}H${W}M0 ${H}H${W}`} stroke="#E2E8F0" strokeWidth={1} fill="none" vectorEffect="non-scaling-stroke" />
+          {/* Live trend from the monitor (not saved): dashed, under the recorded line. */}
+          {p.codes.map((c, i) =>
+            segments(live.filter((t) => t.measure_code === c), (t) => Date.parse(t.minute), 90_000).map((seg) =>
+              seg.length === 1 ? (
+                <circle key={`live${c}${seg[0].minute}`} data-live cx={x(Date.parse(seg[0].minute))} cy={y(Number(seg[0].value))} r={2} fill="none" stroke={p.color} strokeOpacity={i ? 0.5 : 0.8} vectorEffect="non-scaling-stroke" />
+              ) : (
+                <polyline
+                  key={`live${c}${seg[0].minute}`}
+                  data-live
+                  points={seg.map((t) => `${x(Date.parse(t.minute))},${y(Number(t.value))}`).join(' ')}
+                  fill="none"
+                  stroke={p.color}
+                  strokeOpacity={i ? 0.45 : 0.75}
+                  strokeWidth={1.5}
+                  strokeDasharray="4 3"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ),
+            ),
+          )}
           {series.map((s, i) =>
             segments(s, (o) => Date.parse(o.measured_at), step * 1.5).map((seg) =>
               seg.length === 1 ? (
@@ -120,9 +145,7 @@ function Panel({ p, rows, from, to, bands, gaps, step }: { p: (typeof PANELS)[nu
       </figure>
       <div className="flex flex-col text-right">
         <span className={`font-mono text-lg font-bold tabular-nums ${lastVal == null ? 'text-p4-edge' : lastOut ? 'text-red-text' : 'text-text'}`}>{lastVal ?? '—'}</span>
-        <span className="text-[10px] text-label">
-          skala {p.scale[0]}–{p.scale[1]}
-        </span>
+        <span className="text-[10px] text-label">{useLive ? 'live, belum tersimpan' : `skala ${p.scale[0]}–${p.scale[1]}`}</span>
       </div>
     </div>
   )
@@ -205,6 +228,15 @@ export function VitalChart({ caseId, openedAt, focus }: { caseId: string; opened
   }
   const pct = (t: number) => Math.max(0, Math.min(100, ((t - from) / (to - from)) * 100))
   const feedLive = useMonitorFeed(caseId).data?.state === 'LINKED'
+  // Live trend (monitor staging values, not the record): no recording needed, so the chart moves as
+  // soon as the monitor is confirmed. Not in a recording-focus view (that shows saved data only).
+  const trend = useQuery({
+    queryKey: ['cases', 'monitor-trend', caseId, from, to],
+    enabled: !focus && q.data != null,
+    queryFn: () =>
+      unwrap(api.GET('/v1/cases/{case_id}/monitor-trend', { params: { path: { case_id: caseId }, query: { from: new Date(from).toISOString(), to: new Date(to + 60_000).toISOString() } } })),
+  })
+  const live = trend.data ?? []
   return (
     <section className={`${card} flex flex-col gap-3`} aria-labelledby="vc-title">
       <div className="flex flex-wrap items-center gap-2">
@@ -231,12 +263,12 @@ export function VitalChart({ caseId, openedAt, focus }: { caseId: string; opened
       <ErrorNotice error={q.error ?? panel.error} />
       {q.isPending ? (
         <p className="text-sm text-label">Memuat…</p>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 && live.length === 0 ? (
         <div className="flex flex-col gap-1 rounded-xl border border-dashed border-input-line bg-page/60 p-5">
           <strong className="text-sm">Belum ada data rekaman pada rentang ini</strong>
           <span className="text-sm text-label">
             {feedLive
-              ? 'Monitor mengirim nilai live (lihat tile di bawah) tapi belum ada sesi rekam di rentang ini. Mulai rekam di kartu Perekaman vital.'
+              ? 'Monitor terhubung, menunggu nilai pertama.'
               : 'Monitor tidak mengirim data. Tile di bawah kosong sampai monitor terhubung lagi.'}
           </span>
         </div>
@@ -264,7 +296,7 @@ export function VitalChart({ caseId, openedAt, focus }: { caseId: string; opened
                 <span className="text-right text-[11px] text-label">Terakhir</span>
               </div>
               {PANELS.map((p) => (
-                <Panel key={p.label} p={p} rows={rows} from={from} to={to} bands={bands} gaps={gaps} step={step} />
+                <Panel key={p.label} p={p} rows={rows} live={live} from={from} to={to} bands={bands} gaps={gaps} step={step} />
               ))}
               <div className="grid grid-cols-[84px_1fr_72px] gap-2.5 border-t border-card-line pt-1 sm:grid-cols-[120px_1fr_96px]">
                 <span />
@@ -280,6 +312,14 @@ export function VitalChart({ caseId, openedAt, focus }: { caseId: string; opened
             </div>
           </div>
           <ul aria-label="Legenda grafik" className="flex flex-wrap gap-4 text-xs text-label">
+            <li className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="h-0 w-3.5 border-t-2 border-dashed border-text" />
+              Live dari monitor (belum tersimpan)
+            </li>
+            <li className="flex items-center gap-1.5">
+              <span aria-hidden="true" className="h-0.5 w-3.5 bg-text" />
+              Tersimpan (rekam / simpan vital)
+            </li>
             <li className="flex items-center gap-1.5">
               <span aria-hidden="true" className="h-2.5 w-3.5 border border-[#A7F3D0] bg-[#F0FDF9]" />
               Sesi rekam
