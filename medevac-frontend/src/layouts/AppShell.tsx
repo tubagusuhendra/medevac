@@ -26,7 +26,7 @@ const WORKSPACE: Group = {
   title: 'Workspace',
   items: [
     { to: '/roles', label: 'Roles', icon: 'users' },
-    { to: '/monitor', label: 'Monitor', icon: 'monitor' },
+    // Monitor page is only a placeholder (no device data); the route stays, the menu entry is hidden.
   ],
 }
 const ROLE_MENU: Record<string, Group[]> = {

@@ -112,14 +112,16 @@ def problem(m: Message | None) -> str | None:
 _TS = re.compile(r"^(\d{4})(\d{2})(\d{2})(\d{2})?(\d{2})?(\d{2})?(?:\.\d+)?([+-]\d{4})?$")
 
 
-def hl7_time(value: str, local: tzinfo) -> datetime | None:
-    """HL7 TS to UTC. Without an offset the monitor clock is local time of the vessel (`local`)."""
+def hl7_time(value: str, local: tzinfo, ignore_offset: bool = False) -> datetime | None:
+    """HL7 TS to UTC. Without an offset the monitor clock is local time of the vessel (`local`).
+    `ignore_offset`: the monitor's own offset is wrong (Contec CMS sends +0800 on a WIB vessel):
+    read the wall clock as vessel local time."""
     m = _TS.match(value.strip())
     if not m:
         return None
     y, mo, d, h, mi, s, off = m.groups()
     tz: tzinfo = local
-    if off:
+    if off and not ignore_offset:
         sign = -1 if off[0] == "-" else 1
         tz = timezone(sign * timedelta(hours=int(off[1:3]), minutes=int(off[3:5])))
     try:

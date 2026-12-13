@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     # sender IP is resolved by the registered MSH-4 instead of being closed. Keep false in
     # production; real fix = static IP/VPN per vessel (spec A2).
     trust_device_id: bool = False
+    # The monitor stamps its clock with a fixed offset (Contec CMS: +0800) whatever the vessel zone.
+    # true = ignore it and read the wall clock as the vessel's own time zone (Master data → Kapal).
+    ignore_device_offset: bool = False
 
 
 # ---------------------------------------------------------------- registry
@@ -135,8 +138,9 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
     assert m is not None  # only valid messages are queued
     tz = ZoneInfo(reg.timezone.get(row.vessel_code, "UTC"))
     received = datetime.fromisoformat(row.received_at)
-    sent = hl7_time(m.sent, tz)
-    fallback = hl7_time(m.obr_time, tz) or sent or received
+    ign = cfg.ignore_device_offset
+    sent = hl7_time(m.sent, tz, ign)
+    fallback = hl7_time(m.obr_time, tz, ign) or sent or received
     readings: list[dict[str, Any]] = []
     unmapped: list[str] = []
     detail: dict[str, dict[str, str]] = {}  # code -> what the admin needs to map it (no values)
@@ -158,7 +162,7 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
                 code, {"code": code, "name": o.name, "unit": o.unit, "type": o.value_type}
             )
             continue
-        at = hl7_time(o.observed, tz) or fallback
+        at = hl7_time(o.observed, tz, ign) or fallback
         readings.append({
             "seq": seq, "measure_code": mapped[0], "source_code": o.code, "value": str(value),
             "unit": mapped[1], "result_status": o.status, "measured_at": at.isoformat(),
@@ -288,7 +292,9 @@ class Gateway:
         except Exception as e:
             event(logging.ERROR, "QUEUE_WRITE_FAILED", error=_err(e), **base)
             raise ConnectionError from e  # no ACK: the monitor resends
-        sent = hl7_time(m.sent, ZoneInfo(self.reg.timezone.get(vessel, "UTC")))
+        sent = hl7_time(
+            m.sent, ZoneInfo(self.reg.timezone.get(vessel, "UTC")), self.cfg.ignore_device_offset
+        )
         skew = int((sent - datetime.fromisoformat(row.received_at)).total_seconds()) if sent else 0
         if abs(skew) > self.cfg.clock_skew_warn_sec:  # GW-10
             event(logging.WARNING, "CLOCK_SKEW", skew_seconds=skew, **base)

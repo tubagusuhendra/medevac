@@ -18,12 +18,6 @@ const card = 'rounded-[14px] border border-card-line bg-white p-4'
 const btn = 'h-10 rounded-lg border px-4 text-sm font-semibold disabled:opacity-50'
 const btnPrimary = `${btn} border-primary bg-primary text-white hover:bg-primary-hover`
 const btnGhost = `${btn} border-input-line bg-white text-text hover:border-primary`
-const STATUS: Record<Recording['status'], string> = { RUNNING: 'Berjalan', COMPLETED: 'Selesai', STOPPED: 'Dihentikan' }
-const STATUS_CLS: Record<Recording['status'], string> = {
-  RUNNING: 'bg-green-bg text-green-text',
-  COMPLETED: 'bg-slate-bg text-slate-text',
-  STOPPED: 'bg-amber-bg text-amber-text',
-}
 const ROLE: Record<Recording['started_role'], string> = { DOCTOR: 'Dokter', ALARM_CENTER: 'Alarm Center' }
 
 const key = (caseId: string) => ['cases', 'vital-panel', caseId] as const
@@ -171,24 +165,6 @@ function StopForm({ recording, onDone }: { recording: Recording; onDone: () => v
   )
 }
 
-function RecordingRow({ r }: { r: Recording }) {
-  return (
-    <li className="rounded-lg border border-soft-line p-2.5 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={`rounded-full px-2 text-xs font-semibold ${STATUS_CLS[r.status]}`}>{STATUS[r.status]}</span>
-        <span>
-          {formatTime(r.started_at)} → {formatTime(r.ended_at ?? r.planned_end_at)}
-        </span>
-        <span className="text-label">· {r.duration_minutes} menit</span>
-      </div>
-      <p className="text-xs text-label">
-        {r.points_recorded} titik · {r.gap_intervals} celah · oleh {r.starter.full_name} ({ROLE[r.started_role]})
-        {r.stop_reason && ` · dihentikan${r.stopper ? ` oleh ${r.stopper.full_name}` : ''}: ${r.stop_reason}`}
-      </p>
-    </li>
-  )
-}
-
 /**
  * Perekaman vital (docs/specs/VITAL_RECORDING.md, Detail Kasus panel). Everyone with access sees the
  * status; Alarm Center and an accepted doctor see Mulai rekam / Hentikan. Site Medic confirms the
@@ -203,7 +179,6 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
   const now = useNow(running != null)
   const [stopping, setStopping] = useState(false)
   const recorder = canRecord(role, doctorStatus) && !closed
-  const past = panel?.recordings.filter((r) => r !== running) ?? []
 
   return (
     <section className={card} aria-labelledby="vr-title">
@@ -256,17 +231,6 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
           )}
           {!recorder && role === 'DOCTOR' && !closed && (
             <p className="text-xs text-label">Terima penugasan untuk dapat memulai atau menghentikan perekaman.</p>
-          )}
-
-          {past.length > 0 && (
-            <div>
-              <h4 className="mb-2 text-sm font-semibold">Riwayat perekaman</h4>
-              <ul className="flex flex-col gap-2">
-                {past.map((r) => (
-                  <RecordingRow key={r.id} r={r} />
-                ))}
-              </ul>
-            </div>
           )}
         </div>
       )}

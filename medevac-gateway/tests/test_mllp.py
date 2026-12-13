@@ -149,3 +149,12 @@ def test_api_error_keeps_code_and_fields_not_messages() -> None:
     assert _api_error(http(json.dumps(body).encode())) == {
         "api_code": "DEVICE_VESSEL_MISMATCH", "fields": ["body.readings.0.value"]}  # fmt: skip
     assert _api_error(http(b"<html>")) == {}
+
+
+def test_ignore_device_offset_reads_wall_clock_as_vessel_time() -> None:
+    wib = ZoneInfo("Asia/Jakarta")
+    ts = "20261213141922.637+0800"  # real Contec stamp: 14.19 on a WIB vessel
+    assert hl7_time(ts, wib) == datetime(
+        2026, 12, 13, 6, 19, 22, tzinfo=UTC
+    )  # trusts +0800: 1 h early
+    assert hl7_time(ts, wib, ignore_offset=True) == datetime(2026, 12, 13, 7, 19, 22, tzinfo=UTC)
