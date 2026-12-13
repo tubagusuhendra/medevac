@@ -194,6 +194,26 @@ Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-xx).
 - Prosedur restore lengkap (DB + bucket) di `deploy/README.md`, diuji di mesin lain (UAT 10, ADM-15).
 - Status backup terakhir di layar Admin (ADM-15) menyusul.
 
+### Integrasi monitor Contec (branch `feat/gateway-vessel-monitor-setup`) — sisa pekerjaan
+
+Sudah selesai di branch ini: tab Kapal & monitor, Tinjauan (cari, filter, detail, petakan sekaligus), hapus pemetaan, `INGEST_IGNORE_DEVICE_OFFSET`, waveform Pleth/RESP/ABP (MON-08), menu Monitor disembunyikan, riwayat perekaman dihapus dari panel.
+
+| ID | Pekerjaan | Status | Catatan |
+| --- | --- | --- | --- |
+| MON-09 | Validasi waveform dengan monitor fisik: laju sampel (Hz) dan skala amplitudo per kanal, isi `sample_rate_hz` dan kalibrasi | **K** (vendor) | Dokumen `docs/contec data grafik.docx` langkah 9 wajib sebelum penggunaan klinis. Sampai itu, UI berlabel BELUM TERKALIBRASI dan tidak boleh dipakai untuk keputusan klinis |
+| MON-10 | Waveform ECG: identitas lead kode 1, 2, 7, 9–13 | **K** (vendor) | Sekarang tetap "tak dikenal" dan tersembunyi. Tambahkan ke `WAVEFORM_CODES` (gateway) dan `CHANNELS` (frontend) setelah dikonfirmasi |
+| MON-11 | Isi daftar kode Contec lengkap (OBX-3 → parameter MEDSA) dari dokumen HL7 resmi | **K** (vendor, spec pertanyaan terbuka 3) | Pemetaan sekarang manual lewat Tinjauan. Perlu juga: MEDSA hanya punya 7 parameter, NIBP mean (25), PR, EtCO2, CO, CI, T2 belum punya kode ukur |
+| MON-12 | Pemetaan lama yang salah: kode 2 (PVC → HR), 25 (NIBP_M → BP_SYS), 18 dobel dengan kode 1 | Siap (admin, tanpa kode) | Hapus lewat tab Kode parameter → ⋯ → Hapus pemetaan. Aturan baru (409) hanya mencegah yang baru |
+| MON-13 | Deploy dan verifikasi: pull, `docker compose up -d --build`, rebuild gateway, set `INGEST_IGNORE_DEVICE_OFFSET=true`, kirim ulang pesan `FAILED` | Siap | Perintah ada di riwayat percakapan dan `deploy/ingest/README.md`; isi `.env` server dengan 5 setting yang kurang bila belum |
+| MON-14 | Pesan yang kena batas pesan/menit (`RATE_LIMITED`) tidak muncul di Tinjauan, hanya di log gateway | Siap | Lapor sebagai penolakan baru seperti `UNKNOWN_DEVICE` supaya data yang hilang terlihat |
+| MON-15 | Pesan `FAILED` (422 dari API) tidak muncul di Tinjauan | Siap | Gateway lapor ke `/v1/ingest/rejections` dengan `api_code` (sekarang hanya log) |
+| MON-16 | Kirim ulang pesan `FAILED` dari UI/CLI, bukan SQL manual | Siap | Skrip kecil di gateway atau tombol di Tinjauan |
+| MON-17 | Retensi arsip HL7 mentah di gateway (`queue.sqlite3` tumbuh terus) | K (pertanyaan terbuka 8) | Hapus `DELIVERED` lama secara berkala; waveform di DB sudah dipangkas 24 jam oleh worker |
+| MON-18 | Pengaturan zona waktu monitor per perangkat bila ada kapal WITA/WIT | Siap setelah MON-13 | `INGEST_IGNORE_DEVICE_OFFSET` memakai zona kapal; pastikan zona di Master data → Kapal benar |
+| MON-19 | Tes `test_listener.py` gateway gagal di macOS (butuh alias `127.0.0.2`) dan `test_attachments.py` butuh MinIO | Siap | Dokumentasikan `sudo ifconfig lo0 alias 127.0.0.2` dan MinIO untuk tes lokal, atau bind ke `127.0.0.1` di tes |
+| MON-20 | Replay riwayat waveform dan alarm teknis | Lanjutan | Langkah 8 dokumen; butuh keputusan retensi rekam medis (sekarang 24 jam, bukan RME) |
+| MON-21 | `.env` backend lokal kurang 5 setting wajib | Siap | `VITAL_RECORDING_*`, `MONITOR_STALE_AFTER_SECONDS`, `GATEWAY_API_KEY_SHA256`; perbarui `.env.example` bila belum ada `WAVEFORM_RETENTION_HOURS` (opsional, default 24) |
+
 ---
 
 ## C. Catatan teknis untuk semua tiket
