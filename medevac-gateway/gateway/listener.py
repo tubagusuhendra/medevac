@@ -11,6 +11,7 @@ content or vital values (rule 5).
 """
 
 import asyncio
+import base64
 import collections
 import hashlib
 import ipaddress
@@ -131,6 +132,20 @@ def api_call(cfg: Settings, method: str, path: str, body: Any = None, rid: str |
 # ---------------------------------------------------------------- HL7 -> JSON (B10)
 
 
+# Contec waveform OBX (type ST, OBX-5 = Base64 of unsigned 8-bit samples; docs/contec data grafik.docx).
+# Only channels whose meaning is clear from the monitor's own names. ECG leads (codes 1, 2, 7, 9-13)
+# are left out until the vendor confirms which lead is which; they stay "tak dikenal" in the review.
+WAVEFORM_CODES = frozenset({"14", "15", "16", "17", "19", "20"})  # RESP, PLETH, ABP x4
+MAX_WAVE_BYTES = 4096
+
+def _wave_bytes(o: Any) -> str | None:
+    """OBX-5 when it is valid Base64 of 1..MAX_WAVE_BYTES bytes, else None (kept as unmapped)."""
+    try:
+        n = len(base64.b64decode(o.value, validate=True))
+    except ValueError:
+        return None
+    return o.value if 0 < n <= MAX_WAVE_BYTES else None
+
 def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
     """Spec "JSON dari gateway ke MEDSA". Unknown codes, non-numeric values and units other than
     the mapped one go to unmapped_codes instead of being stored wrong."""
@@ -144,7 +159,12 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
     readings: list[dict[str, Any]] = []
     unmapped: list[str] = []
     detail: dict[str, dict[str, str]] = {}  # code -> what the admin needs to map it (no values)
+    waves: list[dict[str, str]] = []
     for seq, o in enumerate(m.obx, 1):
+        if o.value_type == "ST" and o.code in WAVEFORM_CODES and (data := _wave_bytes(o)):
+            at = hl7_time(o.observed, tz, ign) or fallback
+            waves.append({"code": o.code, "name": o.name, "measured_at": at.isoformat(), "data": data})
+            continue
         mapped = reg.codes.get(o.code)
         try:
             value = Decimal(o.value)
@@ -174,7 +194,7 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
         "device_external_id": row.device_external_id, "device_model": m.model,
         "source_event_id": row.source_event_id, "message_type": m.message_type,
         "hl7_version": m.version or None, "sent_at_device_local": m.sent or None,
-        "sent_at": sent.isoformat() if sent else None, "readings": readings,
+        "sent_at": sent.isoformat() if sent else None, "readings": readings, "waveforms": waves,
         "unmapped_codes": sorted(set(unmapped)), "unmapped": [detail[c] for c in sorted(detail)],
         "raw_ref": f"gw-queue/{row.id}",
         "raw_sha256": row.sha256,

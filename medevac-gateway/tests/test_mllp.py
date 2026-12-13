@@ -3,6 +3,7 @@ Synthetic messages only."""
 
 import asyncio
 from datetime import UTC, datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -158,3 +159,25 @@ def test_ignore_device_offset_reads_wall_clock_as_vessel_time() -> None:
         2026, 12, 13, 6, 19, 22, tzinfo=UTC
     )  # trusts +0800: 1 h early
     assert hl7_time(ts, wib, ignore_offset=True) == datetime(2026, 12, 13, 7, 19, 22, tzinfo=UTC)
+
+
+def test_waveform_obx_goes_to_waveforms_not_unmapped() -> None:
+    from types import SimpleNamespace as N
+
+    from gateway.listener import Registry, to_json
+    from gateway.store import Row
+
+    raw = (
+        "MSH|^~\\&|||||20261213141922+0800||ORU^R01^ORU_R01|CONTEC1-9999|P|2.4\r"
+        "OBR|||||||20261213141922\r"
+        "OBX||ST|15^Pleth||VlZWVVRTUlBOTEtJR0VDQT89Ojo5||||||F\r"  # real shape: 8-bit samples
+        "OBX||ST|1^?||fX19fX19gA==||||||F\r"  # ECG lead: not confirmed, unmapped
+        "OBX||ST|16^ABP||not base64!||||||F\r"
+    )
+    row = Row(1, "2026-12-13T07:19:24+00:00", "1.2.3.4", "VSL-1", "CONTEC1", "x", raw, "0" * 64, 0)
+    cfg: Any = N(gateway_id="GW", ignore_device_offset=True)
+    j = to_json(cfg, Registry({}, {"VSL-1": "Asia/Jakarta"}, {}, {}), row)
+    assert [(w["code"], w["name"]) for w in j["waveforms"]] == [("15", "Pleth")]
+    assert j["waveforms"][0]["measured_at"] == "2026-12-13T07:19:22+00:00"
+    assert j["unmapped_codes"] == ["1", "16"]  # no waveform bytes in the unmapped detail
+    assert "VlZW" not in str(j["unmapped"])

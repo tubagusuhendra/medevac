@@ -1099,6 +1099,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cases/{case_id}/monitor-waveforms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gelombang monitor yang tertaut (Pleth, RESP, ABP), sampel mentah belum terkalibrasi */
+        get: operations["monitor_waveforms_v1_cases__case_id__monitor_waveforms_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cases/{case_id}/import-monitor": {
         parameters: {
             query?: never;
@@ -1776,6 +1793,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["VitalPanelOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[WaveformsOut] */
+        ApiResponse_WaveformsOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["WaveformsOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -5043,6 +5073,78 @@ export interface components {
              */
             ekg?: string[] | null;
         };
+        /**
+         * WaveformIn
+         * @description One waveform packet (OBX type ST): Base64 of unsigned 8-bit samples, uncalibrated.
+         */
+        WaveformIn: {
+            /**
+             * Code
+             * @description OBX-3.1: 14 RESP, 15 PLETH, 16/17/19/20 ABP
+             * @example 15
+             */
+            code: string;
+            /**
+             * Name
+             * @description OBX-3.2
+             * @default
+             * @example Pleth
+             */
+            name: string;
+            /**
+             * Measured At
+             * Format: date-time
+             * @description OBX-14, sudah UTC
+             */
+            measured_at: string;
+            /**
+             * Data
+             * @example VlZWVVRTUlBOTEtJR0VDQT89Ojo5
+             */
+            data: string;
+        };
+        /** WaveformPacketOut */
+        WaveformPacketOut: {
+            /**
+             * Channel
+             * @description 14 RESP, 15 PLETH, 16/17/19/20 ABP
+             * @example 15
+             */
+            channel: string;
+            /**
+             * Label
+             * @example Pleth
+             */
+            label: string;
+            /**
+             * Measured At
+             * Format: date-time
+             * @description Awal paket, waktu monitor (UTC)
+             */
+            measured_at: string;
+            /**
+             * Data
+             * @description Base64 dari sampel 8-bit tanpa tanda; belum terkalibrasi
+             */
+            data: string;
+        };
+        /** WaveformsOut */
+        WaveformsOut: {
+            /**
+             * Calibrated
+             * @description Laju sampel dan skala amplitudo belum diverifikasi vendor
+             * @default false
+             * @constant
+             */
+            calibrated: false;
+            /**
+             * Device Id
+             * @description Monitor tertaut ke pasien; null = belum ada sesi
+             */
+            device_id: string | null;
+            /** Packets */
+            packets: components["schemas"]["WaveformPacketOut"][];
+        };
         /** WorkLogIn */
         WorkLogIn: {
             /**
@@ -5152,6 +5254,8 @@ export interface components {
             unmapped_codes?: string[];
             /** Unmapped */
             unmapped?: components["schemas"]["UnmappedIn"][];
+            /** Waveforms */
+            waveforms?: components["schemas"]["WaveformIn"][];
             /** Raw Ref */
             raw_ref?: string | null;
             /** Raw Sha256 */
@@ -8202,6 +8306,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_MonitorFeedPanelOut_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    monitor_waveforms_v1_cases__case_id__monitor_waveforms_get: {
+        parameters: {
+            query?: {
+                seconds?: number;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_WaveformsOut_"];
                 };
             };
             /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */

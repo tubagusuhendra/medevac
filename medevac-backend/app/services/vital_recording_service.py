@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -32,6 +32,7 @@ from app.models.cases import (
     Encounter,
     MonitorReading,
     MonitorSession,
+    MonitorWaveform,
     Observation,
     Patient,
     RefCode,
@@ -729,6 +730,49 @@ def monitor_feed(
             continue  # preview only for the Site Medic while no monitor is linked
         feeds.append(MonitorFeed(d, last, linked, _latest(db, d.id, enc.id if enc else None)))
     return feeds, session
+
+
+@dataclass(frozen=True)
+class WaveformPacket:
+    channel: str
+    label: str
+    measured_at: datetime
+    data: bytes
+
+
+def monitor_waveforms(
+    db: Session, p: Principal, case_id: uuid.UUID, seconds: int
+) -> tuple[uuid.UUID | None, list[WaveformPacket]]:
+    """Waveform packets of the monitor linked to this case, newest `seconds`, oldest first. Same
+    rule as the Live Monitor (monitor-feed, not audited either): only a monitor a Site Medic
+    confirmed on this patient, never a preview. Clinical data (rule 3): the route is Reader-only."""
+    case = visible_case(db, p, case_id)
+    enc = encounter_of(db, case.id)
+    session = active_session(db, enc.id) if enc else None
+    if session is None:
+        return None, []
+    since = datetime.now(UTC) - timedelta(seconds=seconds)
+    rows = db.scalars(
+        select(MonitorWaveform)
+        .where(MonitorWaveform.device_id == session.device_id, MonitorWaveform.measured_at >= since,
+               MonitorWaveform.measured_at >= session.started_at.replace(microsecond=0))
+        .order_by(MonitorWaveform.measured_at, MonitorWaveform.channel)
+    ).all()  # fmt: skip
+    return session.device_id, [
+        WaveformPacket(r.channel, r.label, r.measured_at, r.data) for r in rows
+    ]
+
+
+def purge_waveforms(db: Session, now: datetime) -> int:
+    """Retention: waveform is a screen buffer, not RME. Called by the worker."""
+    cutoff = now - timedelta(hours=settings.waveform_retention_hours)
+    gone = db.execute(
+        delete(MonitorWaveform)
+        .where(MonitorWaveform.received_at < cutoff)
+        .returning(MonitorWaveform.id)
+    ).all()
+    db.commit()
+    return len(gone)
 
 
 def import_monitor(

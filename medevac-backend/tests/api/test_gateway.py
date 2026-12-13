@@ -182,3 +182,32 @@ def test_x_api_key_still_accepted(client: TestClient, setup: dict[str, Any]) -> 
 def test_validation(client: TestClient, setup: dict[str, Any], patch: dict[str, Any]) -> None:
     assert err(client.post("/v1/ingest/monitor", json=msg(setup) | patch, headers=AUTH)) == (
         422, "VALIDATION_ERROR")  # fmt: skip
+
+
+def test_waveform_stored_dropped_outside_placement_and_read_back(
+    client: TestClient, db: Session, setup: dict[str, Any]
+) -> None:
+    """Waveform packets: stored per channel (raw bytes), skipped outside the placement, resent = no
+    duplicate. The message is accepted with no readings at all (waveform-only is normal for Contec)."""
+    import base64
+
+    raw = bytes([86, 86, 85, 84, 80, 70, 60])
+    ok_pkt = {"code": "15", "name": "Pleth", "measured_at": NOW.isoformat(),
+              "data": base64.b64encode(raw).decode()}  # fmt: skip
+    old = {
+        **ok_pkt,
+        "code": "14",
+        "name": "RESP",
+        "measured_at": (NOW - timedelta(days=2)).isoformat(),
+    }
+    body = msg(setup, eid="MSG-WAVE", readings=[], waveforms=[ok_pkt, old])
+    assert client.post("/v1/ingest/monitor", json=body, headers=AUTH).status_code == 200
+    client.post("/v1/ingest/monitor", json=body, headers=AUTH)  # resend: one message, one packet
+    rows = db.execute(text("SELECT channel, label, data FROM monitor_waveforms WHERE device_id = :d"),
+                      {"d": setup["dev"]}).all()  # fmt: skip
+    assert [(r[0], r[1], bytes(r[2])) for r in rows] == [("15", "Pleth", raw)]
+    bad = {**ok_pkt, "data": "not base64!"}
+    r = client.post(
+        "/v1/ingest/monitor", json=msg(setup, eid="MSG-BAD", waveforms=[bad]), headers=AUTH
+    )
+    assert err(r) == (422, "VALIDATION_ERROR")

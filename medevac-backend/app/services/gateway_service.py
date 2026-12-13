@@ -20,6 +20,7 @@ from app.models.cases import (
     MeasureCodeMap,
     MonitorReading,
     MonitorSession,
+    MonitorWaveform,
     RefCode,
 )
 
@@ -64,6 +65,14 @@ class Reading:
 
 
 @dataclass(frozen=True)
+class Waveform:
+    channel: str
+    label: str
+    measured_at: datetime
+    data: bytes  # raw 8-bit samples; clinical data, never logged
+
+
+@dataclass(frozen=True)
 class Message:
     source: str
     gateway_id: str
@@ -77,6 +86,7 @@ class Message:
     readings: list[Reading]
     unmapped_codes: list[str]
     unmapped: list[dict[str, str]]
+    waveforms: list[Waveform]
     raw_ref: str | None
     raw_sha256: str | None
 
@@ -160,6 +170,31 @@ def ingest(db: Session, m: Message) -> Stored:
         ]
         stmt = pg_insert(MonitorReading).values(rows).on_conflict_do_nothing()
         stored = len(db.execute(stmt.returning(MonitorReading.id)).all())
+    if m.waveforms:
+        # Packets outside the monitor's placement are dropped like readings (no note: bulk data).
+        fits = [
+            w for w in m.waveforms
+            if (pl := _placement(db, device.id, w.measured_at)) and pl[1] == m.vessel_code
+        ]  # fmt: skip
+        if fits:
+            db.execute(
+                pg_insert(MonitorWaveform)
+                .values(
+                    [
+                        {
+                            "device_id": device.id,
+                            "ingest_event_id": event_id,
+                            "source_event_id": m.source_event_id,
+                            "channel": w.channel,
+                            "label": w.label,
+                            "measured_at": w.measured_at,
+                            "data": w.data,
+                        }
+                        for w in fits
+                    ]
+                )
+                .on_conflict_do_nothing()
+            )
     session_id = db.scalar(
         select(MonitorSession.id).where(
             MonitorSession.device_id == device.id, MonitorSession.ended_at.is_(None)

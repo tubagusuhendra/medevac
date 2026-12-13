@@ -182,3 +182,42 @@ def test_reading_in_the_confirmation_second_counts(
     r = client.post(f"/v1/cases/{world['case']}/import-monitor", json={"monitor_session_id": sid},
                     headers=world["sm"])  # fmt: skip
     assert r.status_code == 201, r.json()
+
+
+def wave(client: TestClient, s: dict[str, Any], eid: str, at: datetime, raw: bytes) -> None:
+    import base64
+
+    body = msg(s, eid=eid, at=at, readings=[])
+    body["waveforms"] = [{"code": "15", "name": "Pleth", "measured_at": at.isoformat(),
+                          "data": base64.b64encode(raw).decode()}]  # fmt: skip
+    assert client.post("/v1/ingest/monitor", json=body, headers=AUTH).status_code == 200
+
+
+def test_waveforms_only_for_the_linked_monitor_and_purged_after_retention(
+    client: TestClient, db: Session, world: dict[str, Any]
+) -> None:
+    """Waveform follows the Live Monitor rule: nothing before a Site Medic confirms the monitor on the
+    patient (no preview), then the raw samples of the last seconds. Clinical data: not Admin/Viewer."""
+    import base64
+
+    from app.services import vital_recording_service as svc
+
+    url = f"/v1/cases/{world['case']}/monitor-waveforms"
+    wave(client, world, "W-0", datetime.now(UTC) - timedelta(seconds=3), bytes([1, 2, 3]))
+    d = client.get(url, headers=world["alarm"]).json()["data"]
+    assert (d["device_id"], d["packets"], d["calibrated"]) == (
+        None,
+        [],
+        False,
+    )  # not linked: no preview
+    confirm(client, world)
+    wave(client, world, "W-1", datetime.now(UTC) + timedelta(seconds=1), bytes([86, 85, 84]))
+    d = client.get(url, headers=world["alarm"]).json()["data"]
+    assert [(p["channel"], base64.b64decode(p["data"])) for p in d["packets"]] == [
+        ("15", bytes([86, 85, 84]))
+    ]
+    for role in ("VIEWER", "ADMIN"):
+        assert err(client.get(url, headers=auth(db, role, world["vessel"])))[0] == 403
+    db.execute(text("UPDATE monitor_waveforms SET received_at = now() - interval '25 hours'"))
+    assert svc.purge_waveforms(db, datetime.now(UTC)) >= 1
+    assert client.get(url, headers=world["alarm"]).json()["data"]["packets"] == []
