@@ -132,7 +132,8 @@ def api_call(cfg: Settings, method: str, path: str, body: Any = None, rid: str |
 # ---------------------------------------------------------------- HL7 -> JSON (B10)
 
 
-# Contec waveform OBX (type ST, OBX-5 = Base64 of unsigned 8-bit samples; docs/contec data grafik.docx).
+# Contec waveform OBX (type ST, OBX-5 = Base64 of unsigned 8-bit samples).
+# Source: docs/contec data grafik.docx.
 # Only channels whose meaning is clear from the monitor's own names. ECG leads (codes 1, 2, 7, 9-13)
 # are left out until the vendor confirms which lead is which; they stay "tak dikenal" in the review.
 WAVEFORM_CODES = frozenset({"14", "15", "16", "17", "19", "20"})  # RESP, PLETH, ABP x4
@@ -163,7 +164,9 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
     for seq, o in enumerate(m.obx, 1):
         if o.value_type == "ST" and o.code in WAVEFORM_CODES and (data := _wave_bytes(o)):
             at = hl7_time(o.observed, tz, ign) or fallback
-            waves.append({"code": o.code, "name": o.name, "measured_at": at.isoformat(), "data": data})
+            waves.append(
+                {"code": o.code, "name": o.name, "measured_at": at.isoformat(), "data": data}
+            )
             continue
         mapped = reg.codes.get(o.code)
         try:

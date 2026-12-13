@@ -26,6 +26,7 @@ const bytes = (b64: string): number[] => Array.from(atob(b64), (c) => c.charCode
 
 /** Samples of one channel, oldest first, with the index of every gap. Pure: easy to test. */
 export function buildTrace(packets: Packet[], channel: string): Trace {
+  // Stable sort: packets sharing a second keep the API order (gateway arrival), so the trace stays continuous.
   const own = packets.filter((p) => p.channel === channel).sort((a, b) => Date.parse(a.measured_at) - Date.parse(b.measured_at))
   const samples: number[] = []
   const breaks: number[] = []

@@ -184,10 +184,13 @@ def test_reading_in_the_confirmation_second_counts(
     assert r.status_code == 201, r.json()
 
 
-def wave(client: TestClient, s: dict[str, Any], eid: str, at: datetime, raw: bytes) -> None:
+def wave(
+    client: TestClient, s: dict[str, Any], eid: str, at: datetime, raw: bytes, rx: int = 0
+) -> None:
     import base64
 
     body = msg(s, eid=eid, at=at, readings=[])
+    body["received_at"] = (at + timedelta(seconds=rx)).isoformat()  # gateway receive time
     body["waveforms"] = [{"code": "15", "name": "Pleth", "measured_at": at.isoformat(),
                           "data": base64.b64encode(raw).decode()}]  # fmt: skip
     assert client.post("/v1/ingest/monitor", json=body, headers=AUTH).status_code == 200
@@ -218,8 +221,8 @@ def test_waveforms_only_for_the_linked_monitor_and_purged_after_retention(
     ]
     # two packets with the same second (real monitor): they come back in the order they arrived
     same = datetime.now(UTC).replace(microsecond=0) + timedelta(seconds=2)
-    wave(client, world, "W-2", same, bytes([10, 11]))
-    wave(client, world, "W-3", same, bytes([12, 13]))
+    wave(client, world, "W-3", same, bytes([12, 13]), rx=2)  # arrived second, sent first
+    wave(client, world, "W-2", same, bytes([10, 11]), rx=1)
     d = client.get(url, headers=world["alarm"]).json()["data"]
     assert [list(base64.b64decode(p["data"])) for p in d["packets"][-2:]] == [[10, 11], [12, 13]]
     for role in ("VIEWER", "ADMIN"):
