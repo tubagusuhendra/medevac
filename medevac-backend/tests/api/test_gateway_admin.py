@@ -20,8 +20,10 @@ def client(db: Session, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]
 
 
 def _ip() -> str:
+    # 203.0.113.0/24 (TEST-NET-3) counts as private in Python and the API refuses it: skip octet 113.
     n = uuid.uuid4().int
-    return f"203.0.{n % 250}.{n // 250 % 250 + 1}"
+    third = n % 249
+    return f"203.0.{third + (third >= 113)}.{n // 249 % 250 + 1}"
 
 
 def test_admin_registers_vessel_ips_and_registry_follows(client: TestClient, db: Session) -> None:
