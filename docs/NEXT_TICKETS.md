@@ -217,6 +217,12 @@ Sudah selesai di branch ini: tab Kapal & monitor, Tinjauan (cari, filter, detail
 | MON-23 | Monitor nonaktif yang masih mengirim mengisi `gateway_rejections` + `queue.sqlite3` per pesan | **Selesai** (gateway, tanpa migrasi) | Gateway kini menyimpan contoh HL7 dan melapor penolakan sekali per menit per monitor (`REPORT_EVERY_SEC`), bukan per pesan: maks. 1.440 baris/hari per monitor, bukan ±86.400. Tiap pesan tetap AR dan tetap tercatat di log gateway. Retensi `gateway_rejections` ikut MON-22 |
 | MON-24 | `INGEST_TRUST_DEVICE_ID=true` melewati status kapal nonaktif | Siap | IP tak dikenal diselesaikan lewat MSH-4, dan registry monitor tidak memfilter status gateway kapal, jadi monitor di kapal nonaktif tetap diterima. Filter `gateway_vessels.status = 'ACTIVE'` di query registry perangkat |
 
+#### Prinsip optimasi data monitor (diputuskan 13 Des)
+
+Data mentah (`monitor_readings`) dan rekam medis (`observations`) **tidak diubah, diringkas, atau digabung** demi performa. Optimasi hanya boleh: (1) index/query di jalur baca, (2) penghapusan setelah retensi diputuskan (MON-22), (3) memperkecil data sekunder yang bukan bahan grafik. Usulan "satu `ingest_events` per menit" **ditolak**: baris itu = bukti satu pesan diterima, dan `monitor_readings` menunjuk ke sana.
+
+Terukur pada 1 hari satu monitor (86.400 pesan, 172.800 readings): nilai terakhir per parameter 268 ms → 22 ms, Tinjauan 200 pesan terbaru 2.816 ms → 0,5 ms (migrasi 020). Memperkecil detail `unmapped` per baris hanya menghemat ±31% dan membuat Tinjauan tidak konsisten, jadi tidak dikerjakan.
+
 #### MON-22 Retensi data monitor (rincian)
 
 Masalah: `ingest_events` (1 baris/pesan) dan `monitor_readings` (1 baris/nilai) tidak pernah dihapus, dan `monitor_readings` dilindungi trigger append-only. Staging per 13 Des: sudah >86.000 pesan. `monitor_waveforms` sudah punya retensi 24 jam, arsip HL7 gateway belum (MON-17).
