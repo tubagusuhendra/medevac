@@ -164,6 +164,18 @@ def set_code(
     )
     if known is None:
         raise _invalid("measure_code", f"Kode ukur tidak dikenal: {measure_code}")
+    # Two Contec codes on one measure would race for the same monitor_readings row (unique per
+    # message + measure): the stored value would be whichever came first, e.g. PVC as heart rate.
+    taken = db.scalar(
+        select(MeasureCodeMap.source_code).where(
+            MeasureCodeMap.source == "CONTEC_HL7",
+            MeasureCodeMap.measure_code == measure_code,
+            MeasureCodeMap.source_code != source_code,
+        )
+    )
+    if taken is not None:
+        msg = f"{measure_code} sudah dipetakan dari kode {taken}; hapus pemetaan itu dulu"
+        raise AppError(409, "CONFLICT", msg)
     db.execute(
         pg_insert(MeasureCodeMap)
         .values(source="CONTEC_HL7", source_code=source_code, measure_code=measure_code, unit=unit)

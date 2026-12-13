@@ -101,16 +101,22 @@ def test_gps_device_cannot_be_a_gateway_monitor(client: TestClient, db: Session)
 def test_measure_code_map_crud(client: TestClient, db: Session) -> None:
     admin = auth(db, "ADMIN")
     db.execute(text("INSERT INTO ref_codes (code_group, code, label, sort_order) VALUES "
-                    "('MEASURE', 'HR', 'Nadi', 1) ON CONFLICT DO NOTHING"))  # fmt: skip
-    r = client.put("/v1/gateway/measure-codes/CONTEC-147842", json={"measure_code": "HR", "unit": "/min"},
+                    "('MEASURE', 'PAIN', 'Nyeri', 1) ON CONFLICT DO NOTHING"))  # fmt: skip
+    r = client.put("/v1/gateway/measure-codes/CONTEC-147842", json={"measure_code": "PAIN", "unit": "/min"},
                    headers=admin)  # fmt: skip
     assert r.json()["data"] == {
         "source_code": "CONTEC-147842",
-        "measure_code": "HR",
+        "measure_code": "PAIN",
         "unit": "/min",
     }
     assert any(c["source_code"] == "CONTEC-147842"
                for c in client.get("/v1/gateway/measure-codes", headers=admin).json()["data"])  # fmt: skip
+    two = client.put(
+        "/v1/gateway/measure-codes/PVC",
+        json={"measure_code": "PAIN", "unit": "/min"},
+        headers=admin,
+    )
+    assert err(two) == (409, "CONFLICT")  # one Contec code per measure (PVC must not become HR)
     bad = client.put(
         "/v1/gateway/measure-codes/X", json={"measure_code": "NOPE", "unit": "x"}, headers=admin
     )

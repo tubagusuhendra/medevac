@@ -110,13 +110,23 @@ def ingest(db: Session, m: Message) -> Stored:
     if unknown:
         raise AppError(422, "VALIDATION_ERROR", f"Kode ukur tidak dikenal: {', '.join(unknown)}")
     # C4: the placement valid at each measured time, not at receipt (late messages, moved monitors).
+    # A reading measured outside the placement (e.g. an old NIBP time in OBX-14) is skipped and
+    # noted for the review; the message is refused only when none of its readings fits.
     placements: dict[datetime, uuid.UUID] = {}
     for at in {r.measured_at for r in m.readings}:
         p = _placement(db, device.id, at)
-        if p is None or p[1] != m.vessel_code:
-            raise AppError(422, "DEVICE_VESSEL_MISMATCH",
-                           "Monitor tidak terpasang di kapal pengirim pada waktu ukur")  # fmt: skip
-        placements[at] = p[0]
+        if p is not None and p[1] == m.vessel_code:
+            placements[at] = p[0]
+    if m.readings and not placements:
+        raise AppError(422, "DEVICE_VESSEL_MISMATCH",
+                       "Monitor tidak terpasang di kapal pengirim pada waktu ukur")  # fmt: skip
+    skipped = [r for r in m.readings if r.measured_at not in placements]
+    readings = [r for r in m.readings if r.measured_at in placements]
+    unmapped = m.unmapped + [
+        {"code": r.measure_code, "name": f"waktu ukur {r.measured_at:%Y-%m-%d %H:%M} UTC",
+         "unit": r.unit or "", "type": "SKIPPED"}
+        for r in skipped
+    ]  # fmt: skip
     skew = int((m.sent_at - m.received_at).total_seconds()) if m.sent_at else None
     event_id = db.scalar(
         pg_insert(IngestEvent)
@@ -124,7 +134,7 @@ def ingest(db: Session, m: Message) -> Stored:
             source=m.source, device_id=device.id, source_event_id=m.source_event_id,
             gateway_id=m.gateway_id, sender_ip=m.sender_ip, hl7_version=m.hl7_version,
             sent_at=m.sent_at, received_at=m.received_at, clock_skew_seconds=skew,
-            unmapped_codes=m.unmapped_codes, unmapped=m.unmapped, raw_ref=m.raw_ref,
+            unmapped_codes=m.unmapped_codes, unmapped=unmapped, raw_ref=m.raw_ref,
             raw_sha256=m.raw_sha256,
         )
         .on_conflict_do_nothing(index_elements=["device_id", "source_event_id"])
@@ -134,7 +144,7 @@ def ingest(db: Session, m: Message) -> Stored:
         db.rollback()
         return ingest(db, m)
     stored = 0
-    if m.readings:
+    if readings:
         rows = [
             {
                 "device_id": device.id,
@@ -146,7 +156,7 @@ def ingest(db: Session, m: Message) -> Stored:
                 "measured_at": r.measured_at,
                 "ingest_event_id": event_id,
             }  # fmt: skip
-            for r in m.readings
+            for r in readings
         ]
         stmt = pg_insert(MonitorReading).values(rows).on_conflict_do_nothing()
         stored = len(db.execute(stmt.returning(MonitorReading.id)).all())

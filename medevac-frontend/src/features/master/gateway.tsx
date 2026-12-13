@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { ErrorNotice } from '../../components/ErrorNotice'
+import { confirm } from '../../lib/confirm'
 import { useMasterList, useMasterWrites, useOptions } from './api'
 import type { ExtraProps, FormValues, ResourceDef } from './types'
 
@@ -232,6 +233,34 @@ export function suggestMeasure(name: string): string {
   return ''
 }
 
+/** Remove a wrong mapping: the code becomes "tak dikenal" again for the next messages. */
+function RemoveCode({ row, onRemoved }: ExtraProps<CodeMapRow>) {
+  const [error, setError] = useState<unknown>(null)
+  const remove = async () => {
+    const ok = await confirm({
+      title: `Hapus pemetaan kode ${row.source_code}?`,
+      message: 'Kiriman berikutnya tidak lagi menyimpan nilai kode ini; data yang sudah tersimpan tidak berubah.',
+      confirmLabel: 'Hapus pemetaan',
+      danger: true,
+    })
+    if (!ok) return
+    try {
+      await unwrap(api.DELETE('/v1/gateway/measure-codes/{source_code}', { params: { path: { source_code: row.source_code } } }))
+      onRemoved()
+    } catch (e) {
+      setError(e)
+    }
+  }
+  return (
+    <section className="flex flex-col gap-2 border-t border-soft-line pt-4">
+      <button type="button" onClick={remove} className="h-9 self-start rounded-lg border border-input-line bg-white px-3 text-sm font-semibold text-danger hover:border-danger">
+        Hapus pemetaan
+      </button>
+      <ErrorNotice error={error} />
+    </section>
+  )
+}
+
 export const measureCodes: ResourceDef<CodeMapRow> = {
   slug: 'measure-codes',
   menu: 'Kode parameter',
@@ -265,6 +294,7 @@ export const measureCodes: ResourceDef<CodeMapRow> = {
   code: (r) => r.source_code,
   isActive: () => true,
   searchText: (r) => `${r.source_code} ${r.measure_code} ${r.unit}`,
+  Extra: RemoveCode,
   adapter: {
     list: () => unwrap(api.GET('/v1/gateway/measure-codes')),
     create: (v) => putCode(str(v, 'source_code'), v),

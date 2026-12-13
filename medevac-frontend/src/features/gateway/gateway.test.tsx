@@ -31,6 +31,7 @@ beforeEach(() => {
     'PUT /v1/gateway/vessels/v3': (b) => ok({ ...vessel, status: b!.status, ips: b!.ips }),
     'GET /v1/gateway/devices': () => ok([monitor, elsewhere]),
     'GET /v1/gateway/measure-codes': () => ok([{ source_code: '10', measure_code: 'HR', unit: 'bpm' }]),
+    'DELETE /v1/gateway/measure-codes/10': () => ok({ deleted: true }),
     'PUT /v1/gateway/measure-codes/7': (b) => ok({ source_code: '7', ...b }),
     'PUT /v1/gateway/measure-codes/9': (b) => ok({ source_code: '9', ...b }),
     'GET /v1/ref-codes': () => ok([{ code: 'HR', label: 'Nadi (x/mnt)' }, { code: 'SPO2', label: 'SpO2 (%)' }]),
@@ -135,6 +136,10 @@ describe('integrasi perangkat (GATEWAY_CONTEC.md A3, A6)', () => {
     render(<App />)
     const row = await screen.findByRole('row', { name: /bpm/ })
     await waitFor(() => expect(row).toHaveTextContent('Nadi (x/mnt)HR'))
+    await userEvent.click(within(row).getAllByRole('button')[0])
+    await userEvent.click(await screen.findByRole('button', { name: 'Hapus pemetaan' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Hapus pemetaan' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/v1/gateway/measure-codes/10')).toBe(true))
   })
 
   it('suggests a MEDSA measure only for unambiguous monitor names', () => {

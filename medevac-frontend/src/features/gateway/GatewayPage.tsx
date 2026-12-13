@@ -251,12 +251,12 @@ function MapCodes({ codes }: { codes: Unmapped[] }) {
   const writes = useMasterWrites(measureCodes)
   const { options } = useOptions('ref:MEASURE')
   const [pick, setPick] = useState<Record<string, string>>(() =>
-    Object.fromEntries(codes.map((c) => [c.code, waveform(c) ? '' : suggestMeasure(c.name)])),
+    Object.fromEntries(codes.map((c) => [c.code, waveform(c) || c.type === 'SKIPPED' ? '' : suggestMeasure(c.name)])),
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [done, setDone] = useState(0)
-  const todo = codes.filter((c) => !mapped.has(c.code) && pick[c.code] && c.unit)
+  const todo = codes.filter((c) => c.type !== 'SKIPPED' && !mapped.has(c.code) && pick[c.code] && c.unit)
   const save = async () => {
     setBusy(true)
     setError(null)
@@ -300,7 +300,9 @@ function MapCodes({ codes }: { codes: Unmapped[] }) {
                   <span className="ml-1.5 font-mono text-xs text-label">{c.unit || 'tanpa satuan'}</span>
                 </td>
                 <td className="py-1.5">
-                  {m ? (
+                  {c.type === 'SKIPPED' ? (
+                    <span className="text-amber-text">Tidak disimpan: di luar masa pasang monitor</span>
+                  ) : m ? (
                     <span className="text-green-text">Dipetakan: {label(m.measure_code)}</span>
                   ) : waveform(c) ? (
                     <span className="text-muted">Gelombang</span>

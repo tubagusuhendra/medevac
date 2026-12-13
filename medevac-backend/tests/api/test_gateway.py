@@ -114,10 +114,20 @@ def test_active_monitor_session_is_returned(
 
 
 def test_placement_at_measured_time(client: TestClient, db: Session, setup: dict[str, Any]) -> None:
-    """C4: a reading measured before the monitor was placed on this vessel is refused."""
+    """C4: readings measured before the monitor was placed on this vessel are not stored. All of
+    them: the message is refused. Some (an old NIBP time): the rest is stored, the old ones noted."""
     early = NOW - timedelta(days=2)
     r = client.post("/v1/ingest/monitor", json=msg(setup, at=early), headers=AUTH)
     assert err(r) == (422, "DEVICE_VESSEL_MISMATCH")
+    body = msg(setup, eid="MSG-MIX")
+    body["readings"][1]["measured_at"] = early.isoformat()  # SPO2 measured before placement
+    r = client.post("/v1/ingest/monitor", json=body, headers=AUTH)
+    assert r.json()["data"]["readings_stored"] == 1
+    skipped = db.execute(
+        text("SELECT unmapped FROM ingest_events WHERE source_event_id = 'MSG-MIX'")
+    )
+    [u] = skipped.scalar_one()
+    assert (u["code"], u["type"]) == ("SPO2", "SKIPPED") and "value" not in u
 
 
 def test_vessel_mismatch(client: TestClient, db: Session, setup: dict[str, Any]) -> None:
