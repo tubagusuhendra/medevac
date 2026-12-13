@@ -45,7 +45,7 @@ function setLive(s: Shared, live: boolean) {
 
 function run(caseId: string, qc: QueryClient, s: Shared): void {
   const refetch = () => {
-    for (const k of ['vital-panel', 'monitor-feed', 'observations', 'history']) void qc.invalidateQueries({ queryKey: ['cases', k, caseId] })
+    for (const k of ['vital-panel', 'monitor-feed', 'monitor-waveforms', 'observations', 'history']) void qc.invalidateQueries({ queryKey: ['cases', k, caseId] })
   }
   async function once(): Promise<void> {
     const { response } = await api.GET('/v1/cases/{case_id}/vitals/stream', { params: { path: { case_id: caseId } }, parseAs: 'stream', signal: s.stop.signal })

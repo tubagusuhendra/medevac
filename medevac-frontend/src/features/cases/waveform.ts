@@ -1,47 +1,56 @@
-/** Synthetic waveform shapes (from docs/design/live-patient-monitor prototype). No real Contec data yet:
- * the HL7 stream carries numbers only. Replace `sample` with real buffers once the binary feed is decoded. */
-const g = (x: number, m: number, s: number) => Math.exp(-((x - m) * (x - m)) / (2 * s * s))
+/** Real Contec waveform (docs/contec data grafik.docx): packets of unsigned 8-bit samples per channel.
+ * The sampling rate and the amplitude scale are NOT known (vendor), so the trace is relative: each
+ * channel is auto-scaled and labelled "belum terkalibrasi". Never read it as mV or mmHg. */
 
-export type Shape = 'ecg' | 'ecg2' | 'ecgInv' | 'pleth' | 'abp' | 'resp'
+export type Packet = { channel: string; label: string; measured_at: string; data: string }
 
-const SHAPE: Record<Shape, (p: number) => number> = {
-  ecg: (p) => 0.12 * g(p, 0.15, 0.03) - 0.12 * g(p, 0.29, 0.008) + g(p, 0.31, 0.01) - 0.25 * g(p, 0.335, 0.01) + 0.25 * g(p, 0.6, 0.05),
-  ecg2: (p) => 0.08 * g(p, 0.15, 0.03) + 0.7 * g(p, 0.31, 0.012) - 0.15 * g(p, 0.34, 0.01) + 0.18 * g(p, 0.62, 0.06),
-  ecgInv: (p) => 0.1 * g(p, 0.15, 0.03) + 0.35 * g(p, 0.29, 0.01) - 0.9 * g(p, 0.32, 0.015) + 0.22 * g(p, 0.6, 0.06),
-  pleth: (p) => 0.9 * g(p, 0.25, 0.08) + 0.35 * g(p, 0.5, 0.07),
-  abp: (p) => (p < 0.12 ? p / 0.12 : Math.exp(-(p - 0.12) * 3.2)) * 0.95 + 0.12 * g(p, 0.35, 0.03),
-  resp: (p) => 0.5 + 0.5 * Math.sin(p * Math.PI * 2),
-}
-
-/** Channel list as in the prototype. `scale` is label only. */
-export const WAVES: { label: string; color: string; shape: Shape; scale: string }[] = [
-  { label: 'ECG1', color: '#2DD4BF', shape: 'ecg', scale: '1 mV' },
-  { label: 'ECG2', color: '#2DD4BF', shape: 'ecg', scale: '1 mV' },
-  { label: 'ECG3', color: '#2DD4BF', shape: 'ecg2', scale: '1 mV' },
-  { label: 'PLETH', color: '#38BDF8', shape: 'pleth', scale: 'auto' },
-  { label: 'RESP', color: '#F5B417', shape: 'resp', scale: 'x1' },
-  { label: 'CH9', color: '#F5B417', shape: 'ecgInv', scale: '1 mV' },
-  { label: 'CH10', color: '#F5B417', shape: 'ecg', scale: '1 mV' },
-  { label: 'CH11', color: '#F5B417', shape: 'ecg', scale: '1 mV' },
-  { label: 'CH12', color: '#F5B417', shape: 'ecg', scale: '1 mV' },
-  { label: 'CH13', color: '#F5B417', shape: 'ecg2', scale: '1 mV' },
-  { label: 'CH16', color: '#F5B417', shape: 'abp', scale: '0–200' },
-  { label: 'CH17', color: '#F5B417', shape: 'abp', scale: '0–200' },
-  { label: 'CH19', color: '#F5B417', shape: 'abp', scale: '0–200' },
-  { label: 'CH20', color: '#F5B417', shape: 'abp', scale: '0–200' },
+/** Channels shown: only those whose meaning is clear. ECG leads wait for the vendor. */
+export const CHANNELS: { code: string; label: string; color: string }[] = [
+  { code: '15', label: 'PLETH', color: '#38BDF8' },
+  { code: '14', label: 'RESP', color: '#F5B417' },
+  { code: '16', label: 'ABP1', color: '#F87171' },
+  { code: '17', label: 'ABP2', color: '#F87171' },
+  { code: '19', label: 'ABP3', color: '#F87171' },
+  { code: '20', label: 'ABP4', color: '#F87171' },
 ]
 
-/** Value 0..1-ish at time `tSec` for beat/breath rate `perMin`. RESP is slower than heart. */
-export function sample(shape: Shape, tSec: number, perMin: number): number {
-  const rate = shape === 'resp' ? 16 : perMin
-  const ph = (tSec * rate) / 60
-  return SHAPE[shape](ph - Math.floor(ph))
+/** Packets of one channel are drawn back to back. A packet that starts later than the previous one
+ * ended (by more than `GAP_S`) breaks the line instead of joining across missing data. */
+export const GAP_S = 2.5
+/** Seconds one packet is assumed to span. Rate is unknown: the doc saw ~1 packet per second. */
+export const PACKET_S = 1
+
+export type Trace = { samples: number[]; breaks: number[] } // breaks = indexes where a gap starts
+
+const bytes = (b64: string): number[] => Array.from(atob(b64), (c) => c.charCodeAt(0))
+
+/** Samples of one channel, oldest first, with the index of every gap. Pure: easy to test. */
+export function buildTrace(packets: Packet[], channel: string): Trace {
+  const own = packets.filter((p) => p.channel === channel).sort((a, b) => Date.parse(a.measured_at) - Date.parse(b.measured_at))
+  const samples: number[] = []
+  const breaks: number[] = []
+  let lastEnd = -Infinity
+  for (const p of own) {
+    const start = Date.parse(p.measured_at) / 1000
+    let data: number[]
+    try {
+      data = bytes(p.data)
+    } catch {
+      continue // not Base64: skip the packet, never draw garbage
+    }
+    if (samples.length && start - lastEnd > GAP_S) breaks.push(samples.length)
+    samples.push(...data)
+    lastEnd = start + PACKET_S
+  }
+  return { samples, breaks }
 }
 
-/** [min, max] of one beat of a shape, so each channel fills its card like the prototype. */
-export const RANGE: Record<Shape, [number, number]> = Object.fromEntries(
-  (Object.keys(SHAPE) as Shape[]).map((k) => {
-    const xs = Array.from({ length: 200 }, (_, i) => SHAPE[k](i / 200))
-    return [k, [Math.min(...xs), Math.max(...xs)]]
-  }),
-) as Record<Shape, [number, number]>
+/** [min, max] of the samples with a margin; flat or empty = a small band so a flat line is centred. */
+export function range(samples: number[]): [number, number] {
+  if (!samples.length) return [0, 1]
+  const lo = Math.min(...samples)
+  const hi = Math.max(...samples)
+  if (hi - lo < 4) return [lo - 2, hi + 2]
+  const m = (hi - lo) * 0.08
+  return [lo - m, hi + m]
+}

@@ -220,6 +220,8 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     routes['GET /v1/cases/c1/monitor-feed'] = () =>
       ok({ state: 'LINKED', stale_after_seconds: 300, session_id: 's1', session_started_at: at, monitors: [{ device: session.device, last_received_at: at, linked: true,
         values: [{ reading_id: 'r1', measure_code: 'SPO2', value: '96', unit: '%', measured_at: at, saved: null }] }] })
+    routes['GET /v1/cases/c1/monitor-waveforms'] = () =>
+      ok({ calibrated: false, device_id: session.device.id, packets: [{ channel: '15', label: 'Pleth', measured_at: at, data: btoa(String.fromCharCode(86, 85, 84, 80, 70)) }] })
     await openVitals()
     const live = await screen.findByRole('list', { name: 'Nilai terbaru monitor KPL-1-MON' })
     const tiles = within(live).getAllByRole('listitem')
@@ -229,6 +231,11 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     expect(within(await screen.findByRole('list', { name: 'Ringkasan vital' })).getAllByRole('listitem')[2]).toHaveTextContent(/96.*LIVE/)
     expect(screen.getByText(/Langsung dari monitor, belum tersimpan/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Simpan vital/ })).not.toBeInTheDocument()
+    // real waveform: only the channel that has data, labelled as not calibrated
+    expect(await screen.findByText('BELUM TERKALIBRASI')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Gelombang PLETH, 5 sampel, belum terkalibrasi' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /Gelombang RESP/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('SIMULASI')).not.toBeInTheDocument()
   })
 
   it('shows nothing from an unconfirmed monitor (no preview outside the Site Medic, AS-04)', async () => {

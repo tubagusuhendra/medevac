@@ -38,7 +38,7 @@ function useClock(): number {
 /**
  * Live Patient Monitor (SPEC A) for Alarm Center and Doctor: the confirmed monitor's latest values as
  * state tiles. Only the linked monitor is shown (no preview outside Site Medic, AS-04); the API
- * refuses Admin and Viewer. Waveform is SIMULATED (WaveformStrip). Not built, no data: secondary tiles, real waveform, monitor alarms.
+ * refuses Admin and Viewer. Waveform = real Pleth/RESP/ABP packets, uncalibrated (WaveformStrip). Not built: secondary tiles, ECG leads, monitor alarms.
  */
 export function LivePatientMonitor({ caseId }: { caseId: string }) {
   const id = useId()
@@ -123,7 +123,7 @@ export function LivePatientMonitor({ caseId }: { caseId: string }) {
             })}
           </ul>
           {linked && <VitalTrend caseId={caseId} values={linked.values} now={now} />}
-          {linked && <WaveformStrip hr={Number(display(['HR'], values)) || null} />}
+          {linked && <WaveformStrip caseId={caseId} />}
         </>
       )}
     </section>
