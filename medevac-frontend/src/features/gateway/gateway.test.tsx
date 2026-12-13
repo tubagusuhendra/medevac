@@ -16,6 +16,9 @@ const ok = (data: unknown) =>
   })
 const vessel = { vessel_id: 'v3', code: 'VSL-003', name: '[Kapal 3]', timezone: 'Asia/Jakarta', status: null, ips: [] }
 
+const monitor = { device_id: 'd1', external_id: 'CMS-7Q2281', model: 'CMS8000', vessel_id: 'v3', vessel_name: '[Kapal 3]', status: null, max_msg_per_min: null }
+const elsewhere = { ...monitor, device_id: 'd2', external_id: 'CMS-OTHER', vessel_id: 'v9', vessel_name: '[Kapal 9]' }
+
 let calls: { method: string; path: string; body: Record<string, unknown> | null }[]
 let routes: Record<string, (body: Record<string, unknown> | null) => Response>
 
@@ -25,6 +28,8 @@ beforeEach(() => {
     'POST /v1/auth/refresh': () => ok(admin),
     'GET /v1/gateway/vessels': () => ok([vessel]),
     'PUT /v1/gateway/vessels/v3': (b) => ok({ ...vessel, status: b!.status, ips: b!.ips }),
+    'GET /v1/gateway/devices': () => ok([monitor, elsewhere]),
+    'PUT /v1/gateway/devices/d1': (b) => ok({ ...monitor, ...b }),
     'GET /v1/gateway/review': () =>
       ok([
         { kind: 'ACCEPTED', received_at: '2026-12-11T06:14:03Z', device_external_id: 'CMS-7Q2281', source_event_id: 'MSG-1',
@@ -63,6 +68,19 @@ describe('integrasi perangkat (GATEWAY_CONTEC.md A3, A6)', () => {
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ status: 'ACTIVE', ips: ['203.0.113.45', '203.0.113.46'] }),
     )
+  })
+
+  it('vessel panel lists only its monitors and allows one with a switch (saved at once)', async () => {
+    window.history.pushState({}, '', '/gateway/vessels')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'VSL-003' }))
+    const sw = await screen.findByRole('switch', { name: /CMS-7Q2281/ })
+    expect(screen.queryByRole('switch', { name: /CMS-OTHER/ })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: 'Integrasi perangkat' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['Kapal & monitor', 'Kode parameter', 'Tinjauan data perangkat'])
+    await userEvent.click(sw)
+    await waitFor(() => expect(calls.find((c) => c.path === '/v1/gateway/devices/d1')?.body).toEqual({ status: 'ACTIVE', max_msg_per_min: 120 }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: /CMS-7Q2281/ })).toBeChecked())
+    expect(screen.getByText(/Kapal belum aktif di gateway/)).toBeInTheDocument()
   })
 
   it('review lists accepted and refused messages with counts, never vital values', async () => {

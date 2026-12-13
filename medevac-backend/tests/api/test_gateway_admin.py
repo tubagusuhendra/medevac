@@ -79,7 +79,7 @@ def test_admin_allows_and_blocks_monitor(client: TestClient, db: Session) -> Non
     s = monitor_on(db, gateway=False)
     rows = client.get("/v1/gateway/devices", headers=admin).json()["data"]
     row = next(x for x in rows if x["external_id"] == s["ext"])
-    assert row["status"] is None and row["vessel_name"] is not None
+    assert row["status"] is None and row["vessel_id"] is not None and row["vessel_name"] is not None
     r = client.put(f"/v1/gateway/devices/{s['dev']}", json={"status": "ACTIVE", "max_msg_per_min": 60},
                    headers=admin)  # fmt: skip
     assert (r.json()["data"]["status"], r.json()["data"]["max_msg_per_min"]) == ("ACTIVE", 60)

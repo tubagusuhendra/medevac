@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { z } from 'zod'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
-import type { FormValues, ResourceDef } from './types'
+import { ErrorNotice } from '../../components/ErrorNotice'
+import { useMasterList, useMasterWrites } from './api'
+import type { ExtraProps, FormValues, ResourceDef } from './types'
 
 /** Admin "Integrasi perangkat" (docs/specs/GATEWAY_CONTEC.md A3, A4): which vessel IPs and monitors
  * the Contec gateway accepts, and how Contec parameter codes map to measure codes. */
@@ -23,9 +26,96 @@ const ipList = (s: string) =>
     .filter(Boolean)
 const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
 
+/** Monitors placed on this vessel, each with its own gateway switch: one panel sets up a whole ship. */
+function VesselMonitors({ row }: ExtraProps<GatewayVesselRow>) {
+  const list = useMasterList(gatewayDevices)
+  const writes = useMasterWrites(gatewayDevices)
+  const [error, setError] = useState<unknown>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const mine = (list.data ?? []).filter((d) => d.vessel_id === row.vessel_id)
+  const save = async (d: GatewayDeviceRow, status: string, max: number) => {
+    setBusy(d.device_id)
+    setError(null)
+    try {
+      await writes.update.mutateAsync({ row: d, v: { status, max_msg_per_min: String(max) } })
+    } catch (e) {
+      setError(e)
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <section aria-labelledby="gw-mon-title" className="flex flex-col gap-3 border-t border-soft-line pt-4">
+      <h3 id="gw-mon-title" className="font-semibold">
+        Monitor di kapal ini
+      </h3>
+      <p className="text-xs text-label">
+        Gateway menerima kiriman bila kapal aktif <b>dan</b> monitornya diizinkan. Tersimpan langsung saat diubah. Pasang/lepas monitor di Master data → Perangkat.
+      </p>
+      {row.status !== 'ACTIVE' && mine.some((d) => d.status === 'ACTIVE') && (
+        <p role="note" className="rounded-lg bg-amber-bg px-3 py-2 text-sm text-amber-text">
+          Kapal belum aktif di gateway, jadi monitor di bawah belum bisa mengirim. Aktifkan kapal lalu simpan.
+        </p>
+      )}
+      {list.isPending && <p className="text-sm text-muted">Memuat monitor…</p>}
+      {!list.isPending && mine.length === 0 && <p className="text-sm text-muted">Belum ada monitor terpasang di kapal ini.</p>}
+      <ul className="flex flex-col divide-y divide-soft-line">
+        {mine.map((d) => (
+          <MonitorRow key={d.device_id} d={d} busy={busy === d.device_id} onSave={(st, max) => save(d, st, max)} />
+        ))}
+      </ul>
+      <ErrorNotice error={error} />
+    </section>
+  )
+}
+
+function MonitorRow({ d, busy, onSave }: { d: GatewayDeviceRow; busy: boolean; onSave: (status: string, max: number) => void }) {
+  const on = d.status === 'ACTIVE'
+  const saved = d.max_msg_per_min ?? 120
+  const [max, setMax] = useState(String(saved))
+  const n = Number(max)
+  const valid = /^\d+$/.test(max) && n >= 1 && n <= 600
+  const id = `gw-mon-${d.device_id}`
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+      <label htmlFor={id} className="flex min-w-0 flex-1 basis-48 cursor-pointer items-center gap-3">
+        <input
+          id={id}
+          type="checkbox"
+          role="switch"
+          className="size-4 shrink-0"
+          checked={on}
+          disabled={busy || !valid}
+          onChange={(e) => onSave(e.target.checked ? 'ACTIVE' : 'INACTIVE', valid ? n : saved)}
+        />
+        <span className="min-w-0">
+          <span className="block font-mono text-[13px] font-semibold">{d.external_id}</span>
+          <span className="block text-xs text-label">
+            {d.model} · {on ? 'Boleh mengirim' : d.status ? 'Diblokir' : 'Belum diizinkan'}
+          </span>
+        </span>
+      </label>
+      <label className="flex items-center gap-2 text-xs text-label">
+        Batas/menit
+        <input
+          type="text"
+          inputMode="numeric"
+          aria-label={`Batas pesan per menit ${d.external_id}`}
+          aria-invalid={!valid || undefined}
+          className="h-8 w-16 rounded-lg border border-input-line bg-white px-2 text-sm aria-invalid:border-danger"
+          value={max}
+          disabled={busy}
+          onChange={(e) => setMax(e.target.value)}
+          onBlur={() => valid && n !== saved && d.status && onSave(d.status, n)}
+        />
+      </label>
+    </li>
+  )
+}
+
 export const gatewayVessels: ResourceDef<GatewayVesselRow> = {
   slug: 'gateway-vessels',
-  menu: 'IP kapal',
+  menu: 'Kapal & monitor',
   noun: 'kapal',
   searchPlaceholder: 'Cari kode, nama, atau IP',
   canCreate: false,
@@ -34,6 +124,7 @@ export const gatewayVessels: ResourceDef<GatewayVesselRow> = {
     { label: 'Kode', cell: (r) => r.code },
     { label: 'Nama', cell: (r) => r.name },
     { label: 'IP publik', cell: (r) => (r.ips.length ? r.ips.join(', ') : '–') },
+    { label: 'Monitor diizinkan', cell: (r) => <MonitorCount vesselId={r.vessel_id} /> },
     { label: 'Zona waktu monitor', cell: (r) => r.timezone },
   ],
   fields: [
@@ -54,6 +145,7 @@ export const gatewayVessels: ResourceDef<GatewayVesselRow> = {
   code: (r) => r.code,
   isActive: (r) => r.status === 'ACTIVE',
   searchText: (r) => `${r.code} ${r.name} ${r.ips.join(' ')}`,
+  Extra: VesselMonitors,
   adapter: {
     list: () => unwrap(api.GET('/v1/gateway/vessels')),
     create: () => Promise.reject(new Error('Kapal ditambah di Master data → Kapal')),
@@ -67,6 +159,12 @@ export const gatewayVessels: ResourceDef<GatewayVesselRow> = {
   },
 }
 
+function MonitorCount({ vesselId }: { vesselId: string }) {
+  const mine = (useMasterList(gatewayDevices).data ?? []).filter((d) => d.vessel_id === vesselId)
+  return mine.length ? `${mine.filter((d) => d.status === 'ACTIVE').length} dari ${mine.length}` : '–'
+}
+
+/** Adapter for monitor rows; edited inside the vessel panel (VesselMonitors), not on its own tab. */
 export const gatewayDevices: ResourceDef<GatewayDeviceRow> = {
   slug: 'gateway-devices',
   menu: 'Monitor',

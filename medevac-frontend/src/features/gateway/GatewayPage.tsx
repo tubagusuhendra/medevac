@@ -3,14 +3,13 @@ import { Navigate, NavLink, useParams } from 'react-router-dom'
 import { api, unwrap } from '../../api/client'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { formatTime } from '../cases/labels'
-import { gatewayDevices, gatewayVessels, measureCodes } from '../master/gateway'
+import { gatewayVessels, measureCodes } from '../master/gateway'
 import { ResourceScreen, ScrollTabs, TAB } from '../master/MasterPage'
 
 const TITLE = 'Integrasi perangkat'
-const INTRO = 'Monitor Contec mengirim HL7 ke gateway MEDSA. Gateway hanya menerima dari IP kapal dan monitor yang aktif di sini.'
+const INTRO = 'Monitor Contec mengirim HL7 ke gateway MEDSA. Gateway hanya menerima dari kapal yang aktif (dengan IP publiknya) dan monitor yang diizinkan di kapal itu.'
 const TABS = [
-  { slug: 'vessels', label: 'IP kapal' },
-  { slug: 'devices', label: 'Monitor' },
+  { slug: 'vessels', label: 'Kapal & monitor' },
   { slug: 'codes', label: 'Kode parameter' },
   { slug: 'review', label: 'Tinjauan data perangkat' },
 ]
@@ -36,7 +35,6 @@ export function GatewayPage() {
   const { tab } = useParams()
   const screens: Record<string, () => React.ReactNode> = {
     vessels: () => <ResourceScreen def={gatewayVessels} title={TITLE} intro={INTRO} tabs={<Tabs />} />,
-    devices: () => <ResourceScreen def={gatewayDevices} title={TITLE} intro={INTRO} tabs={<Tabs />} />,
     codes: () => <ResourceScreen def={measureCodes} title={TITLE} intro={INTRO} tabs={<Tabs />} />,
     review: () => <Review />,
   }
@@ -72,7 +70,7 @@ function Review() {
             Tinjauan data perangkat
           </h2>
           <p className="text-sm text-label">
-            Kiriman terbaru dan yang ditolak gateway. Monitor tidak terdaftar: daftarkan di Master data → Perangkat lalu aktifkan di tab Monitor. Kode tak dikenal: tambahkan di tab Kode parameter.
+            Kiriman terbaru dan yang ditolak gateway. Monitor tidak terdaftar: daftarkan di Master data → Perangkat, pasang di kapal, lalu izinkan di tab Kapal & monitor. Kode tak dikenal: tambahkan di tab Kode parameter.
           </p>
         </div>
         <div className="px-5 pt-3">

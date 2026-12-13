@@ -3365,6 +3365,11 @@ export interface components {
             external_id: string;
             /** Model */
             model: string;
+            /**
+             * Vessel Id
+             * @description Kapal tempat monitor terpasang sekarang
+             */
+            vessel_id: string | null;
             /** Vessel Name */
             vessel_name: string | null;
             /**

@@ -66,6 +66,7 @@ class GatewayDeviceOut(BaseModel):
     device_id: uuid.UUID
     external_id: str = Field(description="Harus sama dengan MSH-4 yang dikirim monitor")
     model: str
+    vessel_id: uuid.UUID | None = Field(description="Kapal tempat monitor terpasang sekarang")
     vessel_name: str | None
     status: Status | None = Field(description="NULL = belum didaftarkan di gateway")
     max_msg_per_min: int | None
@@ -84,6 +85,7 @@ def _devices_out(db: DbDep, devices: list[Device]) -> list[GatewayDeviceOut]:
         gd = g.get(d.id)
         out.append(GatewayDeviceOut(
             device_id=d.id, external_id=d.external_id, model=d.model,
+            vessel_id=cur.vessel_id if cur else None,
             vessel_name=cur.vessel.name if cur else None,
             status=gd.status if gd else None,
             max_msg_per_min=gd.max_msg_per_min if gd else None,
