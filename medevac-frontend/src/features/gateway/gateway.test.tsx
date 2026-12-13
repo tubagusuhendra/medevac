@@ -136,8 +136,8 @@ describe('integrasi perangkat (GATEWAY_CONTEC.md A3, A6)', () => {
     render(<App />)
     const row = await screen.findByRole('row', { name: /bpm/ })
     await waitFor(() => expect(row).toHaveTextContent('Nadi (x/mnt)HR'))
-    await userEvent.click(within(row).getAllByRole('button')[0])
-    await userEvent.click(await screen.findByRole('button', { name: 'Hapus pemetaan' }))
+    await userEvent.click(within(row).getByRole('button', { name: /^Aksi/ })) // row menu "⋯", no need to open the panel
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Hapus pemetaan' }))
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Hapus pemetaan' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/v1/gateway/measure-codes/10')).toBe(true))
   })
