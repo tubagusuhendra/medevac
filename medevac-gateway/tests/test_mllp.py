@@ -84,6 +84,7 @@ def test_parse_contec_capture() -> None:
         ("1", "80", "bpm"),
         ("4", "327.67", "mV"),
     ]
+    assert [o.name for o in m.obx] == ["HR", "ST-1", "?"]
     other = parse(CONTEC.replace("173137.89", "173138.90"))
     assert other is not None and other.event_id != m.event_id  # next message is not a duplicate
     assert hl7_time(m.sent, WIB) == datetime(2026, 12, 12, 9, 31, 37, tzinfo=UTC)

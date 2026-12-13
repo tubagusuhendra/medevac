@@ -76,6 +76,7 @@ class Message:
     received_at: datetime
     readings: list[Reading]
     unmapped_codes: list[str]
+    unmapped: list[dict[str, str]]
     raw_ref: str | None
     raw_sha256: str | None
 
@@ -123,7 +124,8 @@ def ingest(db: Session, m: Message) -> Stored:
             source=m.source, device_id=device.id, source_event_id=m.source_event_id,
             gateway_id=m.gateway_id, sender_ip=m.sender_ip, hl7_version=m.hl7_version,
             sent_at=m.sent_at, received_at=m.received_at, clock_skew_seconds=skew,
-            unmapped_codes=m.unmapped_codes, raw_ref=m.raw_ref, raw_sha256=m.raw_sha256,
+            unmapped_codes=m.unmapped_codes, unmapped=m.unmapped, raw_ref=m.raw_ref,
+            raw_sha256=m.raw_sha256,
         )
         .on_conflict_do_nothing(index_elements=["device_id", "source_event_id"])
         .returning(IngestEvent.id)

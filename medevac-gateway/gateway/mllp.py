@@ -38,6 +38,7 @@ class Obx:
     unit: str  # OBX-6.1
     status: str  # OBX-11
     observed: str  # OBX-14
+    name: str = ""  # OBX-3.2, e.g. `HR`; shown to the admin for unmapped codes
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,15 @@ def parse(raw: str) -> Message | None:
     msh = fields(segs[0], 12)  # msh[n-1] = MSH-n, because MSH-1 is the separator itself
     obr = next((fields(s, 8) for s in segs if s.startswith("OBR" + fs)), [""] * 8)
     obx = tuple(
-        Obx(f[2].strip(), comp(f[3]), f[5].strip(), unit(f[6]), f[11].strip(), comp(f[14]))
+        Obx(
+            f[2].strip(),
+            comp(f[3]),
+            f[5].strip(),
+            unit(f[6]),
+            f[11].strip(),
+            comp(f[14]),
+            (f[3].split(cs) + [""])[1].strip(),
+        )
         for f in (fields(s, 15) for s in segs if s.startswith("OBX" + fs))
     )
     mtype = cs.join(msh[8].split(cs)[:2])

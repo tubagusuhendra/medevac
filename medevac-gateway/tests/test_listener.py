@@ -227,6 +227,9 @@ def test_gw09_unmapped_code_still_accepted(gw: Gateway, api: FakeApi) -> None:
     assert codes(lines) == ["AA"]
     gw.deliver_due()
     assert api.bodies[0]["unmapped_codes"] == ["99999-9"] and len(api.bodies[0]["readings"]) == 6
+    assert api.bodies[0]["unmapped"] == [
+        {"code": "99999-9", "name": "Unknown", "unit": "x", "type": "NM"}]  # fmt: skip
+    assert "value" not in api.bodies[0]["unmapped"][0]  # never vital values (rule 3)
 
 
 def test_gw10_clock_skew_flagged(gw: Gateway, caplog: pytest.LogCaptureFixture) -> None:

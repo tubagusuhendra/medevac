@@ -126,7 +126,10 @@ def test_measure_code_map_crud(client: TestClient, db: Session) -> None:
 
 def test_review_shows_metadata_and_rejections(client: TestClient, db: Session) -> None:
     s = monitor_on(db)
-    client.post("/v1/ingest/monitor", json=msg(s, unmapped_codes=["99999-9"]), headers=AUTH)
+    u = {"code": "99999-9", "name": "PVCs", "unit": "bpm", "type": "NM"}
+    body = msg(s, unmapped_codes=["99999-9"], unmapped=[u])
+    assert client.post("/v1/ingest/monitor", json=body, headers=AUTH).status_code == 200
+    client.post("/v1/ingest/monitor", json=msg(s, eid="MSG-OK"), headers=AUTH)
     rej: dict[str, Any] = {
         "gateway_id": "GW-01", "reason": "UNKNOWN_DEVICE", "device_external_id": "CMS-NEW",
         "source_event_id": "MSG-9", "sender_ip": "203.0.113.45", "vessel_code": "VSL-003",
@@ -138,7 +141,17 @@ def test_review_shows_metadata_and_rejections(client: TestClient, db: Session) -
     acc = next(i for i in items if i["device_external_id"] == s["ext"])
     assert (acc["kind"], acc["readings"], acc["unmapped_codes"]) == ("ACCEPTED", 2, ["99999-9"])
     assert "value" not in str(acc) and "112" not in str(acc.values())  # no vitals (rule 3)
+    assert acc["unmapped"] == [u]
     assert [i["kind"] for i in items if i["device_external_id"] == "CMS-NEW"] == ["UNKNOWN_DEVICE"]
+
+    def get(**params: str) -> tuple[list[str], int]:
+        r = client.get("/v1/gateway/review", params=params, headers=auth(db, "ADMIN")).json()
+        return sorted(i["source_event_id"] for i in r["data"]), r["meta"]["total"]
+
+    assert get(q=s["ext"].lower(), kind="ACCEPTED") == (["MSG-1", "MSG-OK"], 2)  # search accepted
+    assert get(q="99999", kind="UNMAPPED") == (["MSG-1"], 1)
+    assert get(q="cms-new") == (["MSG-9"], 1)
+    assert get(q=s["ext"], kind="REJECTED") == ([], 0)
 
 
 @pytest.mark.parametrize("role", ["ALARM_CENTER", "SITE_MEDIC", "DOCTOR", "VIEWER"])

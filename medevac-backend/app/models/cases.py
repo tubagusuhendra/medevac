@@ -415,6 +415,8 @@ class IngestEvent(Base):
     received_at: Mapped[datetime]
     clock_skew_seconds: Mapped[int | None]
     unmapped_codes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # [{code, name, unit, type}] from OBX-3/6/2; never values (rule 3)
+    unmapped: Mapped[list[dict[str, str]]] = mapped_column(JSONB, server_default=text("'[]'"))
     raw_ref: Mapped[str | None]
     raw_sha256: Mapped[str | None]
 

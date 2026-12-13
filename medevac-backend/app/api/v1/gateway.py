@@ -83,6 +83,15 @@ class ReadingIn(BaseModel):
     measured_at: AwareDatetime = Field(description="OBX-14, sudah UTC")
 
 
+class UnmappedIn(BaseModel):
+    """What the monitor sent for an unmapped OBX (no value), so the admin can map it."""
+
+    code: str = Field(max_length=100, examples=["10"], description="OBX-3.1")
+    name: str = Field("", max_length=100, examples=["PVCs"], description="OBX-3.2")
+    unit: str = Field("", max_length=40, examples=["bpm"], description="OBX-6")
+    type: str = Field("", max_length=10, examples=["NM"], description="OBX-2")
+
+
 class MonitorMessageIn(BaseModel):
     """One ORU^R01 the gateway accepted (spec "JSON dari gateway ke MEDSA")."""
 
@@ -100,6 +109,7 @@ class MonitorMessageIn(BaseModel):
     sent_at: AwareDatetime | None = None
     readings: list[ReadingIn] = Field(max_length=100)
     unmapped_codes: list[str] = Field(default_factory=list, max_length=100)
+    unmapped: list[UnmappedIn] = Field(default_factory=list, max_length=100)
     raw_ref: str | None = Field(None, max_length=300)
     raw_sha256: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
 
@@ -136,6 +146,7 @@ def ingest_monitor(body: MonitorMessageIn, db: DbDep) -> ApiResponse[MonitorStor
                 svc.Reading(r.measure_code, r.value, r.unit, r.measured_at) for r in body.readings
             ],
             unmapped_codes=body.unmapped_codes,
+            unmapped=[u.model_dump() for u in body.unmapped],
             raw_ref=body.raw_ref,
             raw_sha256=body.raw_sha256,
         ),  # fmt: skip

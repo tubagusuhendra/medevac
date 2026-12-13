@@ -10,8 +10,8 @@ const admin = {
   context: { scope_id: 's1', role_code: 'ADMIN', vessel_id: null, vessel_name: null },
   contexts: [],
 }
-const ok = (data: unknown) =>
-  new Response(JSON.stringify({ success: true, request_id: RID, data, meta: null, error: null }), {
+const ok = (data: unknown, meta: unknown = null) =>
+  new Response(JSON.stringify({ success: true, request_id: RID, data, meta, error: null }), {
     status: 200, headers: { 'content-type': 'application/json', 'x-request-id': RID },
   })
 const vessel = { vessel_id: 'v3', code: 'VSL-003', name: '[Kapal 3]', timezone: 'Asia/Jakarta', status: null, ips: [] }
@@ -19,7 +19,7 @@ const vessel = { vessel_id: 'v3', code: 'VSL-003', name: '[Kapal 3]', timezone: 
 const monitor = { device_id: 'd1', external_id: 'CMS-7Q2281', model: 'CMS8000', vessel_id: 'v3', vessel_name: '[Kapal 3]', status: null, max_msg_per_min: null }
 const elsewhere = { ...monitor, device_id: 'd2', external_id: 'CMS-OTHER', vessel_id: 'v9', vessel_name: '[Kapal 9]' }
 
-let calls: { method: string; path: string; body: Record<string, unknown> | null }[]
+let calls: { method: string; path: string; query: string; body: Record<string, unknown> | null }[]
 let routes: Record<string, (body: Record<string, unknown> | null) => Response>
 
 beforeEach(() => {
@@ -33,10 +33,11 @@ beforeEach(() => {
     'GET /v1/gateway/review': () =>
       ok([
         { kind: 'ACCEPTED', received_at: '2026-12-11T06:14:03Z', device_external_id: 'CMS-7Q2281', source_event_id: 'MSG-1',
-          sender_ip: '203.0.113.45', vessel_code: null, readings: 6, unmapped_codes: ['99999-9'], clock_skew_seconds: -1200 },
+          sender_ip: '203.0.113.45', vessel_code: null, readings: 6, unmapped_codes: ['1', '10'], clock_skew_seconds: -1200,
+          unmapped: [{ code: '1', name: '?', unit: '', type: 'ST' }, { code: '10', name: 'PVCs', unit: 'bpm', type: 'NM' }] },
         { kind: 'DEVICE_IP_MISMATCH', received_at: '2026-12-11T06:16:03Z', device_external_id: 'CMS-7Q2290', source_event_id: 'MSG-2',
-          sender_ip: '203.0.113.45', vessel_code: 'VSL-003', readings: null, unmapped_codes: [], clock_skew_seconds: null },
-      ]),
+          sender_ip: '203.0.113.45', vessel_code: 'VSL-003', readings: null, unmapped_codes: [], unmapped: [], clock_skew_seconds: null },
+      ], { next_cursor: null, limit: 200, total: 350 }),
   }
   vi.stubGlobal(
     'fetch',
@@ -44,7 +45,7 @@ beforeEach(() => {
       const url = new URL(req.url)
       const text = req.method === 'GET' ? '' : await req.clone().text()
       const body = text ? (JSON.parse(text) as Record<string, unknown>) : null
-      calls.push({ method: req.method, path: url.pathname, body })
+      calls.push({ method: req.method, path: url.pathname, query: url.search.slice(1), body })
       const route = routes[`${req.method} ${url.pathname}`]
       return route ? route(body) : ok([])
     }),
@@ -89,8 +90,26 @@ describe('integrasi perangkat (GATEWAY_CONTEC.md A3, A6)', () => {
     const table = await screen.findByRole('table', { name: 'Kiriman perangkat terbaru' })
     const accepted = await within(table).findByRole('row', { name: /CMS-7Q2281/ })
     expect(accepted).toHaveTextContent('Diterima')
-    expect(accepted).toHaveTextContent('99999-9')
+    expect(accepted).toHaveTextContent('2 kode')
     expect(accepted).toHaveTextContent('-20 menit · tidak sinkron')
     expect(within(table).getByRole('row', { name: /CMS-7Q2290/ })).toHaveTextContent('IP tidak cocok')
+    expect(screen.getByText('2 terbaru dari 350')).toBeInTheDocument()
+  })
+
+  it('review searches and filters on the server, and the detail maps an unknown code', async () => {
+    window.history.pushState({}, '', '/gateway/review')
+    render(<App />)
+    await screen.findByRole('table', { name: 'Kiriman perangkat terbaru' })
+    await userEvent.type(screen.getByRole('searchbox'), 'CONTEC1')
+    await userEvent.selectOptions(screen.getByLabelText('Hasil'), 'ACCEPTED')
+    await waitFor(() => expect(calls.some((c) => c.path === '/v1/gateway/review' && c.query === 'limit=200&q=CONTEC1&kind=ACCEPTED')).toBe(true))
+    const row = await screen.findByRole('row', { name: /CMS-7Q2281/ })
+    await userEvent.click(within(row).getAllByRole('button')[0])
+    const detail = within(await screen.findByRole('table', { name: 'Kode tak dikenal' }))
+    expect(detail.getByRole('row', { name: /PVCs/ })).toHaveTextContent('bpm')
+    expect(detail.queryByRole('link', { name: 'Petakan kode 1' })).not.toBeInTheDocument() // waveform (ST)
+    await userEvent.click(detail.getByRole('link', { name: 'Petakan kode 10' }))
+    expect(await screen.findByLabelText('Kode Contec (OBX-3)')).toHaveValue('10')
+    expect(screen.getByLabelText('Satuan')).toHaveValue('bpm')
   })
 })

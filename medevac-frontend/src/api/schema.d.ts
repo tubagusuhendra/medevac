@@ -1331,7 +1331,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tinjauan data perangkat: kiriman terbaru dan penolakan */
+        /**
+         * Tinjauan data perangkat: kiriman terbaru dan penolakan
+         * @description `meta.total` = all rows matching `q`/`kind`; `data` = the newest `limit` of them.
+         */
         get: operations["review_v1_gateway_review_get"];
         put?: never;
         post?: never;
@@ -4517,6 +4520,11 @@ export interface components {
             readings: number | null;
             /** Unmapped Codes */
             unmapped_codes: string[];
+            /**
+             * Unmapped
+             * @description Nama (OBX-3.2), satuan (OBX-6), tipe (OBX-2) per kode tak dikenal; tanpa nilai
+             */
+            unmapped: components["schemas"]["UnmappedOut"][];
             /** Clock Skew Seconds */
             clock_skew_seconds: number | null;
         };
@@ -4738,6 +4746,62 @@ export interface components {
             critical_p1: number;
             /** Evacuations Running */
             evacuations_running: number;
+        };
+        /**
+         * UnmappedIn
+         * @description What the monitor sent for an unmapped OBX (no value), so the admin can map it.
+         */
+        UnmappedIn: {
+            /**
+             * Code
+             * @description OBX-3.1
+             * @example 10
+             */
+            code: string;
+            /**
+             * Name
+             * @description OBX-3.2
+             * @default
+             * @example PVCs
+             */
+            name: string;
+            /**
+             * Unit
+             * @description OBX-6
+             * @default
+             * @example bpm
+             */
+            unit: string;
+            /**
+             * Type
+             * @description OBX-2
+             * @default
+             * @example NM
+             */
+            type: string;
+        };
+        /** UnmappedOut */
+        UnmappedOut: {
+            /**
+             * Code
+             * @example 10
+             */
+            code: string;
+            /**
+             * Name
+             * @example PVCs
+             */
+            name: string;
+            /**
+             * Unit
+             * @example bpm
+             */
+            unit: string;
+            /**
+             * Type
+             * @example NM
+             */
+            type: string;
         };
         /** UploaderOut */
         UploaderOut: {
@@ -5086,6 +5150,8 @@ export interface components {
             readings: components["schemas"]["ReadingIn"][];
             /** Unmapped Codes */
             unmapped_codes?: string[];
+            /** Unmapped */
+            unmapped?: components["schemas"]["UnmappedIn"][];
             /** Raw Ref */
             raw_ref?: string | null;
             /** Raw Sha256 */
@@ -8715,6 +8781,9 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description Monitor, ID pesan, IP, atau kode */
+                q?: string | null;
+                kind?: ("ACCEPTED" | "UNMAPPED" | "REJECTED") | null;
             };
             header?: never;
             path?: never;

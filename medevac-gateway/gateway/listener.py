@@ -139,6 +139,7 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
     fallback = hl7_time(m.obr_time, tz) or sent or received
     readings: list[dict[str, Any]] = []
     unmapped: list[str] = []
+    detail: dict[str, dict[str, str]] = {}  # code -> what the admin needs to map it (no values)
     for seq, o in enumerate(m.obx, 1):
         mapped = reg.codes.get(o.code)
         try:
@@ -151,7 +152,11 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
             or not value.is_finite()
             or (o.unit and o.unit != mapped[1])
         ):
-            unmapped.append(o.code or f"OBX-{seq}")
+            code = o.code or f"OBX-{seq}"
+            unmapped.append(code)
+            detail.setdefault(
+                code, {"code": code, "name": o.name, "unit": o.unit, "type": o.value_type}
+            )
             continue
         at = hl7_time(o.observed, tz) or fallback
         readings.append({
@@ -166,7 +171,8 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
         "source_event_id": row.source_event_id, "message_type": m.message_type,
         "hl7_version": m.version or None, "sent_at_device_local": m.sent or None,
         "sent_at": sent.isoformat() if sent else None, "readings": readings,
-        "unmapped_codes": sorted(set(unmapped)), "raw_ref": f"gw-queue/{row.id}",
+        "unmapped_codes": sorted(set(unmapped)), "unmapped": [detail[c] for c in sorted(detail)],
+        "raw_ref": f"gw-queue/{row.id}",
         "raw_sha256": row.sha256,
     }  # fmt: skip
 
