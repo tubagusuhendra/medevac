@@ -7,7 +7,7 @@ import { ErrorNotice } from '../../components/ErrorNotice'
 import { ResizableAside } from '../../components/ResizableAside'
 import { LIST_MIN, listPanelLayout, onRowClick, selectedRow, SIDE_PANEL_WIDTH, sidePanelFrame } from '../../lib/listPanel'
 import { formatTime } from '../cases/labels'
-import { gatewayVessels, measureCodes } from '../master/gateway'
+import { gatewayVessels, measureCodes, suggestMeasure } from '../master/gateway'
 import { ResourceScreen, ScrollTabs, TAB } from '../master/MasterPage'
 
 const TITLE = 'Integrasi perangkat'
@@ -38,8 +38,17 @@ function Tabs() {
 export function GatewayPage() {
   const { tab } = useParams()
   const [params] = useSearchParams()
-  // "Petakan" in the review opens the code form prefilled with what the monitor sent.
-  const codes = { ...measureCodes, empty: { ...measureCodes.empty, source_code: params.get('code') ?? '', unit: params.get('unit') ?? '' } }
+  // "Petakan" in the review opens the code form prefilled with what the monitor sent, plus a suggestion.
+  const sent = { code: params.get('code') ?? '', name: params.get('name') ?? '', unit: params.get('unit') ?? '' }
+  const codes = {
+    ...measureCodes,
+    empty: { source_code: sent.code, measure_code: suggestMeasure(sent.name), unit: sent.unit },
+    fields: measureCodes.fields.map((f) =>
+      f.name === 'source_code' && sent.code
+        ? { ...f, hint: `Dikirim monitor: nama "${sent.name || '–'}", satuan "${sent.unit || '–'}"` }
+        : f,
+    ),
+  }
   const screens: Record<string, () => React.ReactNode> = {
     vessels: () => <ResourceScreen def={gatewayVessels} title={TITLE} intro={INTRO} tabs={<Tabs />} />,
     codes: () => <ResourceScreen def={codes} title={TITLE} intro={INTRO} tabs={<Tabs />} />,
@@ -264,7 +273,7 @@ function Detail({ r, onClose }: { r: ReviewRow; onClose: () => void }) {
                     <td className="py-1.5 text-right">
                       {c.type !== 'ST' && c.type !== 'ED' && (
                         <Link
-                          to={`/gateway/codes?${new URLSearchParams({ item: 'new', code: c.code, unit: c.unit })}`}
+                          to={`/gateway/codes?${new URLSearchParams({ item: 'new', code: c.code, name: c.name, unit: c.unit })}`}
                           className="text-sm font-semibold whitespace-nowrap text-primary hover:underline"
                           aria-label={`Petakan kode ${c.code}`}
                         >

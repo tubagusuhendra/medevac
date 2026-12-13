@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { ErrorNotice } from '../../components/ErrorNotice'
-import { useMasterList, useMasterWrites } from './api'
+import { useMasterList, useMasterWrites, useOptions } from './api'
 import type { ExtraProps, FormValues, ResourceDef } from './types'
 
 /** Admin "Integrasi perangkat" (docs/specs/GATEWAY_CONTEC.md A3, A4): which vessel IPs and monitors
@@ -207,25 +207,56 @@ export const gatewayDevices: ResourceDef<GatewayDeviceRow> = {
   },
 }
 
+/** MEDSA measure as the dropdown shows it ("Nadi (x/mnt)") with the stored code, so list and form match. */
+function MeasureLabel({ code }: { code: string }) {
+  const label = useOptions('ref:MEASURE').options.find((o) => o.value === code)?.label
+  return (
+    <>
+      {label ?? code}
+      {label && <span className="ml-1.5 font-mono text-xs text-label">{code}</span>}
+    </>
+  )
+}
+
+/** Likely MEDSA measure for the name a monitor sends in OBX-3.2. Only unambiguous names; else ''.
+ * ponytail: guessed from common Contec/HL7 labels (only `HR` seen in a real capture); the admin
+ * still confirms. Replace with the vendor code list (spec open question 3) when it arrives. */
+export function suggestMeasure(name: string): string {
+  const n = name.trim().toUpperCase().replace(/[\s_-]+/g, '')
+  if (/^(HR|HEARTRATE|ECGHR)$/.test(n)) return 'HR'
+  if (/^SPO2$/.test(n)) return 'SPO2'
+  if (/^(RR|RESP|RESPRATE|AWRR)$/.test(n)) return 'RR'
+  if (/^(TEMP|TEMP1|T1)$/.test(n)) return 'TEMP'
+  if (/^(NIBPS|NIBPSYS|NBPS|SYS)$/.test(n)) return 'BP_SYS'
+  if (/^(NIBPD|NIBPDIA|NBPD|DIA)$/.test(n)) return 'BP_DIA'
+  return ''
+}
+
 export const measureCodes: ResourceDef<CodeMapRow> = {
   slug: 'measure-codes',
   menu: 'Kode parameter',
   noun: 'kode',
-  searchPlaceholder: 'Cari kode Contec atau kode ukur',
+  searchPlaceholder: 'Cari kode Contec atau parameter',
   statusLabels: ['Dipetakan', 'Belum dipetakan'],
   columns: [
     { label: 'Kode Contec (OBX-3)', cell: (r) => r.source_code },
-    { label: 'Kode ukur MEDSA', cell: (r) => r.measure_code },
+    { label: 'Parameter MEDSA', cell: (r) => <MeasureLabel code={r.measure_code} /> },
     { label: 'Satuan', cell: (r) => r.unit },
   ],
   fields: [
     { name: 'source_code', label: 'Kode Contec (OBX-3)', kind: 'text', immutable: true, hint: 'Dari dokumen HL7 resmi Contec, atau dari kolom "Kode tak dikenal" di Tinjauan' },
-    { name: 'measure_code', label: 'Kode ukur MEDSA', kind: 'select', options: 'ref:MEASURE' },
+    {
+      name: 'measure_code',
+      label: 'Parameter MEDSA',
+      kind: 'select',
+      options: 'ref:MEASURE',
+      hint: 'Pilih yang artinya sama dengan nama dari monitor. Tidak ada yang cocok (mis. ST-1, PVCs)? Jangan dipetakan; kode itu hanya tetap tercatat di Tinjauan.',
+    },
     { name: 'unit', label: 'Satuan', kind: 'text', hint: 'Harus sama dengan OBX-6 dari monitor, mis. /min, %, mmHg, Cel' },
   ],
   schema: z.object({
     source_code: z.string().trim().min(1, 'Isi kode Contec').max(40),
-    measure_code: z.string().min(1, 'Pilih kode ukur'),
+    measure_code: z.string().min(1, 'Pilih parameter MEDSA'),
     unit: z.string().trim().min(1, 'Isi satuan').max(40),
   }),
   empty: { source_code: '', measure_code: '', unit: '' },

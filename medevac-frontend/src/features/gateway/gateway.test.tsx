@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
+import { suggestMeasure } from '../master/gateway'
 
 const RID = '01a22bd7-96c9-7d50-ae68-058daff6b8a9'
 const admin = {
@@ -29,6 +30,8 @@ beforeEach(() => {
     'GET /v1/gateway/vessels': () => ok([vessel]),
     'PUT /v1/gateway/vessels/v3': (b) => ok({ ...vessel, status: b!.status, ips: b!.ips }),
     'GET /v1/gateway/devices': () => ok([monitor, elsewhere]),
+    'GET /v1/gateway/measure-codes': () => ok([{ source_code: '1', measure_code: 'HR', unit: 'bpm' }]),
+    'GET /v1/ref-codes': () => ok([{ code: 'HR', label: 'Nadi (x/mnt)' }, { code: 'SPO2', label: 'SpO2 (%)' }]),
     'PUT /v1/gateway/devices/d1': (b) => ok({ ...monitor, ...b }),
     'GET /v1/gateway/review': () =>
       ok([
@@ -111,5 +114,20 @@ describe('integrasi perangkat (GATEWAY_CONTEC.md A3, A6)', () => {
     await userEvent.click(detail.getByRole('link', { name: 'Petakan kode 10' }))
     expect(await screen.findByLabelText('Kode Contec (OBX-3)')).toHaveValue('10')
     expect(screen.getByLabelText('Satuan')).toHaveValue('bpm')
+    expect(screen.getByText('Dikirim monitor: nama "PVCs", satuan "bpm"')).toBeInTheDocument()
+    expect(screen.getByLabelText('Parameter MEDSA')).toHaveValue('') // PVCs: no MEDSA measure, not guessed
+  })
+
+  it('code list shows the measure by the same name as the dropdown', async () => {
+    window.history.pushState({}, '', '/gateway/codes')
+    render(<App />)
+    const row = await screen.findByRole('row', { name: /bpm/ })
+    await waitFor(() => expect(row).toHaveTextContent('Nadi (x/mnt)HR'))
+  })
+
+  it('suggests a MEDSA measure only for unambiguous monitor names', () => {
+    expect(['HR', 'SpO2', 'Resp', 'TEMP1', 'NIBP-S', 'NIBP_D', 'PVCs', 'ST-1', '?'].map(suggestMeasure)).toEqual([
+      'HR', 'SPO2', 'RR', 'TEMP', 'BP_SYS', 'BP_DIA', '', '', '',
+    ])
   })
 })
