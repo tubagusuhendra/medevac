@@ -345,7 +345,7 @@ class Gateway:
             except urllib.error.HTTPError as e:
                 if e.code == 422:  # the API refuses the content: retrying cannot help
                     self.store.failed(r.id, _err(e))
-                    event(logging.ERROR, "DELIVERY_REJECTED", error=_err(e),
+                    event(logging.ERROR, "DELIVERY_REJECTED", error=_err(e), **_api_error(e),
                           source_event_id=r.source_event_id, request_id=rid)  # fmt: skip
                 else:  # 401 (wrong token: alert), 5xx: keep in the queue
                     self._retry(r, e, rid)
@@ -372,6 +372,16 @@ class Gateway:
                 tried = 0
             await asyncio.sleep(0.2 if tried else 1.0)
 
+
+def _api_error(e: urllib.error.HTTPError) -> dict[str, Any]:
+    """API error code and the names of invalid fields: enough to act on a 422. Messages are left
+    out because they may echo the input (rule 5)."""
+    try:
+        err = json.loads(e.read())["error"]
+        fields = [str(d.get("field"))[:80] for d in err.get("details") or []][:10]
+        return {"api_code": str(err["code"])[:40], "fields": fields}
+    except Exception:
+        return {}
 
 def _err(e: Exception) -> str:
     """Exception type and HTTP status only: never a message body that may echo input (rule 5)."""

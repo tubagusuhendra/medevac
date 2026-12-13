@@ -131,3 +131,21 @@ def test_ack_ar_reason_without_err() -> None:
     segs = ack("AR", parse(SPEC), "ACK-3", "Perangkat tidak terdaftar untuk IP pengirim")
     lines = segs[1:-2].decode().strip("\r").split("\r")
     assert lines[1:] == ["MSA|AR|MSG-7Q2281-000184|Perangkat tidak terdaftar untuk IP pengirim"]
+
+
+def test_api_error_keeps_code_and_fields_not_messages() -> None:
+    import io
+    import json
+    import urllib.error
+
+    from gateway.listener import _api_error
+
+    detail = {"field": "body.readings.0.value", "message": "echo 112"}
+    body = {"error": {"code": "DEVICE_VESSEL_MISMATCH", "message": "echo 112", "details": [detail]}}
+
+    def http(raw: bytes) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError("u", 422, "x", {}, io.BytesIO(raw))  # type: ignore[arg-type]
+
+    assert _api_error(http(json.dumps(body).encode())) == {
+        "api_code": "DEVICE_VESSEL_MISMATCH", "fields": ["body.readings.0.value"]}  # fmt: skip
+    assert _api_error(http(b"<html>")) == {}
