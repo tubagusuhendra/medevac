@@ -30,6 +30,7 @@ from app.models.cases import (
     Case,
     CaseEvent,
     Encounter,
+    IngestEvent,
     MonitorReading,
     MonitorSession,
     MonitorWaveform,
@@ -754,9 +755,12 @@ def monitor_waveforms(
     since = datetime.now(UTC) - timedelta(seconds=seconds)
     rows = db.scalars(
         select(MonitorWaveform)
+        .outerjoin(IngestEvent, IngestEvent.id == MonitorWaveform.ingest_event_id)
         .where(MonitorWaveform.device_id == session.device_id, MonitorWaveform.measured_at >= since,
                MonitorWaveform.measured_at >= session.started_at.replace(microsecond=0))
-        .order_by(MonitorWaveform.measured_at, MonitorWaveform.channel)
+        # The monitor stamps whole seconds and sends a bit over one packet per second, so two can
+        # share a time: the gateway's receive time keeps the trace continuous.
+        .order_by(MonitorWaveform.measured_at, IngestEvent.received_at, MonitorWaveform.id)
     ).all()  # fmt: skip
     return session.device_id, [
         WaveformPacket(r.channel, r.label, r.measured_at, r.data) for r in rows

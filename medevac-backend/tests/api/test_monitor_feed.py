@@ -216,6 +216,12 @@ def test_waveforms_only_for_the_linked_monitor_and_purged_after_retention(
     assert [(p["channel"], base64.b64decode(p["data"])) for p in d["packets"]] == [
         ("15", bytes([86, 85, 84]))
     ]
+    # two packets with the same second (real monitor): they come back in the order they arrived
+    same = datetime.now(UTC).replace(microsecond=0) + timedelta(seconds=2)
+    wave(client, world, "W-2", same, bytes([10, 11]))
+    wave(client, world, "W-3", same, bytes([12, 13]))
+    d = client.get(url, headers=world["alarm"]).json()["data"]
+    assert [list(base64.b64decode(p["data"])) for p in d["packets"][-2:]] == [[10, 11], [12, 13]]
     for role in ("VIEWER", "ADMIN"):
         assert err(client.get(url, headers=auth(db, role, world["vessel"])))[0] == 403
     db.execute(text("UPDATE monitor_waveforms SET received_at = now() - interval '25 hours'"))
