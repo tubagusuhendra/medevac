@@ -136,6 +136,7 @@ def api_call(cfg: Settings, method: str, path: str, body: Any = None, rid: str |
 # Source: docs/contec data grafik.docx.
 # Only channels whose meaning is clear from the monitor's own names. ECG leads (codes 1, 2, 7, 9-13)
 # are left out until the vendor confirms which lead is which; they stay "tak dikenal" in the review.
+REPORT_EVERY_SEC = 60.0  # refused monitor: one review row + one raw sample per minute (MON-23)
 WAVEFORM_CODES = frozenset({"14", "15", "16", "17", "19", "20"})  # RESP, PLETH, ABP x4
 MAX_WAVE_BYTES = 4096
 
@@ -215,6 +216,9 @@ class Gateway:
         self.active = 0
         self.pending: set[asyncio.Future[None]] = set()
         self.sent: dict[str, collections.deque[float]] = collections.defaultdict(collections.deque)
+        # Refusals are reported once per (reason, monitor) per REPORT_EVERY_SEC, not per message:
+        # a monitor left sending after it was turned off must not fill gateway_rejections (MON-23).
+        self.reported: dict[tuple[str, str], float] = {}
         if self.cache.exists():
             self.reg = Registry.from_api(json.loads(self.cache.read_text()))
 
@@ -301,14 +305,16 @@ class Gateway:
         if not self._within_rate(m.device_id, device[2] if device else 120):  # B7, before storing
             event(logging.WARNING, "RATE_LIMITED", ack="AR", **base)
             return "AR", "Batas frekuensi pesan terlampaui"
-        if device is None:  # B5: raw kept locally (reprocess after registration), Admin told
-            await self._add(row, "UNKNOWN_DEVICE")
+        if device is None:  # B5: Admin told, one sample kept per minute (raw for vendor analysis)
+            if self._first_in_window("UNKNOWN_DEVICE", m.device_id):
+                await self._add(row, "UNKNOWN_DEVICE")
+                self._report("UNKNOWN_DEVICE", row)
             event(logging.WARNING, "UNKNOWN_DEVICE", ack="AR", **base)
-            self._report("UNKNOWN_DEVICE", row)
             return "AR", "Perangkat tidak terdaftar"
         if device[1] != vessel:  # B6
             event(logging.WARNING, "DEVICE_IP_MISMATCH", ack="AR", device_vessel=device[1], **base)
-            self._report("DEVICE_IP_MISMATCH", row)
+            if self._first_in_window("DEVICE_IP_MISMATCH", m.device_id):
+                self._report("DEVICE_IP_MISMATCH", row)
             return "AR", "Perangkat tidak terdaftar untuk IP pengirim"
         try:
             await self._add(row, "PENDING")  # B8: committed before the ACK
@@ -346,6 +352,16 @@ class Gateway:
 
     async def _add(self, row: Row, status: str) -> None:
         await asyncio.to_thread(self.store.add, row, status)
+
+    def _first_in_window(self, reason: str, device: str) -> bool:
+        """True for the first refusal of this kind from this monitor in REPORT_EVERY_SEC. Before:
+        every refused message stored its raw HL7 and added a gateway_rejections row (±86.400/day
+        for one forgotten monitor); the raw was never reprocessed. Now: one sample per minute."""
+        now = time.monotonic()
+        if now - self.reported.get((reason, device), -REPORT_EVERY_SEC) < REPORT_EVERY_SEC:
+            return False
+        self.reported[(reason, device)] = now
+        return True
 
     def _within_rate(self, device: str, per_min: int) -> bool:
         now, q = time.monotonic(), self.sent[device]

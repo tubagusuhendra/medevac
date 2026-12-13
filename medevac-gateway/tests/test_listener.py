@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -250,3 +251,29 @@ def test_queue_survives_restart(api: FakeApi, tmp_path: Path) -> None:
     g1.store.db.close()
     g2 = Gateway(settings(api, tmp_path), Store(str(tmp_path / "q.sqlite3")))  # registry from cache
     assert g2.reg is not None and g2.deliver_due() == 1 and len(api.bodies) == 1
+
+
+def test_forgotten_monitor_reports_once_per_minute_not_per_message(
+    gw: Gateway, api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MON-23: a monitor turned off in MEDSA but still sending. Every message is still refused
+    (AR), but only the first per minute is kept (raw sample) and reported; before, each message
+    added a queue row and a gateway_rejections row (±86.400/day). No sockets: runs on macOS too."""
+    from gateway.mllp import parse
+
+    clock = [1000.0]
+    monkeypatch.setattr("gateway.listener.time.monotonic", lambda: clock[0])
+
+    def decide(i: int) -> tuple[str, str]:
+        raw = (f"MSH|^~\\&|CMS8000|MON-OFF|||20261213141922||ORU^R01|M-{i}|P|2.3.1\r"
+               "OBX|1|NM|8867-4^HR^LN||80|/min|||||F\r")  # fmt: skip
+        return asyncio.run(gw._decide("c", "127.0.0.2", "VSL-001", raw, parse(raw)))
+
+    assert {decide(i) for i in range(30)} == {("AR", "Perangkat tidak terdaftar")}
+    clock[0] += 61
+    decide(30)
+    assert gw.store.count("UNKNOWN_DEVICE") == 2  # first of each minute, not 31
+    deadline = time.time() + 5  # reports are posted from a worker thread
+    while len(api.rejections) < 2 and time.time() < deadline:
+        time.sleep(0.05)
+    assert [r["source_event_id"] for r in api.rejections] == ["M-0", "M-30"]
