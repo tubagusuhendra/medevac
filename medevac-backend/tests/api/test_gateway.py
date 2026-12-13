@@ -25,7 +25,10 @@ def setup(db: Session) -> dict[str, Any]:
     return monitor_on(db)
 
 
-def test_registry(client: TestClient, setup: dict[str, Any]) -> None:
+def test_registry(client: TestClient, db: Session, setup: dict[str, Any]) -> None:
+    # No seeded map since 019: the registry carries whatever the admin mapped.
+    db.execute(text("INSERT INTO measure_code_map VALUES ('CONTEC_HL7', '24', 'BP_SYS', 'mmHg') "
+                    "ON CONFLICT DO NOTHING"))  # fmt: skip
     r = client.get("/v1/ingest/registry", headers=AUTH)
     assert r.status_code == 200
     d = r.json()["data"]
@@ -33,7 +36,7 @@ def test_registry(client: TestClient, setup: dict[str, Any]) -> None:
     assert vessel["timezone"] == "Asia/Jakarta" and len(vessel["allowed_public_ips"]) == 2
     assert {"device_external_id": setup["ext"], "model": "CMS8000", "vessel_code": setup["code"],
             "max_msg_per_min": 120} in d["devices"]  # fmt: skip
-    assert {"source": "CONTEC_HL7", "source_code": "8480-6", "measure_code": "BP_SYS",
+    assert {"source": "CONTEC_HL7", "source_code": "24", "measure_code": "BP_SYS",
             "unit": "mmHg"} in d["measure_codes"]  # fmt: skip
 
 

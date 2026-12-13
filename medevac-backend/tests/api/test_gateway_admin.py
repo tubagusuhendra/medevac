@@ -130,6 +130,17 @@ def test_measure_code_map_crud(client: TestClient, db: Session) -> None:
     )
 
 
+def test_real_contec_code_maps_to_hr_on_a_fresh_database(client: TestClient, db: Session) -> None:
+    """019: the LOINC example rows are gone, so HR is free for the code the monitor really sends."""
+    db.execute(text("INSERT INTO ref_codes (code_group, code, label, sort_order) VALUES "
+                    "('MEASURE', 'HR', 'Nadi', 1) ON CONFLICT DO NOTHING"))  # fmt: skip
+    loinc = db.execute(text("SELECT count(*) FROM measure_code_map WHERE source_code = '8867-4'"))
+    assert loinc.scalar() == 0
+    r = client.put("/v1/gateway/measure-codes/1", json={"measure_code": "HR", "unit": "bpm"},
+                   headers=auth(db, "ADMIN"))  # fmt: skip
+    assert r.status_code == 200, r.json()
+
+
 def test_review_shows_metadata_and_rejections(client: TestClient, db: Session) -> None:
     s = monitor_on(db)
     u = {"code": "99999-9", "name": "PVCs", "unit": "bpm", "type": "NM"}
