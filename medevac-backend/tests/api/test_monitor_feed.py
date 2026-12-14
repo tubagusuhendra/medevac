@@ -269,7 +269,7 @@ def test_waveforms_delivered_late_still_draw_and_report_the_delay(
     that packet, so the strip still has the last seconds, and the answer says when it arrived."""
     url = f"/v1/cases/{world['case']}/monitor-waveforms"
     confirm(client, world)
-    for i, age in enumerate((15, 14, 13)):
+    for i in range(3):
         at = datetime.now(UTC) + timedelta(seconds=1)
         wave(client, world, f"L-{i}", at, bytes([i]), rx=0)
     db.execute(text("UPDATE monitor_sessions SET started_at = now() - interval '1 minute'"))
