@@ -103,6 +103,7 @@ export function DataTransfer({ menu, title }: { menu: string; title: string }) {
         Export
       </button>
       <RowMenu
+        label="Import"
         name={`Import ${title}`}
         items={[
           {

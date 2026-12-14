@@ -385,7 +385,7 @@ describe('export / import', () => {
     import_id: 'i1', menu: 'referral-facilities', expires_at: '2026-12-14T08:00:00Z', has_errors: false, sheets: [report()], new_users: [], ...over,
   })
   const upload = async () => {
-    await userEvent.click(await screen.findByRole('button', { name: 'Aksi Import RS rujukan' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Unggah file…' }))
     const file = new File(['x'], 'rs.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
     await userEvent.upload(screen.getByLabelText('File impor RS rujukan'), file)
