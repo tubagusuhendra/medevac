@@ -189,6 +189,10 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
             )
             continue
         mapped = reg.codes.get(o.code)
+        # Contec "no value" = int16 max, scaled to the parameter: 32767 (NIBP/ABP after power-on,
+        # sensor off), 327.67 (ST). Not a reading and not an unknown code: drop it.
+        if o.value_type == "NM" and o.value.replace(".", "").lstrip("0") == "32767":
+            continue
         try:
             value = Decimal(o.value)
         except InvalidOperation:
