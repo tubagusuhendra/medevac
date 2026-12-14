@@ -232,7 +232,7 @@ def review(
     """Newest first: accepted messages (count of values, never the values) and gateway refusals.
     `q` matches monitor, message id, sender IP or unmapped code; `kind` = ACCEPTED, UNMAPPED
     (accepted with unknown codes) or REJECTED. Returns (newest `limit` rows, total matching)."""
-    like = f"%{q.strip()}%" if q and q.strip() else None
+    like = q.strip() if q and q.strip() else None  # MON-31: icontains escapes % and _
     n = (
         select(func.count())
         .where(MonitorReading.ingest_event_id == IngestEvent.id)
@@ -241,19 +241,20 @@ def review(
     acc_where = []
     if like:
         acc_where.append(or_(
-            Device.external_id.ilike(like), IngestEvent.source_event_id.ilike(like),
-            cast(IngestEvent.sender_ip, String).ilike(like),
-            func.array_to_string(IngestEvent.unmapped_codes, " ").ilike(like),
+            Device.external_id.icontains(like, autoescape=True),
+            IngestEvent.source_event_id.icontains(like, autoescape=True),
+            cast(IngestEvent.sender_ip, String).icontains(like, autoescape=True),
+            func.array_to_string(IngestEvent.unmapped_codes, " ").icontains(like, autoescape=True),
         ))  # fmt: skip
     if kind == "UNMAPPED":
         acc_where.append(func.cardinality(IngestEvent.unmapped_codes) > 0)
     rej_where = []
     if like:
         rej_where.append(or_(
-            GatewayRejection.device_external_id.ilike(like),
-            GatewayRejection.source_event_id.ilike(like),
-            cast(GatewayRejection.sender_ip, String).ilike(like),
-            GatewayRejection.vessel_code.ilike(like),
+            GatewayRejection.device_external_id.icontains(like, autoescape=True),
+            GatewayRejection.source_event_id.icontains(like, autoescape=True),
+            cast(GatewayRejection.sender_ip, String).icontains(like, autoescape=True),
+            GatewayRejection.vessel_code.icontains(like, autoescape=True),
         ))  # fmt: skip
     want_acc, want_rej = kind != "REJECTED", kind in (None, "REJECTED")
     items: list[ReviewItem] = []

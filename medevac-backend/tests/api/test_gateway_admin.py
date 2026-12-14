@@ -170,6 +170,7 @@ def test_review_shows_metadata_and_rejections(client: TestClient, db: Session) -
     assert get(q=s["ext"].lower(), kind="ACCEPTED") == (["MSG-1", "MSG-OK"], 2)  # search accepted
     assert get(q="99999", kind="UNMAPPED") == (["MSG-1"], 1)
     assert get(q="cms-new") == (["MSG-9"], 1)
+    assert get(q="%") == ([], 0)  # MON-31: wildcard is literal
     assert get(q=s["ext"], kind="REJECTED") == ([], 0)
 
 
