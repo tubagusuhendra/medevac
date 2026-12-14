@@ -224,3 +224,17 @@ def test_waveform_stored_dropped_outside_placement_and_read_back(
         "/v1/ingest/monitor", json=msg(setup, eid="MSG-BAD", waveforms=[bad]), headers=AUTH
     )
     assert err(r) == (422, "VALIDATION_ERROR")
+
+
+def test_skipped_note_not_repeated(client: TestClient, db: Session, setup: dict[str, Any]) -> None:
+    """MON-25: the same old reading repeated in the next message is noted only once."""
+    early = (NOW - timedelta(days=2)).isoformat()
+    for eid in ("MSG-R1", "MSG-R2"):
+        body = msg(setup, eid=eid)
+        body["readings"][1]["measured_at"] = early
+        assert client.post("/v1/ingest/monitor", json=body, headers=AUTH).status_code == 200
+    n = db.execute(
+        text("SELECT jsonb_array_length(unmapped) FROM ingest_events "
+             "WHERE source_event_id IN ('MSG-R1','MSG-R2') ORDER BY source_event_id")
+    ).scalars().all()  # fmt: skip
+    assert n == [1, 0]

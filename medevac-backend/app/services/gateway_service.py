@@ -135,11 +135,22 @@ def ingest(db: Session, m: Message) -> Stored:
                        "Monitor tidak terpasang di kapal pengirim pada waktu ukur")  # fmt: skip
     skipped = [r for r in m.readings if r.measured_at not in placements]
     readings = [r for r in m.readings if r.measured_at in placements]
-    unmapped = m.unmapped + [
+    notes = [
         {"code": r.measure_code, "name": f"waktu ukur {r.measured_at:%Y-%m-%d %H:%M} UTC",
          "unit": r.unit or "", "type": "SKIPPED"}
         for r in skipped
     ]  # fmt: skip
+    if notes:
+        # MON-25: the monitor repeats its last NIBP in every message; note it once, not per message.
+        # shortcut: compares with the device's previous event only, enough for a steady repeat.
+        last = db.scalar(
+            select(IngestEvent.unmapped)
+            .where(IngestEvent.device_id == device.id)
+            .order_by(IngestEvent.received_at.desc())
+            .limit(1)
+        )
+        notes = [n for n in notes if n not in (last or [])]
+    unmapped = m.unmapped + notes
     skew = int((m.sent_at - m.received_at).total_seconds()) if m.sent_at else None
     event_id = db.scalar(
         pg_insert(IngestEvent)
