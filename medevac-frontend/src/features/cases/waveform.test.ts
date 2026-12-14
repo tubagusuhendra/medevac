@@ -29,6 +29,24 @@ describe('buildTrace', () => {
   })
 })
 
+describe('gap detection (one packet per second)', () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 14, 1, 0, s)).toISOString()
+  const trace = (secs: number[]) => buildTrace(secs.map((s) => pkt('15', at(s), [1, 2, 3, 4])), '15')
+
+  it('does not break when nothing is lost, including two packets that share a second', () => {
+    expect(trace([0, 1, 2, 3]).breaks).toEqual([])
+    expect(trace([0, 1, 1, 2]).breaks).toEqual([]) // seen on the real monitor: same whole second twice
+  })
+  it('breaks as soon as one packet is lost (1 s of ECG at 256 Hz is never bridged)', () => {
+    expect(trace([0, 1, 3]).breaks).toEqual([8]) // second 2 missing
+    expect(trace([0, 1, 4]).breaks).toEqual([8]) // two missing: used to be drawn as continuous
+    expect(trace([0, 1, 12]).breaks).toEqual([8])
+  })
+  it('marks every gap, at the first sample after it', () => {
+    expect(trace([0, 1, 3, 4, 7]).breaks).toEqual([8, 16])
+  })
+})
+
 describe('range', () => {
   it('auto-scales with a margin and centres a flat line', () => {
     expect(range([])).toEqual([0, 1])

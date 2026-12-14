@@ -17,11 +17,15 @@ export const CHANNELS: { code: string; label: string; color: string; confirmed: 
   ...['1', '2', '7', '9', '10', '11', '12', '13'].map((code) => ({ code, label: `CH${code}`, color: '#2DD4BF', confirmed: false })),
 ]
 
-/** Packets of one channel are drawn back to back. A packet that starts later than the previous one
- * ended (by more than `GAP_S`) breaks the line instead of joining across missing data. */
-export const GAP_S = 2.5
-/** Seconds one packet is assumed to span. Rate is unknown: the doc saw ~1 packet per second. */
+/** One packet per second per channel (measured on staging: mean and median spacing 1,00 s on all 14
+ * channels). The monitor stamps whole seconds and sometimes sends two packets with the same second, so
+ * the spacing between two consecutive packets is 0 or 1 s when nothing is lost. */
 export const PACKET_S = 1
+/** A start-to-start spacing above this means at least one packet is missing: the line breaks instead of
+ * joining across data that never arrived. 1,5 s tolerates timestamp rounding, not a lost packet. Before
+ * this was 2,5 s measured from the END of the previous packet (3,5 s start to start), so up to two
+ * lost packets (2 s of ECG) were drawn as if continuous. */
+export const GAP_S = 1.5
 
 export type Trace = { samples: number[]; breaks: number[] } // breaks = indexes where a gap starts
 
@@ -33,7 +37,7 @@ export function buildTrace(packets: Packet[], channel: string): Trace {
   const own = packets.filter((p) => p.channel === channel).sort((a, b) => Date.parse(a.measured_at) - Date.parse(b.measured_at))
   const samples: number[] = []
   const breaks: number[] = []
-  let lastEnd = -Infinity
+  let lastStart = -Infinity
   for (const p of own) {
     const start = Date.parse(p.measured_at) / 1000
     let data: number[]
@@ -42,9 +46,9 @@ export function buildTrace(packets: Packet[], channel: string): Trace {
     } catch {
       continue // not Base64: skip the packet, never draw garbage
     }
-    if (samples.length && start - lastEnd > GAP_S) breaks.push(samples.length)
+    if (samples.length && start - lastStart > GAP_S) breaks.push(samples.length)
     samples.push(...data)
-    lastEnd = start + PACKET_S
+    lastStart = start
   }
   return { samples, breaks }
 }
