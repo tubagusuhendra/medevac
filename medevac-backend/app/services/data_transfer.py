@@ -875,8 +875,6 @@ MENUS: dict[str, list[Sheet]] = {
                 "status": "ACTIVE, INACTIVE",
             },
         ),
-    ],
-    "gateway-devices": [
         Sheet(
             "gateway_devices",
             ("vendor", "external_id", "status", "max_msg_per_min"),
