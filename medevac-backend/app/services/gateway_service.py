@@ -186,10 +186,12 @@ def ingest(db: Session, m: Message) -> Stored:
         stored = len(db.execute(stmt.returning(MonitorReading.id)).all())
     if m.waveforms:
         # Packets outside the monitor's placement are dropped like readings (no note: bulk data).
-        fits = [
-            w for w in m.waveforms
-            if (pl := _placement(db, device.id, w.measured_at)) and pl[1] == m.vessel_code
-        ]  # fmt: skip
+        # One lookup per distinct measured_at: all 14 channels of a message share the same second.
+        on_vessel: dict[datetime, bool] = {}
+        for at in {w.measured_at for w in m.waveforms}:
+            pl = _placement(db, device.id, at)
+            on_vessel[at] = pl is not None and pl[1] == m.vessel_code
+        fits = [w for w in m.waveforms if on_vessel[w.measured_at]]
         if fits:
             db.execute(
                 pg_insert(MonitorWaveform)

@@ -47,6 +47,10 @@ class FakeApi:
         self.bodies: list[dict[str, Any]] = []
         self.rejections: list[dict[str, Any]] = []
         self.status = 200
+        self.delay = 0.0  # seconds the API takes per POST
+        self.fail_every = 0  # n > 0: every n-th POST is refused with 422
+        self.seen = 0
+        self.lock = threading.Lock()
         api = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -69,11 +73,19 @@ class FakeApi:
                 if self.path == "/v1/ingest/rejections":
                     api.rejections.append(body)
                     return self._reply(200, {"data": {"status": "accepted"}})
+                time.sleep(api.delay)
+                if api.fail_every:
+                    with api.lock:
+                        api.seen += 1
+                        refuse = api.seen % api.fail_every == 0
+                    if refuse:
+                        return self._reply(422)
                 if api.status != 200:
                     return self._reply(api.status)
-                dup = any(b["source_event_id"] == body["source_event_id"] for b in api.bodies)
-                if not dup:
-                    api.bodies.append(body)
+                with api.lock:
+                    dup = any(b["source_event_id"] == body["source_event_id"] for b in api.bodies)
+                    if not dup:
+                        api.bodies.append(body)
                 self._reply(200, {"data": {"duplicate": dup}})
 
             def log_message(self, *a: Any) -> None:
@@ -321,3 +333,22 @@ def test_archive_prune_keeps_everything_that_is_not_delivered(gw: Gateway, tmp_p
 def test_archive_hours_cannot_be_zero(api: FakeApi, tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         settings(api, tmp_path, archive_hours=0)
+
+
+def test_delivery_runs_several_messages_at_once(gw: Gateway, api: FakeApi) -> None:
+    """A slow API must not cap delivery at one message at a time (the live screens fall behind)."""
+    run(gw, ("127.0.0.2", ["--device", "MON-1", "--count", "8", "--every", "0"]))
+    api.delay = 0.2
+    t = time.perf_counter()
+    assert gw.deliver_due() == 8
+    took = time.perf_counter() - t
+    assert gw.store.count("DELIVERED") == 8 and len(api.bodies) == 8
+    assert took < 8 * 0.2 * 0.6, f"serial would be 1.6 s, took {took:.2f} s"
+
+
+def test_delivery_one_failure_does_not_hold_back_the_rest(gw: Gateway, api: FakeApi) -> None:
+    run(gw, ("127.0.0.2", ["--device", "MON-1", "--count", "4", "--every", "0"]))
+    api.fail_every = 2  # the API refuses every second message (422)
+    gw.deliver_due()
+    assert (gw.store.count("DELIVERED"), gw.store.count("FAILED")) == (2, 2)
+    assert len(api.bodies) == 2
