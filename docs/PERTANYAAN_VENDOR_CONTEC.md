@@ -61,11 +61,22 @@ di MEDSA setelah dijawab.
 
 ### A. Gelombang (paling mendesak)
 
-**1. Laju sampel tiap kanal gelombang (Hz).**
+**1. Laju sampel tiap kanal gelombang (Hz): mohon konfirmasi dugaan kami.**
 Satu paket per detik berisi 256 byte (Pleth, kanal 1, 2, 7, 9 sampai 13) dan 128 byte (RESP, ABP).
-Apakah artinya 256 sampel per detik dan 128 sampel per detik?
-*Penting:* tanpa ini kami tidak tahu skala waktu gelombang. Tampilan sekarang diberi label
-"BELUM TERKALIBRASI". *Berubah:* label hilang dan sumbu waktu dapat dibaca.
+Dugaan kami: **256 sampel per detik** untuk Pleth dan kanal EKG, **128 sampel per detik** untuk RESP
+dan ABP, satu byte per sampel.
+
+Dasar dugaan (dari data monitor uji, yang menampilkan HR 80 bpm dan RR 20 rpm konstan):
+- Pleth: puncak denyut berjarak 193, 191, 193 sampel. Pada 256 Hz itu 0,75 detik = **80 bpm**, sama
+  dengan HR di layar. Pada 128 Hz hasilnya 40 bpm, tidak cocok.
+- Kanal 12: garis dasar datar dengan puncak tajam setinggi 60 satuan tiap 192 sampel (256 Hz = 80 bpm),
+  bentuk khas kompleks QRS, dengan irama yang sama dengan Pleth.
+- RESP: satu siklus napas (naik, puncak, turun) = 384 sampel = 3,0 detik pada 128 Hz = **20 rpm**, sama
+  dengan RR di layar.
+
+*Penting:* hitungan ini hanya kuat karena nilai monitor uji konstan, dan belum kami uji pada pasien
+dengan HR yang berubah. Mohon konfirmasi laju sampel resmi per kanal.
+*Berubah:* label "BELUM TERKALIBRASI" hilang untuk sumbu waktu dan gelombang dapat dibaca terhadap detik.
 
 **2. Skala amplitudo tiap kanal.**
 Satu angka byte (0 sampai 255) sama dengan berapa mV (EKG), berapa mmHg (ABP), dan apakah ada offset
@@ -76,22 +87,32 @@ atau titik nol? Apakah Pleth dan RESP hanya relatif (tanpa satuan)?
 Kanal mana yang EKG lead I, II, III, aVR, aVL, aVF, V, dan seterusnya? Mengapa namanya tampil
 `?`, `?2`, `?3`, dan seterusnya, dan apakah bisa dikirim nama sebenarnya? Apakah kanal ini berubah
 isi bila elektroda atau mode EKG diganti?
+Yang kami lihat: kanal 12 (dan kanal serupa) memiliki garis dasar datar dengan puncak tajam (bentuk QRS)
+yang beririsan dengan irama HR, jadi kami menduga ini kanal EKG. Kami **tidak** tahu leadnya.
 *Penting:* menamai lead yang salah menyesatkan pembacaan klinis, jadi MEDSA menampilkan kanal ini
-sebagai `CH1`, `CH2`, dan seterusnya dengan tanda "belum dikonfirmasi".
+sebagai `CH1`, `CH2`, dan seterusnya dengan tanda "belum dikonfirmasi". Cukup sebutkan nama lead per kode.
 
 **4. Kanal ABP 16, 17, 19, 20.**
-Pada sampel yang kami lihat, kanal 16, 19, dan 20 isinya sama persis, dan kanal 17 berada pada rentang
-yang sama. Apakah ini satu sinyal tekanan arteri yang dikirim ke beberapa kanal, atau empat transduser
-berbeda? Apa arti keempat kode itu?
+Pada sampel yang kami lihat, kanal 16, 19, dan 20 berisi deretan byte yang sama persis dalam satu detik,
+dan kanal 17 berada pada rentang nilai yang sama (sekitar 81 sampai 120) dengan bentuk yang sedikit
+berbeda. Apakah ini satu sinyal tekanan arteri yang dikirim ke beberapa kanal (misalnya karena monitor
+uji dalam mode demo), atau empat transduser berbeda? Apa arti keempat kode itu?
 
 **5. Arti `OBX-7` (kolom rentang acuan).**
 Pada contoh pesan yang kami pakai untuk uji, baris gelombang membawa `OBX-7` berbentuk `51^4` dan
 baris angka membawa `120^50`. Apa arti dua angka itu pada baris gelombang dan pada baris angka
 (batas alarm, rentang tampilan, skala, penguatan, baseline, atau hal lain)?
 
-**6. Apakah ada paket gelombang yang bisa terlewat atau diulang?**
-Kadang dua paket satu kanal membawa cap waktu detik yang sama. Apakah ada nomor urut paket, dan
-bagaimana cara menyambung paket tanpa celah atau tumpang tindih?
+**6. Urutan dan kehilangan paket gelombang.**
+Cap waktu paket (`OBX-14`) hanya sampai detik, dan monitor mengirim sedikit lebih dari satu paket per
+detik, sehingga dua paket satu kanal kadang membawa detik yang sama. Kami mengurutkannya dengan waktu
+terima di server, dan pada data uji sambungan antar paket mulus (selisih nilai di sambungan 0 sampai 6
+dari rentang 0 sampai 255, sedangkan urutan yang salah memberi selisih 47 sampai 102).
+Pertanyaan: (a) apakah ada nomor urut paket atau penanda lain yang menyatakan paket mana mengikuti
+paket mana; (b) apakah paket dijamin tanpa celah dan tanpa tumpang tindih bila koneksi tidak putus;
+(c) bila satu paket hilang, apakah sampel berikutnya kembali menyambung dari kondisi sebelumnya, atau
+ada titik awal baru? *Penting:* kami memutus garis gambar bila satu paket tidak datang, dan ingin
+memastikan itu perilaku yang benar.
 
 ### B. Angka vital dan kode parameter
 
