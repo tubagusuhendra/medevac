@@ -285,7 +285,9 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
           <p className={`border-t border-line-soft px-3.5 py-3 text-[11px] text-label ${collapsed ? 'md:px-0 md:text-center' : ''}`}>v0.1 · MEDSA</p>
         </nav>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+        {/* relative: absolute children (sr-only file inputs, labels) stay inside this scroller; without it
+            they are placed against the window and stretch the page below the footer. */}
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
           {/* Frozen while the page scrolls (web reference). Sticky panels below use top-24 to clear it. */}
           {/* One row, fixed h-18 = logo block height, so both bottom borders are one line at every width. */}
           <header className="sticky top-0 z-20 flex h-18 shrink-0 items-center gap-3 border-b border-line-soft bg-white px-4 md:gap-4.5 md:px-5">
