@@ -5196,6 +5196,11 @@ export interface components {
              * @description Monitor tertaut ke pasien; null = belum ada sesi
              */
             device_id: string | null;
+            /**
+             * Last Received At
+             * @description Paket terbaru tiba di server; null = tidak ada paket baru
+             */
+            last_received_at: string | null;
             /** Packets */
             packets: components["schemas"]["WaveformPacketOut"][];
         };
