@@ -166,7 +166,7 @@ CLAUDE.md aturan 10: catatan yang sudah dikirim tidak boleh diubah; koreksi lewa
 
 - Bila diputuskan ikut web: hapus kartu snapshot vital manual di AC tab Assessment dan Doctor tab Vital Sign & EKG; sisakan `DeviceTodo`.
 
-### P1.14 Export / import master data — Siap (Q9–Q13 diputuskan) · **wajib sebelum go-live produksi**
+### P1.14 Export / import master data — **Selesai** (branch `feat/data-export-import`; semua menu admin termasuk Integrasi perangkat; belum: riwayat impor di UI (API `GET .../history` sudah ada))
 
 Spec: `docs/specs/DATA_EXPORT_IMPORT.md` (requirement EXP-xx, IMP-xx, IE-xx).
 - **Per menu**: tombol Export dan Import (+ Unduh template) di header setiap layar master (Kode operasional, Kapal, RS rujukan, Operator aset, Aset evakuasi, Perangkat, Pengguna, Jadwal dokter). Satu file `.xlsx` = satu menu beserta sheet anaknya (mis. kapal + kontak). Kunci alami, bukan UUID. Audit `EXPORT_MASTER`.
