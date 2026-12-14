@@ -75,7 +75,7 @@ const initials = (name: string) =>
 const roleCaption = (role: string) => (role === 'DOCTOR' ? 'Dokter MEDSA' : roleLabel(role))
 
 /** User chip top right (§6.8): opens a menu with the role and "Keluar". Escape or outside click closes it. */
-function ProfileMenu({ name, initial, caption, onSwitch, onLogout }: { name: string; initial: string; caption: string; onSwitch?: () => void; onLogout: () => void }) {
+function ProfileMenu({ name, initial, caption, onSwitch, onPassword, onLogout }: { name: string; initial: string; caption: string; onSwitch?: () => void; onPassword: () => void; onLogout: () => void }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -118,6 +118,9 @@ function ProfileMenu({ name, initial, caption, onSwitch, onLogout }: { name: str
               Ganti peran
             </button>
           )}
+          <button type="button" role="menuitem" onClick={() => (setOpen(false), onPassword())} className={item}>
+            Ganti password
+          </button>
           <button type="button" role="menuitem" onClick={() => (setOpen(false), onLogout())} className={`${item} text-red-text`}>
             Keluar
           </button>
@@ -321,6 +324,7 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
               initial={initial}
               caption={`${roleCaption(ctx.role_code)} · ${ctx.vessel_name ?? 'semua kapal'}`}
               onSwitch={canSwitch ? () => navigate('/select-context') : undefined}
+              onPassword={() => navigate('/change-password')}
               onLogout={() => logout().then(() => navigate('/login', { replace: true }))}
             />
           </header>

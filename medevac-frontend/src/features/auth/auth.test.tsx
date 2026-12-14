@@ -49,6 +49,29 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('login flow', () => {
+  it('imported account must change its default password first, then enters the app', async () => {
+    const first = session([ctx('ALARM_CENTER', null)])
+    routes['/v1/auth/login'] = () => ok({ ...first, user: { ...first.user, must_change_password: true } })
+    routes['/v1/auth/password'] = () => ok(first)
+    render(<App />)
+    await userEvent.type(await screen.findByLabelText('Username'), 'alarm1')
+    await userEvent.type(screen.getByLabelText('Password'), 'awal-dari-admin')
+    await userEvent.click(screen.getByRole('button', { name: 'Masuk' }))
+    expect(await screen.findByRole('heading', { name: 'Ganti password' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Alarm Center' })).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Password sekarang'), 'awal-dari-admin')
+    await userEvent.type(screen.getByLabelText('Password baru'), 'sandi-baru-123')
+    await userEvent.type(screen.getByLabelText('Ulangi password baru'), 'sandi-lain-123')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan password' }))
+    expect(await screen.findByText('Tidak sama dengan password baru')).toBeInTheDocument()
+    await userEvent.clear(screen.getByLabelText('Ulangi password baru'))
+    await userEvent.type(screen.getByLabelText('Ulangi password baru'), 'sandi-baru-123')
+    await userEvent.click(screen.getByRole('button', { name: 'Simpan password' }))
+    expect(await screen.findByRole('link', { name: 'Alarm Center' })).toBeInTheDocument()
+    const sent = calls.find((c) => new URL(c.url).pathname === '/v1/auth/password')
+    expect(await sent?.clone().json()).toEqual({ old_password: 'awal-dari-admin', new_password: 'sandi-baru-123' })
+  })
+
   it('single context goes straight to the app', async () => {
     routes['/v1/auth/login'] = () => ok(session([ctx('ALARM_CENTER', null)]))
     render(<App />)
