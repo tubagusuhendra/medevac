@@ -45,8 +45,11 @@ def registry(db: Session, now: datetime) -> Registry:
         .join(GatewayDevice, GatewayDevice.device_id == Device.id)
         .join(DeviceAssignment, DeviceAssignment.device_id == Device.id)
         .join(Vessel, Vessel.id == DeviceAssignment.vessel_id)
+        .join(GatewayVessel, GatewayVessel.vessel_id == Vessel.id)
         .where(
             GatewayDevice.status == "ACTIVE",
+            GatewayVessel.status == "ACTIVE",  # MON-24: nothing from an inactive vessel, any mode
+            Vessel.active.is_(True),
             DeviceAssignment.installed_at <= now,
             DeviceAssignment.removed_at.is_(None) | (DeviceAssignment.removed_at > now),
         )

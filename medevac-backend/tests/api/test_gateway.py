@@ -50,6 +50,16 @@ def test_registry_hides_inactive(client: TestClient, db: Session, setup: dict[st
     assert setup["ext"] not in {x["device_external_id"] for x in d["devices"]}
 
 
+def test_registry_hides_monitor_of_inactive_vessel(
+    client: TestClient, db: Session, setup: dict[str, Any]
+) -> None:
+    """MON-24: an ACTIVE monitor on an INACTIVE vessel is not served (INGEST_TRUST_DEVICE_ID)."""
+    db.execute(text("UPDATE gateway_vessels SET status = 'INACTIVE' WHERE vessel_id = :v"),
+               {"v": setup["vessel"]})  # fmt: skip
+    d = client.get("/v1/ingest/registry", headers=AUTH).json()["data"]
+    assert setup["ext"] not in {x["device_external_id"] for x in d["devices"]}
+
+
 def test_ingest_and_resend(client: TestClient, db: Session, setup: dict[str, Any]) -> None:
     r1 = client.post("/v1/ingest/monitor", json=msg(setup), headers=AUTH)
     assert r1.status_code == 200, r1.json()
