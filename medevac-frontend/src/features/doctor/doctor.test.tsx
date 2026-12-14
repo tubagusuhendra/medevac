@@ -238,9 +238,10 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     expect(await screen.findByText('BELUM TERKALIBRASI')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Gelombang PLETH, 5 sampel, belum terkalibrasi' })).toBeInTheDocument()
     expect(screen.queryByRole('img', { name: /Gelombang RESP/ })).not.toBeInTheDocument()
-    // an unconfirmed channel is folded away and never named as an ECG lead
-    expect(screen.getByText(/1 kanal lain, belum diberi nama/)).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'Gelombang CH7 · belum dikonfirmasi, 3 sampel, belum terkalibrasi' })).toBeInTheDocument()
+    // an unconfirmed channel is drawn like the others (visible, no click), labelled CHn, never an ECG lead name
+    expect(screen.getByRole('img', { name: 'Gelombang CH7 · belum dikonfirmasi, 3 sampel, belum terkalibrasi' })).toBeVisible()
+    expect(screen.getByText(/1 kanal berlabel CH belum diberi nama oleh vendor/)).toBeInTheDocument()
+    expect(document.querySelector('details')).toBeNull() // nothing folded away
     expect(screen.queryByText(/EKG II|ECG II|Lead II/i)).not.toBeInTheDocument()
     expect(screen.queryByText('SIMULASI')).not.toBeInTheDocument()
   })
