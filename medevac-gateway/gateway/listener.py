@@ -23,13 +23,13 @@ import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from gateway.mllp import FrameTooLarge, Message, ack, hl7_time, parse, problem, read_frame
@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     # sender IP is resolved by the registered MSH-4 instead of being closed. Keep false in
     # production; real fix = static IP/VPN per vessel (spec A2).
     trust_device_id: bool = False
+    # Raw HL7 copies of DELIVERED messages are kept this long in queue.sqlite3 (MON-17). The data
+    # itself is in MEDSA by then. 0 would delete at once, so the minimum is 1.
+    archive_hours: int = Field(48, ge=1)
     # The monitor stamps its clock with a fixed offset (Contec CMS: +0800) whatever the vessel zone.
     # true = ignore it and read the wall clock as the vessel's own time zone (Master data → Kapal).
     ignore_device_offset: bool = False
@@ -419,6 +422,24 @@ class Gateway:
         event(level, "DELIVERY_RETRY", error=_err(e), attempts=r.attempts + 1,
               source_event_id=r.source_event_id, request_id=rid)  # fmt: skip
 
+    def prune_archive(self) -> int:
+        """One pass of retention; returns how many rows were deleted (counts only, rule 5)."""
+        cutoff = (datetime.now(UTC) - timedelta(hours=self.cfg.archive_hours)).isoformat()
+        total = 0
+        while (n := self.store.prune(cutoff)) > 0:
+            total += n
+        return total
+
+    async def prune_loop(self) -> None:
+        while True:
+            try:
+                gone = await asyncio.to_thread(self.prune_archive)
+                if gone:
+                    event(logging.INFO, "ARCHIVE_PRUNED", rows=gone, keep_hours=self.cfg.archive_hours)
+            except Exception as e:
+                event(logging.ERROR, "ARCHIVE_PRUNE_FAILED", error=_err(e))
+            await asyncio.sleep(600)
+
     async def deliver_loop(self) -> None:
         while True:
             try:
@@ -453,7 +474,11 @@ async def serve(gw: Gateway, **kw: Any) -> asyncio.Server:
 async def run(cfg: Settings) -> None:
     Path(cfg.data_dir).mkdir(parents=True, exist_ok=True)
     gw = Gateway(cfg, Store(str(Path(cfg.data_dir) / "queue.sqlite3")))
-    tasks = [asyncio.create_task(gw.refresh_loop()), asyncio.create_task(gw.deliver_loop())]
+    tasks = [
+        asyncio.create_task(gw.refresh_loop()),
+        asyncio.create_task(gw.deliver_loop()),
+        asyncio.create_task(gw.prune_loop()),
+    ]
     server = await serve(gw)
     event(logging.INFO, "LISTENING", port=cfg.mllp_port, gateway_id=cfg.gateway_id)
     stop = asyncio.Event()

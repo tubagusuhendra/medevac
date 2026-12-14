@@ -277,3 +277,47 @@ def test_forgotten_monitor_reports_once_per_minute_not_per_message(
     while len(api.rejections) < 2 and time.time() < deadline:
         time.sleep(0.05)
     assert [r["source_event_id"] for r in api.rejections] == ["M-0", "M-30"]
+
+
+def test_archive_prune_keeps_everything_that_is_not_delivered(gw: Gateway, tmp_path: Path) -> None:
+    """MON-17: raw HL7 of DELIVERED messages older than INGEST_ARCHIVE_HOURS is deleted; undelivered
+    and review rows are never touched; fresh delivered rows stay. No sockets: runs on macOS too."""
+    from datetime import UTC, datetime, timedelta
+
+    from gateway.store import Row
+
+    now = datetime.now(UTC)
+
+    def add(age_h: float, status: str, eid: str) -> None:
+        row = Row(
+            0,
+            (now - timedelta(hours=age_h)).isoformat(),
+            "1.1.1.1",
+            "V",
+            "M",
+            eid,
+            "raw",
+            "0" * 64,
+            0,
+        )
+        gw.store.add(row, status)
+
+    for i in range(5):
+        add(100, "DELIVERED", f"old{i}")  # past 48 h: pruned
+    add(10, "DELIVERED", "fresh")  # inside the window: kept
+    add(100, "PENDING", "old-pending")  # not delivered yet: never pruned
+    add(100, "FAILED", "old-failed")  # API refused it: kept for the admin
+    add(100, "UNKNOWN_DEVICE", "old-sample")  # review sample: kept
+    assert gw.prune_archive() == 5
+    assert [gw.store.count(s) for s in ("DELIVERED", "PENDING", "FAILED", "UNKNOWN_DEVICE")] == [
+        1,
+        1,
+        1,
+        1,
+    ]
+    assert gw.prune_archive() == 0  # nothing left to prune, no endless loop
+
+
+def test_archive_hours_cannot_be_zero(api: FakeApi, tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        settings(api, tmp_path, archive_hours=0)
