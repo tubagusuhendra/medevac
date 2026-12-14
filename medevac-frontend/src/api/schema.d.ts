@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ganti password sendiri; sesi lain berakhir */
+        post: operations["change_password_v1_auth_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -4127,14 +4144,6 @@ export interface components {
                 [key: string]: number;
             } | null;
         };
-        /** PasswordIn */
-        PasswordIn: {
-            /**
-             * Password
-             * Format: password
-             */
-            password: string;
-        };
         /** PatientSection */
         PatientSection: {
             /**
@@ -4967,6 +4976,11 @@ export interface components {
             username: string;
             /** Full Name */
             full_name: string;
+            /**
+             * Must Change Password
+             * @description true = hanya ganti password yang boleh
+             */
+            must_change_password: boolean;
         };
         /** UserRef */
         UserRef: {
@@ -5249,6 +5263,27 @@ export interface components {
             /** Time Source */
             time_source: string;
         };
+        /** PasswordIn */
+        app__api__v1__admin__PasswordIn: {
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+        };
+        /** PasswordIn */
+        app__api__v1__auth__PasswordIn: {
+            /**
+             * Old Password
+             * Format: password
+             */
+            old_password: string;
+            /**
+             * New Password
+             * Format: password
+             */
+            new_password: string;
+        };
         /**
          * MonitorMessageIn
          * @description One ORU^R01 the gateway accepted (spec "JSON dari gateway ke MEDSA").
@@ -5395,6 +5430,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ContextIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SessionOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_password_v1_auth_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__api__v1__auth__PasswordIn"];
             };
         };
         responses: {
@@ -7440,7 +7508,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PasswordIn"];
+                "application/json": components["schemas"]["app__api__v1__admin__PasswordIn"];
             };
         };
         responses: {

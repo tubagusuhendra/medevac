@@ -4,17 +4,19 @@ Transactions: services call `db.commit()`; anything not committed rolls back whe
 request session closes. Failures that must leave a trace (audit, family revoke) commit first.
 """
 
+import hmac
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Address, IPv6Address
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core import security
 from app.core.config import settings
 from app.core.errors import AppError
+from app.core.response import ErrorDetail
 from app.models.access import AuditEvent, RefreshToken, User, UserRoleScope
 from app.repositories import access as repo
 
@@ -179,3 +181,43 @@ def logout(db: Session, raw: str | None, ip: IP) -> None:
     repo.revoke_family(db, token.family_id, datetime.now(UTC))
     repo.add_audit(db, "LOGOUT", actor_id=token.user_id, ip=ip)
     db.commit()
+
+
+def change_password(
+    db: Session, user: User, family_id: uuid.UUID, ctx: UserRoleScope | None,
+    old: str, new: str, ip: IP,
+) -> AuthSession:  # fmt: skip
+    """IMP-12b. Other sessions end (token_version + their refresh tokens); this one gets a new
+    access token and keeps its refresh cookie."""
+    user = db.get(User, user.id, with_for_update={"of": User}) or user
+    if not security.verify_password(old, user.password_hash):
+        bad = ErrorDetail(field="old_password", message="Password lama salah")
+        raise AppError(422, "VALIDATION_ERROR", "Input tidak valid", [bad])
+    if security.verify_password(new, user.password_hash) or hmac.compare_digest(
+        new.encode(), settings.import_default_password.encode()
+    ):
+        raise AppError(422, "PASSWORD_REUSED", "Password baru harus berbeda dari password lama "
+                       "dan password awal")  # fmt: skip
+    now = datetime.now(UTC)
+    user.password_hash = security.hash_password(new)
+    user.must_change_password = False
+    user.token_version += 1
+    user.updated_at = now
+    db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.family_id != family_id,
+               RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )  # fmt: skip
+    repo.add_audit(db, "USER_PASSWORD_CHANGE", actor_id=user.id,
+                   ctx_scope_id=ctx.id if ctx else None, entity_type="user", entity_id=user.id,
+                   ip=ip)  # fmt: skip
+    access, ttl = security.create_access_token(
+        user.id,
+        user.token_version,
+        family_id,
+        ctx.id if ctx else None,
+        ctx.role_code if ctx else None,
+    )
+    db.commit()
+    return AuthSession(user, repo.active_scopes(db, user.id, now), ctx, access, ttl, None)
