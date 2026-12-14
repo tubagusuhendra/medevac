@@ -4,6 +4,7 @@ Paths are case-based (`/cases/{id}/...`, decision G-3): the encounter is created
 monitor session. Role + vessel scope + assignment are checked in `vital_recording_service`.
 """
 
+import base64
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -327,6 +328,40 @@ def monitor_feed(case_id: Uuid, p: Reader, db: DbDep) -> ApiResponse[MonitorFeed
     )
 
 
+class WaveformPacketOut(BaseModel):
+    channel: str = Field(examples=["15"], description="14 RESP, 15 PLETH, 16/17/19/20 ABP")
+    label: str = Field(examples=["Pleth"])
+    measured_at: datetime = Field(description="Awal paket, waktu monitor (UTC)")
+    data: str = Field(description="Base64 dari sampel 8-bit tanpa tanda; belum terkalibrasi")
+
+
+class WaveformsOut(BaseModel):
+    calibrated: Literal[False] = Field(
+        False, description="Laju sampel dan skala amplitudo belum diverifikasi vendor"
+    )
+    device_id: Uuid | None = Field(description="Monitor tertaut ke pasien; null = belum ada sesi")
+    packets: list[WaveformPacketOut]
+
+
+@router.get(
+    "/cases/{case_id}/monitor-waveforms",
+    summary="Gelombang monitor yang tertaut (Pleth, RESP, ABP), sampel mentah belum terkalibrasi",
+    responses=ERRORS,
+)
+def monitor_waveforms(
+    case_id: Uuid, p: Reader, db: DbDep, seconds: Annotated[int, Query(ge=1, le=30)] = 10
+) -> ApiResponse[WaveformsOut]:
+    device_id, packets = svc.monitor_waveforms(db, p, case_id, seconds)
+    return ok(WaveformsOut(
+        device_id=device_id,
+        packets=[
+            WaveformPacketOut(channel=w.channel, label=w.label, measured_at=w.measured_at,
+                              data=base64.b64encode(w.data).decode())
+            for w in packets
+        ],
+    ))  # fmt: skip
+
+
 class ImportIn(BaseModel):
     monitor_session_id: Uuid
     mode: Literal["LATEST_PER_MEASURE"] = "LATEST_PER_MEASURE"
@@ -445,6 +480,35 @@ def list_observations(
         raise AppError(422, "VALIDATION_ERROR", "Rentang waktu tidak valid")
     rows = svc.observations(db, p, case_id, start, end, recording_id)
     return ok([ObservationOut.model_validate(o) for o in rows])
+
+
+class TrendPointOut(BaseModel):
+    measure_code: str = Field(examples=["HR"])
+    minute: datetime = Field(description="Awal menit (UTC)")
+    value: Decimal = Field(description="Rata-rata nilai monitor dalam menit itu", examples=["84.5"])
+
+
+@router.get(
+    "/cases/{case_id}/monitor-trend",
+    summary="Tren live monitor tertaut per menit (belum tersimpan di rekam medis)",
+    description=(
+        "Rata-rata per parameter per menit dari data monitor (staging), sejak monitor dikonfirmasi "
+        "pada pasien. Tidak menulis apa pun: yang masuk rekam medis tetap hanya lewat Mulai rekam "
+        "atau Simpan vital. Kosong bila belum ada sesi monitor."
+    ),
+    responses=ERRORS,
+)
+def monitor_trend(
+    case_id: Uuid, p: Reader, db: DbDep, since: Since = None, until: Until = None
+) -> ApiResponse[list[TrendPointOut]]:
+    now = datetime.now(UTC)
+    start, end = since or now - timedelta(hours=1), until or now + timedelta(minutes=1)
+    if start >= end:
+        raise AppError(422, "VALIDATION_ERROR", "Rentang waktu tidak valid")
+    pts = svc.monitor_trend(db, p, case_id, start, end)
+    return ok(
+        [TrendPointOut(measure_code=t.measure_code, minute=t.minute, value=t.value) for t in pts]
+    )
 
 
 @router.get(

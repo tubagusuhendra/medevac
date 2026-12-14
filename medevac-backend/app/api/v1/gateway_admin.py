@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 
 from app.auth.deps import DbDep, Principal, require_role
-from app.core.response import ApiResponse, ok
+from app.core.response import ApiResponse, PageMeta, ok
 from app.models.access import Device
 from app.services import admin_service
 from app.services import gateway_admin_service as svc
@@ -66,6 +66,7 @@ class GatewayDeviceOut(BaseModel):
     device_id: uuid.UUID
     external_id: str = Field(description="Harus sama dengan MSH-4 yang dikirim monitor")
     model: str
+    vessel_id: uuid.UUID | None = Field(description="Kapal tempat monitor terpasang sekarang")
     vessel_name: str | None
     status: Status | None = Field(description="NULL = belum didaftarkan di gateway")
     max_msg_per_min: int | None
@@ -84,6 +85,7 @@ def _devices_out(db: DbDep, devices: list[Device]) -> list[GatewayDeviceOut]:
         gd = g.get(d.id)
         out.append(GatewayDeviceOut(
             device_id=d.id, external_id=d.external_id, model=d.model,
+            vessel_id=cur.vessel_id if cur else None,
             vessel_name=cur.vessel.name if cur else None,
             status=gd.status if gd else None,
             max_msg_per_min=gd.max_msg_per_min if gd else None,
@@ -140,6 +142,13 @@ def delete_code(source_code: Code, p: Admin, db: DbDep) -> ApiResponse[Deleted]:
     return ok(Deleted())
 
 
+class UnmappedOut(BaseModel):
+    code: str = Field(examples=["10"])
+    name: str = Field(examples=["PVCs"])
+    unit: str = Field(examples=["bpm"])
+    type: str = Field(examples=["NM"])
+
+
 class ReviewOut(BaseModel):
     kind: Literal["ACCEPTED", "UNKNOWN_DEVICE", "DEVICE_IP_MISMATCH"]
     received_at: datetime
@@ -151,11 +160,26 @@ class ReviewOut(BaseModel):
         description="Jumlah nilai tersimpan; nilai vital tidak ditampilkan"
     )
     unmapped_codes: list[str]
+    unmapped: list[UnmappedOut] = Field(
+        description="Nama (OBX-3.2), satuan (OBX-6), tipe (OBX-2) per kode tak dikenal; tanpa nilai"
+    )
     clock_skew_seconds: int | None
+
+
+ReviewQ = Annotated[
+    str | None, Query(max_length=100, description="Monitor, ID pesan, IP, atau kode")
+]
+ReviewKind = Annotated[Literal["ACCEPTED", "UNMAPPED", "REJECTED"] | None, Query()]
 
 
 @router.get("/review", summary="Tinjauan data perangkat: kiriman terbaru dan penolakan")
 def review(
-    _: Admin, db: DbDep, limit: Annotated[int, Query(ge=1, le=500)] = 100
+    _: Admin,
+    db: DbDep,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    q: ReviewQ = None,
+    kind: ReviewKind = None,
 ) -> ApiResponse[list[ReviewOut]]:
-    return ok([ReviewOut(**i.__dict__) for i in svc.review(db, limit)])
+    """`meta.total` = all rows matching `q`/`kind`; `data` = the newest `limit` of them."""
+    items, total = svc.review(db, limit, q, kind)
+    return ok([ReviewOut(**i.__dict__) for i in items], PageMeta(limit=limit, total=total))

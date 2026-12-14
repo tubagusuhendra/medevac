@@ -1,95 +1,108 @@
-import { useEffect, useRef } from 'react'
-import { RANGE, sample, WAVES } from './waveform'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef } from 'react'
+import { api, unwrap } from '../../api/client'
+import { useVitalsStream } from './useVitalsStream'
+import { buildTrace, CHANNELS, range, type Trace } from './waveform'
 
-const WINDOW_S = 3 // seconds across one card, like the prototype's sweep
-const FADE = 28 // px of dimming behind the sweep cursor
 const BG = '#07131a'
+const SECONDS = 10 // how far back the strip looks
+const POLL_MS = 2_000 // while the stream is down
+const LIVE_POLL_MS = 15_000 // SSE refetches on change; this only covers a missed event
 
 /**
- * Bedside-style waveform grid, SIMULATED (no waveform feed from Contec yet): one dark card per channel,
- * glowing trace, sweep cursor. Stateless: each pixel is a pure function of time, so no sample buffers;
- * swap `sample` for real buffers when the feed exists. One animation loop draws all cards.
- * Static frame when the user prefers reduced motion.
+ * Bedside-style waveform grid from the real Contec packets (Pleth, RESP, ABP). One dark card per
+ * channel that has data. The sampling rate and amplitude scale are unknown (vendor), so every
+ * channel is auto-scaled and the strip says so: a shape to follow, not a measurement.
+ * ECG leads are not shown until the vendor names them. A missing packet breaks the line.
  */
-export function WaveformStrip({ hr }: { hr: number | null }) {
-  const cvs = useRef<(HTMLCanvasElement | null)[]>([])
-  const rate = hr && hr > 20 ? hr : 75
-  useEffect(() => {
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    let raf = 0
-    const draw = (ms: number) => {
-      const now = ms / 1000
-      WAVES.forEach((wv, i) => {
-        const cv = cvs.current[i]
-        const ctx = cv?.getContext('2d')
-        if (!cv || !ctx) return
-        const dpr = window.devicePixelRatio || 1
-        const w = cv.clientWidth
-        const h = cv.clientHeight
-        if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
-          cv.width = Math.round(w * dpr)
-          cv.height = Math.round(h * dpr)
-        }
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        ctx.fillStyle = BG
-        ctx.fillRect(0, 0, w, h)
-        ctx.strokeStyle = 'rgba(45, 212, 191, 0.08)'
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        for (let g = 1; g < 4; g++) { ctx.moveTo(0, (h * g) / 4); ctx.lineTo(w, (h * g) / 4) }
-        for (let g = 1; g < 8; g++) { ctx.moveTo((w * g) / 8, 0); ctx.lineTo((w * g) / 8, h) }
-        ctx.stroke()
-        const speed = w / WINDOW_S // px per second
-        const head = still ? w : (now * speed) % w
-        const [lo, hi] = RANGE[wv.shape]
-        const top = 22 // room for the label
-        ctx.strokeStyle = wv.color
-        ctx.lineWidth = 1.6
-        ctx.shadowColor = wv.color
-        ctx.shadowBlur = 6
-        ctx.beginPath()
-        for (let x = 0; x < w; x++) {
-          const t = now - ((head - x + w) % w) / speed // right of the head = previous sweep
-          const y = h - 6 - ((sample(wv.shape, t, rate) - lo) / (hi - lo)) * (h - top - 6)
-          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
-        }
-        ctx.stroke()
-        ctx.shadowBlur = 0
-        if (!still) {
-          const f = ctx.createLinearGradient(head - FADE, 0, head + 8, 0)
-          f.addColorStop(0, 'rgba(7, 19, 26, 0)')
-          f.addColorStop(0.55, 'rgba(7, 19, 26, 0.55)')
-          f.addColorStop(1, 'rgba(7, 19, 26, 0.92)')
-          ctx.fillStyle = f
-          ctx.fillRect(head - FADE, 0, FADE + 8, h)
-          ctx.strokeStyle = 'rgba(255,255,255,0.35)'
-          ctx.lineWidth = 1
-          ctx.beginPath(); ctx.moveTo(head, 0); ctx.lineTo(head, h); ctx.stroke()
-        }
-      })
-      if (!still) raf = requestAnimationFrame(draw)
-    }
-    raf = requestAnimationFrame(draw)
-    return () => cancelAnimationFrame(raf)
-  }, [rate])
+export function WaveformStrip({ caseId }: { caseId: string }) {
+  const live = useVitalsStream(caseId)
+  const q = useQuery({
+    queryKey: ['cases', 'monitor-waveforms', caseId],
+    queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/monitor-waveforms', { params: { path: { case_id: caseId }, query: { seconds: SECONDS } } })),
+    refetchInterval: live ? LIVE_POLL_MS : POLL_MS,
+  })
+  const packets = q.data?.packets
+  const traces = useMemo(
+    () => CHANNELS.map((c) => ({ ...c, trace: buildTrace(packets ?? [], c.code) })).filter((c) => c.trace.samples.length > 0),
+    [packets],
+  )
+  const unconfirmed = traces.filter((c) => !c.confirmed).length
+  if (q.isPending || !q.data?.device_id) return null
   return (
     <figure className="m-0 flex flex-col gap-2 rounded-[14px] bg-[#041015] p-3">
       <figcaption className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
         <span className="font-semibold text-white">Waveforms</span>
-        <span className="rounded-full bg-amber-bg px-2 py-0.5 font-bold text-amber-text">SIMULASI</span>
-        <span className="flex-1">Bentuk gelombang contoh, bukan data pasien. Menunggu feed waveform Contec.</span>
-        <span className="font-mono text-slate-400">{WAVES.length} CH</span>
+        <span className="rounded-full bg-amber-bg px-2 py-0.5 font-bold text-amber-text">BELUM TERKALIBRASI</span>
+        <span className="flex-1">Bentuk gelombang dari monitor, skala otomatis. Bukan nilai ukur (mV, mmHg).</span>
+        <span className="font-mono text-slate-400">{traces.length} CH</span>
       </figcaption>
-      <div className="grid grid-cols-1 gap-2 md:grid-cols-2" role="img" aria-label="Waveform simulasi, bukan data pasien">
-        {WAVES.map((wv, i) => (
-          <div key={wv.label} className="relative h-[110px] overflow-hidden rounded-xl border border-[#1d3a44]">
-            <span className="absolute top-1.5 left-2.5 z-10 font-mono text-[10px] font-semibold tracking-[0.12em] uppercase" style={{ color: wv.color }}>
-              {wv.label} · {wv.scale}
-            </span>
-            <canvas ref={(el) => { cvs.current[i] = el }} className="block h-full w-full" />
+      {traces.length === 0 ? (
+        <p role="status" className="px-1 py-6 text-center text-sm text-slate-400">
+          Belum ada gelombang dari monitor ini.
+        </p>
+      ) : (
+        <>
+          {/* Every channel is drawn, named ones first. The unconfirmed ECG candidates carry their own label. */}
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2" role="group" aria-label="Gelombang monitor, belum terkalibrasi">
+            {traces.map((c) => (
+              <Channel key={c.code} label={c.confirmed ? c.label : `${c.label} · belum dikonfirmasi`} color={c.color} trace={c.trace} />
+            ))}
           </div>
-        ))}
-      </div>
+          {unconfirmed > 0 && (
+            <p className="text-xs text-slate-400">
+              {unconfirmed} kanal berlabel CH belum diberi nama oleh vendor (kandidat lead EKG). Bentuknya tampil apa adanya, bukan nama lead.
+            </p>
+          )}
+        </>
+      )}
     </figure>
+  )
+}
+
+function Channel({ label, color, trace }: { label: string; color: string; trace: Trace }) {
+  const cvs = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const cv = cvs.current
+    const ctx = cv?.getContext('2d')
+    if (!cv || !ctx) return
+    const dpr = window.devicePixelRatio || 1
+    const w = cv.clientWidth
+    const h = cv.clientHeight
+    cv.width = Math.round(w * dpr)
+    cv.height = Math.round(h * dpr)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.fillStyle = BG
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.08)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    for (let g = 1; g < 4; g++) { ctx.moveTo(0, (h * g) / 4); ctx.lineTo(w, (h * g) / 4) }
+    for (let g = 1; g < 8; g++) { ctx.moveTo((w * g) / 8, 0); ctx.lineTo((w * g) / 8, h) }
+    ctx.stroke()
+    const { samples, breaks } = trace
+    const [lo, hi] = range(samples)
+    const top = 22
+    const gaps = new Set(breaks)
+    ctx.strokeStyle = color
+    ctx.lineWidth = 1.6
+    ctx.shadowColor = color
+    ctx.shadowBlur = 6
+    ctx.beginPath()
+    samples.forEach((v, i) => {
+      const x = samples.length > 1 ? (i / (samples.length - 1)) * w : 0
+      const y = h - 6 - ((v - lo) / (hi - lo)) * (h - top - 6)
+      if (i === 0 || gaps.has(i)) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    })
+    ctx.stroke()
+  }, [trace, color])
+  return (
+    <div className="relative h-[110px] overflow-hidden rounded-xl border border-[#1d3a44]">
+      <span className="absolute top-1.5 left-2.5 z-10 font-mono text-[10px] font-semibold tracking-[0.12em] uppercase" style={{ color }}>
+        {label} · skala otomatis
+      </span>
+      <canvas ref={cvs} role="img" aria-label={`Gelombang ${label}, ${trace.samples.length} sampel, belum terkalibrasi`} className="block h-full w-full" />
+    </div>
   )
 }

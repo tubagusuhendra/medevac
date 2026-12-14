@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -227,6 +228,9 @@ def test_gw09_unmapped_code_still_accepted(gw: Gateway, api: FakeApi) -> None:
     assert codes(lines) == ["AA"]
     gw.deliver_due()
     assert api.bodies[0]["unmapped_codes"] == ["99999-9"] and len(api.bodies[0]["readings"]) == 6
+    assert api.bodies[0]["unmapped"] == [
+        {"code": "99999-9", "name": "Unknown", "unit": "x", "type": "NM"}]  # fmt: skip
+    assert "value" not in api.bodies[0]["unmapped"][0]  # never vital values (rule 3)
 
 
 def test_gw10_clock_skew_flagged(gw: Gateway, caplog: pytest.LogCaptureFixture) -> None:
@@ -247,3 +251,73 @@ def test_queue_survives_restart(api: FakeApi, tmp_path: Path) -> None:
     g1.store.db.close()
     g2 = Gateway(settings(api, tmp_path), Store(str(tmp_path / "q.sqlite3")))  # registry from cache
     assert g2.reg is not None and g2.deliver_due() == 1 and len(api.bodies) == 1
+
+
+def test_forgotten_monitor_reports_once_per_minute_not_per_message(
+    gw: Gateway, api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MON-23: a monitor turned off in MEDSA but still sending. Every message is still refused
+    (AR), but only the first per minute is kept (raw sample) and reported; before, each message
+    added a queue row and a gateway_rejections row (±86.400/day). No sockets: runs on macOS too."""
+    from gateway.mllp import parse
+
+    clock = [1000.0]
+    monkeypatch.setattr("gateway.listener.time.monotonic", lambda: clock[0])
+
+    def decide(i: int) -> tuple[str, str]:
+        raw = (f"MSH|^~\\&|CMS8000|MON-OFF|||20261213141922||ORU^R01|M-{i}|P|2.3.1\r"
+               "OBX|1|NM|8867-4^HR^LN||80|/min|||||F\r")  # fmt: skip
+        return asyncio.run(gw._decide("c", "127.0.0.2", "VSL-001", raw, parse(raw)))
+
+    assert {decide(i) for i in range(30)} == {("AR", "Perangkat tidak terdaftar")}
+    clock[0] += 61
+    decide(30)
+    assert gw.store.count("UNKNOWN_DEVICE") == 2  # first of each minute, not 31
+    deadline = time.time() + 5  # reports are posted from a worker thread
+    while len(api.rejections) < 2 and time.time() < deadline:
+        time.sleep(0.05)
+    assert [r["source_event_id"] for r in api.rejections] == ["M-0", "M-30"]
+
+
+def test_archive_prune_keeps_everything_that_is_not_delivered(gw: Gateway, tmp_path: Path) -> None:
+    """MON-17: raw HL7 of DELIVERED messages older than INGEST_ARCHIVE_HOURS is deleted; undelivered
+    and review rows are never touched; fresh delivered rows stay. No sockets: runs on macOS too."""
+    from datetime import UTC, datetime, timedelta
+
+    from gateway.store import Row
+
+    now = datetime.now(UTC)
+
+    def add(age_h: float, status: str, eid: str) -> None:
+        row = Row(
+            0,
+            (now - timedelta(hours=age_h)).isoformat(),
+            "1.1.1.1",
+            "V",
+            "M",
+            eid,
+            "raw",
+            "0" * 64,
+            0,
+        )
+        gw.store.add(row, status)
+
+    for i in range(5):
+        add(100, "DELIVERED", f"old{i}")  # past 48 h: pruned
+    add(10, "DELIVERED", "fresh")  # inside the window: kept
+    add(100, "PENDING", "old-pending")  # not delivered yet: never pruned
+    add(100, "FAILED", "old-failed")  # API refused it: kept for the admin
+    add(100, "UNKNOWN_DEVICE", "old-sample")  # review sample: kept
+    assert gw.prune_archive() == 5
+    assert [gw.store.count(s) for s in ("DELIVERED", "PENDING", "FAILED", "UNKNOWN_DEVICE")] == [
+        1,
+        1,
+        1,
+        1,
+    ]
+    assert gw.prune_archive() == 0  # nothing left to prune, no endless loop
+
+
+def test_archive_hours_cannot_be_zero(api: FakeApi, tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        settings(api, tmp_path, archive_hours=0)

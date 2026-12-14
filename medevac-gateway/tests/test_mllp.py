@@ -3,6 +3,7 @@ Synthetic messages only."""
 
 import asyncio
 from datetime import UTC, datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -84,6 +85,7 @@ def test_parse_contec_capture() -> None:
         ("1", "80", "bpm"),
         ("4", "327.67", "mV"),
     ]
+    assert [o.name for o in m.obx] == ["HR", "ST-1", "?"]
     other = parse(CONTEC.replace("173137.89", "173138.90"))
     assert other is not None and other.event_id != m.event_id  # next message is not a duplicate
     assert hl7_time(m.sent, WIB) == datetime(2026, 12, 12, 9, 31, 37, tzinfo=UTC)
@@ -130,3 +132,69 @@ def test_ack_ar_reason_without_err() -> None:
     segs = ack("AR", parse(SPEC), "ACK-3", "Perangkat tidak terdaftar untuk IP pengirim")
     lines = segs[1:-2].decode().strip("\r").split("\r")
     assert lines[1:] == ["MSA|AR|MSG-7Q2281-000184|Perangkat tidak terdaftar untuk IP pengirim"]
+
+
+def test_api_error_keeps_code_and_fields_not_messages() -> None:
+    import io
+    import json
+    import urllib.error
+
+    from gateway.listener import _api_error
+
+    detail = {"field": "body.readings.0.value", "message": "echo 112"}
+    body = {"error": {"code": "DEVICE_VESSEL_MISMATCH", "message": "echo 112", "details": [detail]}}
+
+    def http(raw: bytes) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError("u", 422, "x", {}, io.BytesIO(raw))  # type: ignore[arg-type]
+
+    assert _api_error(http(json.dumps(body).encode())) == {
+        "api_code": "DEVICE_VESSEL_MISMATCH", "fields": ["body.readings.0.value"]}  # fmt: skip
+    assert _api_error(http(b"<html>")) == {}
+
+
+def test_ignore_device_offset_reads_wall_clock_as_vessel_time() -> None:
+    wib = ZoneInfo("Asia/Jakarta")
+    ts = "20261213141922.637+0800"  # real Contec stamp: 14.19 on a WIB vessel
+    assert hl7_time(ts, wib) == datetime(
+        2026, 12, 13, 6, 19, 22, tzinfo=UTC
+    )  # trusts +0800: 1 h early
+    assert hl7_time(ts, wib, ignore_offset=True) == datetime(2026, 12, 13, 7, 19, 22, tzinfo=UTC)
+
+
+def test_waveform_obx_goes_to_waveforms_not_unmapped() -> None:
+    from types import SimpleNamespace as N
+
+    from gateway.listener import Registry, to_json
+    from gateway.store import Row
+
+    raw = (
+        "MSH|^~\\&|||||20261213141922+0800||ORU^R01^ORU_R01|CONTEC1-9999|P|2.4\r"
+        "OBR|||||||20261213141922\r"
+        "OBX||ST|15^Pleth||VlZWVVRTUlBOTEtJR0VDQT89Ojo5||||||F\r"  # real shape: 8-bit samples
+        "OBX||ST|1^?||fX19fX19gA==||||||F\r"  # ECG candidate: same Base64 format, now a waveform
+        "OBX||ST|16^ABP||not base64!||||||F\r"  # not Base64: never drawn, stays unmapped
+        "OBX||NM|2^PVC||3|/min||||||F\r"  # code 2 as a number (PVC): not a waveform
+        "OBX||ST|2^?||fX19fX19gA==||||||F\r"  # code 2 as ST: a waveform
+    )
+    row = Row(1, "2026-12-13T07:19:24+00:00", "1.2.3.4", "VSL-1", "CONTEC1", "x", raw, "0" * 64, 0)
+    cfg: Any = N(gateway_id="GW", ignore_device_offset=True)
+    j = to_json(cfg, Registry({}, {"VSL-1": "Asia/Jakarta"}, {}, {}), row)
+    assert [(w["code"], w["name"]) for w in j["waveforms"]] == [
+        ("15", "Pleth"),
+        ("1", "?"),
+        ("2", "?"),
+    ]
+    assert j["waveforms"][0]["measured_at"] == "2026-12-13T07:19:22+00:00"
+    assert j["unmapped_codes"] == ["16", "2"]  # no waveform bytes in the unmapped detail
+    assert "VlZW" not in str(j["unmapped"])
+
+    # The API refuses a message with more than 20 waveforms, which would also lose its readings.
+    many = raw.split("OBX")[0] + "".join(
+        f"OBX||ST|{c}^?||fX19fX19gA==||||||F\r"
+        for c in ("1", "2", "7", "9", "10", "11", "12", "13") * 4
+    )
+    row2 = Row(
+        2, row.received_at, row.sender_ip, row.vessel_code, "CONTEC1", "y", many, "0" * 64, 0
+    )
+    j2 = to_json(cfg, Registry({}, {"VSL-1": "Asia/Jakarta"}, {}, {}), row2)
+    assert len(j2["waveforms"]) == 20 and len(j2["unmapped_codes"]) > 0

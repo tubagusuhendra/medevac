@@ -220,6 +220,11 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     routes['GET /v1/cases/c1/monitor-feed'] = () =>
       ok({ state: 'LINKED', stale_after_seconds: 300, session_id: 's1', session_started_at: at, monitors: [{ device: session.device, last_received_at: at, linked: true,
         values: [{ reading_id: 'r1', measure_code: 'SPO2', value: '96', unit: '%', measured_at: at, saved: null }] }] })
+    routes['GET /v1/cases/c1/monitor-waveforms'] = () =>
+      ok({ calibrated: false, device_id: session.device.id, packets: [
+        { channel: '15', label: 'Pleth', measured_at: at, data: btoa(String.fromCharCode(86, 85, 84, 80, 70)) },
+        { channel: '7', label: '?', measured_at: at, data: btoa(String.fromCharCode(10, 20, 30)) },
+      ] })
     await openVitals()
     const live = await screen.findByRole('list', { name: 'Nilai terbaru monitor KPL-1-MON' })
     const tiles = within(live).getAllByRole('listitem')
@@ -229,6 +234,16 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     expect(within(await screen.findByRole('list', { name: 'Ringkasan vital' })).getAllByRole('listitem')[2]).toHaveTextContent(/96.*LIVE/)
     expect(screen.getByText(/Langsung dari monitor, belum tersimpan/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Simpan vital/ })).not.toBeInTheDocument()
+    // real waveform: only the channel that has data, labelled as not calibrated
+    expect(await screen.findByText('BELUM TERKALIBRASI')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Gelombang PLETH, 5 sampel, belum terkalibrasi' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /Gelombang RESP/ })).not.toBeInTheDocument()
+    // an unconfirmed channel is drawn like the others (visible, no click), labelled CHn, never an ECG lead name
+    expect(screen.getByRole('img', { name: 'Gelombang CH7 · belum dikonfirmasi, 3 sampel, belum terkalibrasi' })).toBeVisible()
+    expect(screen.getByText(/1 kanal berlabel CH belum diberi nama oleh vendor/)).toBeInTheDocument()
+    expect(document.querySelector('details')).toBeNull() // nothing folded away
+    expect(screen.queryByText(/EKG II|ECG II|Lead II/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('SIMULASI')).not.toBeInTheDocument()
   })
 
   it('shows nothing from an unconfirmed monitor (no preview outside the Site Medic, AS-04)', async () => {
@@ -263,16 +278,32 @@ describe('Grafik vital dan Riwayat (VR-07/08/11/12)', () => {
     render(<App />)
     await openCase()
     await userEvent.click(await screen.findByRole('tab', { name: 'Vital Sign & EKG' }))
-    const hr = await screen.findByRole('figure', { name: 'HR: 3 titik' })
+    const hr = await screen.findByRole('figure', { name: 'HR: 3 titik tersimpan, 0 titik live' })
     expect(hr.querySelectorAll('polyline')).toHaveLength(1) // minutes 0-1 joined; minute 4 alone (gap not bridged)
     expect(hr.querySelectorAll('[data-lone]')).toHaveLength(1)
     expect(hr.querySelectorAll('[data-gap]')).toHaveLength(7) // buckets 2,3,5..9 of the 10-minute recording are empty
-    expect(screen.getByRole('figure', { name: 'SpO₂: 1 titik' })).toBeInTheDocument()
+    expect(screen.getByRole('figure', { name: 'SpO₂: 1 titik tersimpan, 0 titik live' })).toBeInTheDocument()
     expect(screen.getByText('3 titik · 7 celah · 1 sesi dalam rentang')).toBeInTheDocument()
     await userEvent.click(screen.getByText('Tabel vital (4)'))
     expect(within(screen.getByRole('table', { name: 'Tabel vital' })).getAllByText('Monitor')).toHaveLength(4)
     await userEvent.click(screen.getByRole('button', { name: '6 jam' }))
     await waitFor(() => expect(sent('GET', '/v1/cases/c1/observations').length).toBeGreaterThanOrEqual(2))
+  })
+
+  it('moves live from the monitor without a recording, and nothing is saved (trend only)', async () => {
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: null, recordings: [], monitors: [], config })
+    routes['GET /v1/cases/c1/observations'] = () => ok([])
+    routes['GET /v1/cases/c1/monitor-trend'] = () =>
+      ok([{ measure_code: 'HR', minute: at(7), value: '82.0' }, { measure_code: 'HR', minute: at(8), value: '86.4' }])
+    render(<App />)
+    await openCase()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Vital Sign & EKG' }))
+    const hr = await screen.findByRole('figure', { name: 'HR: 0 titik tersimpan, 2 titik live' })
+    expect(hr.querySelectorAll('polyline[data-live]')).toHaveLength(1) // dashed live line
+    expect(hr.querySelectorAll('[data-gap]')).toHaveLength(0) // no recording: no hatched gaps
+    expect(screen.getAllByText('live, belum tersimpan').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Belum ada data rekaman/)).not.toBeInTheDocument()
+    expect(sent('POST', '/v1/cases/c1/recordings')).toHaveLength(0) // looking at the trend writes nothing
   })
 
   it('Riwayat lists items newest first, filters by kind, and opens the recording on the chart', async () => {

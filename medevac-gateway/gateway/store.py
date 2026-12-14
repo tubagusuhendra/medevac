@@ -2,8 +2,11 @@
 volume. A message is ACKed only after its row is committed, so a restart or an API outage loses
 nothing; delivered rows stay as the raw archive.
 
-shortcut: no pruning, archive retention is open question 8. Add a periodic delete of DELIVERED
-rows older than the agreed period when it is decided.
+Retention (spec open question 8): `prune` deletes DELIVERED rows older than INGEST_ARCHIVE_HOURS.
+PENDING, FAILED and UNKNOWN_DEVICE rows are never pruned (undelivered data and review samples). A
+message is in MEDSA (monitor_readings, monitor_waveforms) once DELIVERED; this raw copy is a backup.
+SQLite keeps the freed pages and reuses them, so the file stops growing at the size of the retention
+window instead of shrinking; no VACUUM (it locks the file and needs as much free disk as the file).
 """
 
 import sqlite3
@@ -26,6 +29,7 @@ CREATE TABLE IF NOT EXISTS messages (
   error TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_messages_due ON messages (next_at) WHERE status = 'PENDING';
+CREATE INDEX IF NOT EXISTS ix_messages_received ON messages (received_at);  -- retention pruning
 """
 
 
@@ -78,6 +82,17 @@ class Store:
 
     def retry(self, id_: int, error: str, next_at: float) -> None:
         self._set(id_, "PENDING", error, next_at)
+
+    def prune(self, older_than_iso: str, limit: int = 2000) -> int:
+        """Delete up to `limit` DELIVERED rows received before `older_than_iso` (ISO 8601 UTC).
+        Small batches: the lock is held per batch, so ACKs are never kept waiting for long."""
+        with self.lock:
+            cur = self.db.execute(
+                "DELETE FROM messages WHERE id IN (SELECT id FROM messages"
+                " WHERE status = 'DELIVERED' AND received_at < ? ORDER BY received_at LIMIT ?)",
+                (older_than_iso, limit),
+            )
+            return cur.rowcount
 
     def count(self, status: str) -> int:
         with self.lock:

@@ -1,13 +1,14 @@
 """Contec gateway endpoints (docs/specs/GATEWAY_CONTEC.md): registry the gateway caches, and the
 ingest of one parsed HL7 message. Machine caller with the gateway token, not a user session."""
 
+import base64
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, IPvAnyAddress
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, IPvAnyAddress, field_validator
 
 from app.auth.deps import DbDep, gateway_key
 from app.core.response import ApiResponse, ok
@@ -83,6 +84,37 @@ class ReadingIn(BaseModel):
     measured_at: AwareDatetime = Field(description="OBX-14, sudah UTC")
 
 
+class WaveformIn(BaseModel):
+    """One waveform packet (OBX type ST): Base64 of unsigned 8-bit samples, uncalibrated."""
+
+    code: str = Field(
+        max_length=10, examples=["15"], description="OBX-3.1: 14 RESP, 15 PLETH, 16/17/19/20 ABP"
+    )
+    name: str = Field("", max_length=40, examples=["Pleth"], description="OBX-3.2")
+    measured_at: AwareDatetime = Field(description="OBX-14, sudah UTC")
+    data: str = Field(max_length=6000, examples=["VlZWVVRTUlBOTEtJR0VDQT89Ojo5"])
+
+    @field_validator("data")
+    @classmethod
+    def _base64(cls, v: str) -> str:
+        try:
+            n = len(base64.b64decode(v, validate=True))
+        except ValueError as e:
+            raise ValueError("bukan Base64") from e
+        if not 0 < n <= 4096:
+            raise ValueError("1 sampai 4096 byte")
+        return v
+
+
+class UnmappedIn(BaseModel):
+    """What the monitor sent for an unmapped OBX (no value), so the admin can map it."""
+
+    code: str = Field(max_length=100, examples=["10"], description="OBX-3.1")
+    name: str = Field("", max_length=100, examples=["PVCs"], description="OBX-3.2")
+    unit: str = Field("", max_length=40, examples=["bpm"], description="OBX-6")
+    type: str = Field("", max_length=10, examples=["NM"], description="OBX-2")
+
+
 class MonitorMessageIn(BaseModel):
     """One ORU^R01 the gateway accepted (spec "JSON dari gateway ke MEDSA")."""
 
@@ -100,6 +132,8 @@ class MonitorMessageIn(BaseModel):
     sent_at: AwareDatetime | None = None
     readings: list[ReadingIn] = Field(max_length=100)
     unmapped_codes: list[str] = Field(default_factory=list, max_length=100)
+    unmapped: list[UnmappedIn] = Field(default_factory=list, max_length=100)
+    waveforms: list[WaveformIn] = Field(default_factory=list, max_length=20)
     raw_ref: str | None = Field(None, max_length=300)
     raw_sha256: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
 
@@ -136,6 +170,11 @@ def ingest_monitor(body: MonitorMessageIn, db: DbDep) -> ApiResponse[MonitorStor
                 svc.Reading(r.measure_code, r.value, r.unit, r.measured_at) for r in body.readings
             ],
             unmapped_codes=body.unmapped_codes,
+            unmapped=[u.model_dump() for u in body.unmapped],
+            waveforms=[
+                svc.Waveform(w.code, w.name, w.measured_at, base64.b64decode(w.data))
+                for w in body.waveforms
+            ],
             raw_ref=body.raw_ref,
             raw_sha256=body.raw_sha256,
         ),  # fmt: skip

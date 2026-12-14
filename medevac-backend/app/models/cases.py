@@ -335,6 +335,24 @@ class MonitorReading(Base):
     ingest_event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ingest_events.id"))
 
 
+class MonitorWaveform(Base):
+    """Waveform packet from a patient monitor: raw 8-bit samples, uncalibrated, short retention."""
+
+    __tablename__ = "monitor_waveforms"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"))
+    ingest_event_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ingest_events.id", ondelete="CASCADE")
+    )
+    source_event_id: Mapped[str]
+    channel: Mapped[str]
+    label: Mapped[str]
+    measured_at: Mapped[datetime]
+    data: Mapped[bytes]
+    received_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+
 class Observation(Base):
     """Vital in the RME. Append-only (DB trigger, VR-13). recording_id = copied by a recording."""
 
@@ -415,6 +433,8 @@ class IngestEvent(Base):
     received_at: Mapped[datetime]
     clock_skew_seconds: Mapped[int | None]
     unmapped_codes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # [{code, name, unit, type}] from OBX-3/6/2; never values (rule 3)
+    unmapped: Mapped[list[dict[str, str]]] = mapped_column(JSONB, server_default=text("'[]'"))
     raw_ref: Mapped[str | None]
     raw_sha256: Mapped[str | None]
 

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -30,8 +30,10 @@ from app.models.cases import (
     Case,
     CaseEvent,
     Encounter,
+    IngestEvent,
     MonitorReading,
     MonitorSession,
+    MonitorWaveform,
     Observation,
     Patient,
     RefCode,
@@ -729,6 +731,85 @@ def monitor_feed(
             continue  # preview only for the Site Medic while no monitor is linked
         feeds.append(MonitorFeed(d, last, linked, _latest(db, d.id, enc.id if enc else None)))
     return feeds, session
+
+
+@dataclass(frozen=True)
+class TrendPoint:
+    measure_code: str
+    minute: datetime
+    value: Decimal  # average of the monitor's values in that minute
+
+
+def monitor_trend(
+    db: Session, p: Principal, case_id: uuid.UUID, start: datetime, end: datetime
+) -> list[TrendPoint]:
+    """Live trend for the chart before anything is recorded: the linked monitor's staging values
+    (not RME), one average per measure per minute, from the moment the Site Medic confirmed the
+    monitor on this patient. Same access as the Live Monitor; nothing is written."""
+    case = visible_case(db, p, case_id)
+    enc = encounter_of(db, case.id)
+    session = active_session(db, enc.id) if enc else None
+    if session is None:
+        return []
+    since = max(start, session.started_at.replace(microsecond=0))
+    # Wall-clock minutes, so points line up with the chart's axis (date_trunc uses the session zone;
+    # only zones off by a fraction of a minute would differ, none in use).
+    minute = func.date_trunc("minute", MonitorReading.measured_at).label("minute")
+    rows = db.execute(
+        select(MonitorReading.measure_code, minute, func.avg(MonitorReading.value))
+        .where(MonitorReading.device_id == session.device_id, MonitorReading.measured_at >= since,
+               MonitorReading.measured_at < end)
+        .group_by(MonitorReading.measure_code, minute)
+        .order_by(minute, MonitorReading.measure_code)
+        .limit(5000)
+    ).all()  # fmt: skip
+    return [TrendPoint(c, m, Decimal(v).quantize(Decimal("0.1"))) for c, m, v in rows]
+
+
+@dataclass(frozen=True)
+class WaveformPacket:
+    channel: str
+    label: str
+    measured_at: datetime
+    data: bytes
+
+
+def monitor_waveforms(
+    db: Session, p: Principal, case_id: uuid.UUID, seconds: int
+) -> tuple[uuid.UUID | None, list[WaveformPacket]]:
+    """Waveform packets of the monitor linked to this case, newest `seconds`, oldest first. Same
+    rule as the Live Monitor (monitor-feed, not audited either): only a monitor a Site Medic
+    confirmed on this patient, never a preview. Clinical data (rule 3): the route is Reader-only."""
+    case = visible_case(db, p, case_id)
+    enc = encounter_of(db, case.id)
+    session = active_session(db, enc.id) if enc else None
+    if session is None:
+        return None, []
+    since = datetime.now(UTC) - timedelta(seconds=seconds)
+    rows = db.scalars(
+        select(MonitorWaveform)
+        .outerjoin(IngestEvent, IngestEvent.id == MonitorWaveform.ingest_event_id)
+        .where(MonitorWaveform.device_id == session.device_id, MonitorWaveform.measured_at >= since,
+               MonitorWaveform.measured_at >= session.started_at.replace(microsecond=0))
+        # The monitor stamps whole seconds and sends a bit over one packet per second, so two can
+        # share a time: the gateway's receive time keeps the trace continuous.
+        .order_by(MonitorWaveform.measured_at, IngestEvent.received_at, MonitorWaveform.id)
+    ).all()  # fmt: skip
+    return session.device_id, [
+        WaveformPacket(r.channel, r.label, r.measured_at, r.data) for r in rows
+    ]
+
+
+def purge_waveforms(db: Session, now: datetime) -> int:
+    """Retention: waveform is a screen buffer, not RME. Called by the worker."""
+    cutoff = now - timedelta(hours=settings.waveform_retention_hours)
+    gone = db.execute(
+        delete(MonitorWaveform)
+        .where(MonitorWaveform.received_at < cutoff)
+        .returning(MonitorWaveform.id)
+    ).all()
+    db.commit()
+    return len(gone)
 
 
 def import_monitor(

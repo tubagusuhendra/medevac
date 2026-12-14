@@ -25,7 +25,10 @@ def setup(db: Session) -> dict[str, Any]:
     return monitor_on(db)
 
 
-def test_registry(client: TestClient, setup: dict[str, Any]) -> None:
+def test_registry(client: TestClient, db: Session, setup: dict[str, Any]) -> None:
+    # No seeded map since 019: the registry carries whatever the admin mapped.
+    db.execute(text("INSERT INTO measure_code_map VALUES ('CONTEC_HL7', '24', 'BP_SYS', 'mmHg') "
+                    "ON CONFLICT DO NOTHING"))  # fmt: skip
     r = client.get("/v1/ingest/registry", headers=AUTH)
     assert r.status_code == 200
     d = r.json()["data"]
@@ -33,7 +36,7 @@ def test_registry(client: TestClient, setup: dict[str, Any]) -> None:
     assert vessel["timezone"] == "Asia/Jakarta" and len(vessel["allowed_public_ips"]) == 2
     assert {"device_external_id": setup["ext"], "model": "CMS8000", "vessel_code": setup["code"],
             "max_msg_per_min": 120} in d["devices"]  # fmt: skip
-    assert {"source": "CONTEC_HL7", "source_code": "8480-6", "measure_code": "BP_SYS",
+    assert {"source": "CONTEC_HL7", "source_code": "24", "measure_code": "BP_SYS",
             "unit": "mmHg"} in d["measure_codes"]  # fmt: skip
 
 
@@ -44,6 +47,16 @@ def test_registry_hides_inactive(client: TestClient, db: Session, setup: dict[st
                {"v": setup["vessel"]})  # fmt: skip
     d = client.get("/v1/ingest/registry", headers=AUTH).json()["data"]
     assert setup["code"] not in {v["vessel_code"] for v in d["vessels"]}
+    assert setup["ext"] not in {x["device_external_id"] for x in d["devices"]}
+
+
+def test_registry_hides_monitor_of_inactive_vessel(
+    client: TestClient, db: Session, setup: dict[str, Any]
+) -> None:
+    """MON-24: an ACTIVE monitor on an INACTIVE vessel is not served (INGEST_TRUST_DEVICE_ID)."""
+    db.execute(text("UPDATE gateway_vessels SET status = 'INACTIVE' WHERE vessel_id = :v"),
+               {"v": setup["vessel"]})  # fmt: skip
+    d = client.get("/v1/ingest/registry", headers=AUTH).json()["data"]
     assert setup["ext"] not in {x["device_external_id"] for x in d["devices"]}
 
 
@@ -114,10 +127,20 @@ def test_active_monitor_session_is_returned(
 
 
 def test_placement_at_measured_time(client: TestClient, db: Session, setup: dict[str, Any]) -> None:
-    """C4: a reading measured before the monitor was placed on this vessel is refused."""
+    """C4: readings measured before the monitor was placed on this vessel are not stored. All of
+    them: the message is refused. Some (an old NIBP time): the rest is stored, the old ones noted."""
     early = NOW - timedelta(days=2)
     r = client.post("/v1/ingest/monitor", json=msg(setup, at=early), headers=AUTH)
     assert err(r) == (422, "DEVICE_VESSEL_MISMATCH")
+    body = msg(setup, eid="MSG-MIX")
+    body["readings"][1]["measured_at"] = early.isoformat()  # SPO2 measured before placement
+    r = client.post("/v1/ingest/monitor", json=body, headers=AUTH)
+    assert r.json()["data"]["readings_stored"] == 1
+    skipped = db.execute(
+        text("SELECT unmapped FROM ingest_events WHERE source_event_id = 'MSG-MIX'")
+    )
+    [u] = skipped.scalar_one()
+    assert (u["code"], u["type"]) == ("SPO2", "SKIPPED") and "value" not in u
 
 
 def test_vessel_mismatch(client: TestClient, db: Session, setup: dict[str, Any]) -> None:
@@ -172,3 +195,46 @@ def test_x_api_key_still_accepted(client: TestClient, setup: dict[str, Any]) -> 
 def test_validation(client: TestClient, setup: dict[str, Any], patch: dict[str, Any]) -> None:
     assert err(client.post("/v1/ingest/monitor", json=msg(setup) | patch, headers=AUTH)) == (
         422, "VALIDATION_ERROR")  # fmt: skip
+
+
+def test_waveform_stored_dropped_outside_placement_and_read_back(
+    client: TestClient, db: Session, setup: dict[str, Any]
+) -> None:
+    """Waveform packets: stored per channel (raw bytes), skipped outside the placement, resent = no
+    duplicate. The message is accepted with no readings at all (waveform-only is normal for Contec)."""
+    import base64
+
+    raw = bytes([86, 86, 85, 84, 80, 70, 60])
+    ok_pkt = {"code": "15", "name": "Pleth", "measured_at": NOW.isoformat(),
+              "data": base64.b64encode(raw).decode()}  # fmt: skip
+    old = {
+        **ok_pkt,
+        "code": "14",
+        "name": "RESP",
+        "measured_at": (NOW - timedelta(days=2)).isoformat(),
+    }
+    body = msg(setup, eid="MSG-WAVE", readings=[], waveforms=[ok_pkt, old])
+    assert client.post("/v1/ingest/monitor", json=body, headers=AUTH).status_code == 200
+    client.post("/v1/ingest/monitor", json=body, headers=AUTH)  # resend: one message, one packet
+    rows = db.execute(text("SELECT channel, label, data FROM monitor_waveforms WHERE device_id = :d"),
+                      {"d": setup["dev"]}).all()  # fmt: skip
+    assert [(r[0], r[1], bytes(r[2])) for r in rows] == [("15", "Pleth", raw)]
+    bad = {**ok_pkt, "data": "not base64!"}
+    r = client.post(
+        "/v1/ingest/monitor", json=msg(setup, eid="MSG-BAD", waveforms=[bad]), headers=AUTH
+    )
+    assert err(r) == (422, "VALIDATION_ERROR")
+
+
+def test_skipped_note_not_repeated(client: TestClient, db: Session, setup: dict[str, Any]) -> None:
+    """MON-25: the same old reading repeated in the next message is noted only once."""
+    early = (NOW - timedelta(days=2)).isoformat()
+    for eid in ("MSG-R1", "MSG-R2"):
+        body = msg(setup, eid=eid)
+        body["readings"][1]["measured_at"] = early
+        assert client.post("/v1/ingest/monitor", json=body, headers=AUTH).status_code == 200
+    n = db.execute(
+        text("SELECT jsonb_array_length(unmapped) FROM ingest_events "
+             "WHERE source_event_id IN ('MSG-R1','MSG-R2') ORDER BY source_event_id")
+    ).scalars().all()  # fmt: skip
+    assert n == [1, 0]

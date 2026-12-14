@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from ipaddress import IPv4Address, IPv6Address, ip_address
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import String, cast, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -164,6 +164,18 @@ def set_code(
     )
     if known is None:
         raise _invalid("measure_code", f"Kode ukur tidak dikenal: {measure_code}")
+    # Two Contec codes on one measure would race for the same monitor_readings row (unique per
+    # message + measure): the stored value would be whichever came first, e.g. PVC as heart rate.
+    taken = db.scalar(
+        select(MeasureCodeMap.source_code).where(
+            MeasureCodeMap.source == "CONTEC_HL7",
+            MeasureCodeMap.measure_code == measure_code,
+            MeasureCodeMap.source_code != source_code,
+        )
+    )
+    if taken is not None:
+        msg = f"{measure_code} sudah dipetakan dari kode {taken}; hapus pemetaan itu dulu"
+        raise AppError(409, "CONFLICT", msg)
     db.execute(
         pg_insert(MeasureCodeMap)
         .values(source="CONTEC_HL7", source_code=source_code, measure_code=measure_code, unit=unit)
@@ -210,35 +222,72 @@ class ReviewItem:
     vessel_code: str | None
     readings: int | None
     unmapped_codes: list[str]
+    unmapped: list[dict[str, str]]
     clock_skew_seconds: int | None
 
 
-def review(db: Session, limit: int) -> list[ReviewItem]:
-    """Newest first: accepted messages (count of values, never the values) and gateway refusals."""
+def review(
+    db: Session, limit: int, q: str | None = None, kind: str | None = None
+) -> tuple[list[ReviewItem], int]:
+    """Newest first: accepted messages (count of values, never the values) and gateway refusals.
+    `q` matches monitor, message id, sender IP or unmapped code; `kind` = ACCEPTED, UNMAPPED
+    (accepted with unknown codes) or REJECTED. Returns (newest `limit` rows, total matching)."""
+    like = q.strip() if q and q.strip() else None  # MON-31: icontains escapes % and _
     n = (
         select(func.count())
         .where(MonitorReading.ingest_event_id == IngestEvent.id)
         .scalar_subquery()
     )
-    acc = db.execute(
-        select(IngestEvent, Device.external_id, n)
-        .join(Device, Device.id == IngestEvent.device_id)
-        .order_by(IngestEvent.received_at.desc()).limit(limit)
-    ).all()  # fmt: skip
-    rej = db.scalars(
-        select(GatewayRejection).order_by(GatewayRejection.received_at.desc()).limit(limit)
-    )
-    items = [
-        ReviewItem("ACCEPTED", e.received_at, ext, e.source_event_id, str(e.sender_ip), None, cnt,
-                   list(e.unmapped_codes), e.clock_skew_seconds)
-        for e, ext, cnt in acc
-    ] + [
-        ReviewItem(r.reason, r.received_at, r.device_external_id, r.source_event_id,
-                   str(r.sender_ip), r.vessel_code, None, [], None)
-        for r in rej
-    ]  # fmt: skip
+    acc_where = []
+    if like:
+        acc_where.append(or_(
+            Device.external_id.icontains(like, autoescape=True),
+            IngestEvent.source_event_id.icontains(like, autoescape=True),
+            cast(IngestEvent.sender_ip, String).icontains(like, autoescape=True),
+            func.array_to_string(IngestEvent.unmapped_codes, " ").icontains(like, autoescape=True),
+        ))  # fmt: skip
+    if kind == "UNMAPPED":
+        acc_where.append(func.cardinality(IngestEvent.unmapped_codes) > 0)
+    rej_where = []
+    if like:
+        rej_where.append(or_(
+            GatewayRejection.device_external_id.icontains(like, autoescape=True),
+            GatewayRejection.source_event_id.icontains(like, autoescape=True),
+            cast(GatewayRejection.sender_ip, String).icontains(like, autoescape=True),
+            GatewayRejection.vessel_code.icontains(like, autoescape=True),
+        ))  # fmt: skip
+    want_acc, want_rej = kind != "REJECTED", kind in (None, "REJECTED")
+    items: list[ReviewItem] = []
+    total = 0
+    if want_acc:
+        base = (
+            select(IngestEvent).join(Device, Device.id == IngestEvent.device_id).where(*acc_where)
+        )
+        total += db.scalar(select(func.count()).select_from(base.subquery())) or 0
+        acc = db.execute(
+            base.add_columns(Device.external_id, n)
+            .order_by(IngestEvent.received_at.desc()).limit(limit)
+        ).all()  # fmt: skip
+        items += [
+            ReviewItem("ACCEPTED", e.received_at, ext, e.source_event_id, str(e.sender_ip), None,
+                       cnt, list(e.unmapped_codes), list(e.unmapped), e.clock_skew_seconds)
+            for e, ext, cnt in acc
+        ]  # fmt: skip
+    if want_rej:
+        total += (
+            db.scalar(select(func.count()).select_from(GatewayRejection).where(*rej_where)) or 0
+        )
+        rej = db.scalars(
+            select(GatewayRejection).where(*rej_where)
+            .order_by(GatewayRejection.received_at.desc()).limit(limit)
+        )  # fmt: skip
+        items += [
+            ReviewItem(r.reason, r.received_at, r.device_external_id, r.source_event_id,
+                       str(r.sender_ip), r.vessel_code, None, [], [], None)
+            for r in rej
+        ]  # fmt: skip
     items.sort(key=lambda i: i.received_at, reverse=True)
-    return items[:limit]
+    return items[:limit], total
 
 
 def add_rejection(

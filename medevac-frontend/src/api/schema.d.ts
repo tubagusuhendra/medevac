@@ -1099,6 +1099,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/cases/{case_id}/monitor-waveforms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gelombang monitor yang tertaut (Pleth, RESP, ABP), sampel mentah belum terkalibrasi */
+        get: operations["monitor_waveforms_v1_cases__case_id__monitor_waveforms_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/cases/{case_id}/import-monitor": {
         parameters: {
             query?: never;
@@ -1145,6 +1162,26 @@ export interface paths {
         };
         /** Deret waktu vital kasus (grafik dan tabel, VR-07) */
         get: operations["list_observations_v1_cases__case_id__observations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/cases/{case_id}/monitor-trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tren live monitor tertaut per menit (belum tersimpan di rekam medis)
+         * @description Rata-rata per parameter per menit dari data monitor (staging), sejak monitor dikonfirmasi pada pasien. Tidak menulis apa pun: yang masuk rekam medis tetap hanya lewat Mulai rekam atau Simpan vital. Kosong bila belum ada sesi monitor.
+         */
+        get: operations["monitor_trend_v1_cases__case_id__monitor_trend_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1331,7 +1368,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tinjauan data perangkat: kiriman terbaru dan penolakan */
+        /**
+         * Tinjauan data perangkat: kiriman terbaru dan penolakan
+         * @description `meta.total` = all rows matching `q`/`kind`; `data` = the newest `limit` of them.
+         */
         get: operations["review_v1_gateway_review_get"];
         put?: never;
         post?: never;
@@ -1776,6 +1816,19 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[WaveformsOut] */
+        ApiResponse_WaveformsOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["WaveformsOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[WorkLogOut] */
         ApiResponse_WorkLogOut_: {
             /**
@@ -2122,6 +2175,20 @@ export interface components {
             request_id: string;
             /** Data */
             data?: components["schemas"]["ShiftOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[list[TrendPointOut]] */
+        ApiResponse_list_TrendPointOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["TrendPointOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -3365,6 +3432,11 @@ export interface components {
             external_id: string;
             /** Model */
             model: string;
+            /**
+             * Vessel Id
+             * @description Kapal tempat monitor terpasang sekarang
+             */
+            vessel_id: string | null;
             /** Vessel Name */
             vessel_name: string | null;
             /**
@@ -4512,6 +4584,11 @@ export interface components {
             readings: number | null;
             /** Unmapped Codes */
             unmapped_codes: string[];
+            /**
+             * Unmapped
+             * @description Nama (OBX-3.2), satuan (OBX-6), tipe (OBX-2) per kode tak dikenal; tanpa nilai
+             */
+            unmapped: components["schemas"]["UnmappedOut"][];
             /** Clock Skew Seconds */
             clock_skew_seconds: number | null;
         };
@@ -4733,6 +4810,82 @@ export interface components {
             critical_p1: number;
             /** Evacuations Running */
             evacuations_running: number;
+        };
+        /** TrendPointOut */
+        TrendPointOut: {
+            /**
+             * Measure Code
+             * @example HR
+             */
+            measure_code: string;
+            /**
+             * Minute
+             * Format: date-time
+             * @description Awal menit (UTC)
+             */
+            minute: string;
+            /**
+             * Value
+             * @description Rata-rata nilai monitor dalam menit itu
+             * @example 84.5
+             */
+            value: string;
+        };
+        /**
+         * UnmappedIn
+         * @description What the monitor sent for an unmapped OBX (no value), so the admin can map it.
+         */
+        UnmappedIn: {
+            /**
+             * Code
+             * @description OBX-3.1
+             * @example 10
+             */
+            code: string;
+            /**
+             * Name
+             * @description OBX-3.2
+             * @default
+             * @example PVCs
+             */
+            name: string;
+            /**
+             * Unit
+             * @description OBX-6
+             * @default
+             * @example bpm
+             */
+            unit: string;
+            /**
+             * Type
+             * @description OBX-2
+             * @default
+             * @example NM
+             */
+            type: string;
+        };
+        /** UnmappedOut */
+        UnmappedOut: {
+            /**
+             * Code
+             * @example 10
+             */
+            code: string;
+            /**
+             * Name
+             * @example PVCs
+             */
+            name: string;
+            /**
+             * Unit
+             * @example bpm
+             */
+            unit: string;
+            /**
+             * Type
+             * @example NM
+             */
+            type: string;
         };
         /** UploaderOut */
         UploaderOut: {
@@ -4974,6 +5127,78 @@ export interface components {
              */
             ekg?: string[] | null;
         };
+        /**
+         * WaveformIn
+         * @description One waveform packet (OBX type ST): Base64 of unsigned 8-bit samples, uncalibrated.
+         */
+        WaveformIn: {
+            /**
+             * Code
+             * @description OBX-3.1: 14 RESP, 15 PLETH, 16/17/19/20 ABP
+             * @example 15
+             */
+            code: string;
+            /**
+             * Name
+             * @description OBX-3.2
+             * @default
+             * @example Pleth
+             */
+            name: string;
+            /**
+             * Measured At
+             * Format: date-time
+             * @description OBX-14, sudah UTC
+             */
+            measured_at: string;
+            /**
+             * Data
+             * @example VlZWVVRTUlBOTEtJR0VDQT89Ojo5
+             */
+            data: string;
+        };
+        /** WaveformPacketOut */
+        WaveformPacketOut: {
+            /**
+             * Channel
+             * @description 14 RESP, 15 PLETH, 16/17/19/20 ABP
+             * @example 15
+             */
+            channel: string;
+            /**
+             * Label
+             * @example Pleth
+             */
+            label: string;
+            /**
+             * Measured At
+             * Format: date-time
+             * @description Awal paket, waktu monitor (UTC)
+             */
+            measured_at: string;
+            /**
+             * Data
+             * @description Base64 dari sampel 8-bit tanpa tanda; belum terkalibrasi
+             */
+            data: string;
+        };
+        /** WaveformsOut */
+        WaveformsOut: {
+            /**
+             * Calibrated
+             * @description Laju sampel dan skala amplitudo belum diverifikasi vendor
+             * @default false
+             * @constant
+             */
+            calibrated: false;
+            /**
+             * Device Id
+             * @description Monitor tertaut ke pasien; null = belum ada sesi
+             */
+            device_id: string | null;
+            /** Packets */
+            packets: components["schemas"]["WaveformPacketOut"][];
+        };
         /** WorkLogIn */
         WorkLogIn: {
             /**
@@ -5081,6 +5306,10 @@ export interface components {
             readings: components["schemas"]["ReadingIn"][];
             /** Unmapped Codes */
             unmapped_codes?: string[];
+            /** Unmapped */
+            unmapped?: components["schemas"]["UnmappedIn"][];
+            /** Waveforms */
+            waveforms?: components["schemas"]["WaveformIn"][];
             /** Raw Ref */
             raw_ref?: string | null;
             /** Raw Sha256 */
@@ -8163,6 +8392,58 @@ export interface operations {
             };
         };
     };
+    monitor_waveforms_v1_cases__case_id__monitor_waveforms_get: {
+        parameters: {
+            query?: {
+                seconds?: number;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_WaveformsOut_"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     import_monitor_v1_cases__case_id__import_monitor_post: {
         parameters: {
             query?: never;
@@ -8295,6 +8576,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_list_ObservationOut__"];
+                };
+            };
+            /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description NOT_FOUND (kasus di luar cakupan juga 404) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    monitor_trend_v1_cases__case_id__monitor_trend_get: {
+        parameters: {
+            query?: {
+                /** @description Mulai (inklusif) */
+                from?: string | null;
+                /** @description Sampai (eksklusif) */
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_TrendPointOut__"];
                 };
             };
             /** @description FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan) */
@@ -8710,6 +9046,9 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description Monitor, ID pesan, IP, atau kode */
+                q?: string | null;
+                kind?: ("ACCEPTED" | "UNMAPPED" | "REJECTED") | null;
             };
             header?: never;
             path?: never;

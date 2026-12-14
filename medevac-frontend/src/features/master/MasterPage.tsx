@@ -213,7 +213,10 @@ export function ResourceScreen<Row>({ def, title, intro, tabs }: { def: Resource
                         </span>
                       </td>
                       <td className="py-2 pr-4 pl-1.5 text-right">
-                        <RowMenu name={def.code(r)} items={[{ label: `Ubah ${def.noun}`, onSelect: () => open(id) }]} />
+                        <RowMenu
+                          name={def.code(r)}
+                          items={[{ label: `Ubah ${def.noun}`, onSelect: () => open(id) }, ...(def.rowActions?.(r, () => (writes.remove(r), on && open(null))) ?? [])]}
+                        />
                       </td>
                     </tr>
                   )

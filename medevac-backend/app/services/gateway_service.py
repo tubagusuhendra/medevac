@@ -20,6 +20,7 @@ from app.models.cases import (
     MeasureCodeMap,
     MonitorReading,
     MonitorSession,
+    MonitorWaveform,
     RefCode,
 )
 
@@ -44,8 +45,11 @@ def registry(db: Session, now: datetime) -> Registry:
         .join(GatewayDevice, GatewayDevice.device_id == Device.id)
         .join(DeviceAssignment, DeviceAssignment.device_id == Device.id)
         .join(Vessel, Vessel.id == DeviceAssignment.vessel_id)
+        .join(GatewayVessel, GatewayVessel.vessel_id == Vessel.id)
         .where(
             GatewayDevice.status == "ACTIVE",
+            GatewayVessel.status == "ACTIVE",  # MON-24: nothing from an inactive vessel, any mode
+            Vessel.active.is_(True),
             DeviceAssignment.installed_at <= now,
             DeviceAssignment.removed_at.is_(None) | (DeviceAssignment.removed_at > now),
         )
@@ -64,6 +68,14 @@ class Reading:
 
 
 @dataclass(frozen=True)
+class Waveform:
+    channel: str
+    label: str
+    measured_at: datetime
+    data: bytes  # raw 8-bit samples; clinical data, never logged
+
+
+@dataclass(frozen=True)
 class Message:
     source: str
     gateway_id: str
@@ -76,6 +88,8 @@ class Message:
     received_at: datetime
     readings: list[Reading]
     unmapped_codes: list[str]
+    unmapped: list[dict[str, str]]
+    waveforms: list[Waveform]
     raw_ref: str | None
     raw_sha256: str | None
 
@@ -109,13 +123,34 @@ def ingest(db: Session, m: Message) -> Stored:
     if unknown:
         raise AppError(422, "VALIDATION_ERROR", f"Kode ukur tidak dikenal: {', '.join(unknown)}")
     # C4: the placement valid at each measured time, not at receipt (late messages, moved monitors).
+    # A reading measured outside the placement (e.g. an old NIBP time in OBX-14) is skipped and
+    # noted for the review; the message is refused only when none of its readings fits.
     placements: dict[datetime, uuid.UUID] = {}
     for at in {r.measured_at for r in m.readings}:
         p = _placement(db, device.id, at)
-        if p is None or p[1] != m.vessel_code:
-            raise AppError(422, "DEVICE_VESSEL_MISMATCH",
-                           "Monitor tidak terpasang di kapal pengirim pada waktu ukur")  # fmt: skip
-        placements[at] = p[0]
+        if p is not None and p[1] == m.vessel_code:
+            placements[at] = p[0]
+    if m.readings and not placements:
+        raise AppError(422, "DEVICE_VESSEL_MISMATCH",
+                       "Monitor tidak terpasang di kapal pengirim pada waktu ukur")  # fmt: skip
+    skipped = [r for r in m.readings if r.measured_at not in placements]
+    readings = [r for r in m.readings if r.measured_at in placements]
+    notes = [
+        {"code": r.measure_code, "name": f"waktu ukur {r.measured_at:%Y-%m-%d %H:%M} UTC",
+         "unit": r.unit or "", "type": "SKIPPED"}
+        for r in skipped
+    ]  # fmt: skip
+    if notes:
+        # MON-25: the monitor repeats its last NIBP in every message; note it once, not per message.
+        # shortcut: compares with the device's previous event only, enough for a steady repeat.
+        last = db.scalar(
+            select(IngestEvent.unmapped)
+            .where(IngestEvent.device_id == device.id)
+            .order_by(IngestEvent.received_at.desc())
+            .limit(1)
+        )
+        notes = [n for n in notes if n not in (last or [])]
+    unmapped = m.unmapped + notes
     skew = int((m.sent_at - m.received_at).total_seconds()) if m.sent_at else None
     event_id = db.scalar(
         pg_insert(IngestEvent)
@@ -123,7 +158,8 @@ def ingest(db: Session, m: Message) -> Stored:
             source=m.source, device_id=device.id, source_event_id=m.source_event_id,
             gateway_id=m.gateway_id, sender_ip=m.sender_ip, hl7_version=m.hl7_version,
             sent_at=m.sent_at, received_at=m.received_at, clock_skew_seconds=skew,
-            unmapped_codes=m.unmapped_codes, raw_ref=m.raw_ref, raw_sha256=m.raw_sha256,
+            unmapped_codes=m.unmapped_codes, unmapped=unmapped, raw_ref=m.raw_ref,
+            raw_sha256=m.raw_sha256,
         )
         .on_conflict_do_nothing(index_elements=["device_id", "source_event_id"])
         .returning(IngestEvent.id)
@@ -132,7 +168,7 @@ def ingest(db: Session, m: Message) -> Stored:
         db.rollback()
         return ingest(db, m)
     stored = 0
-    if m.readings:
+    if readings:
         rows = [
             {
                 "device_id": device.id,
@@ -144,10 +180,35 @@ def ingest(db: Session, m: Message) -> Stored:
                 "measured_at": r.measured_at,
                 "ingest_event_id": event_id,
             }  # fmt: skip
-            for r in m.readings
+            for r in readings
         ]
         stmt = pg_insert(MonitorReading).values(rows).on_conflict_do_nothing()
         stored = len(db.execute(stmt.returning(MonitorReading.id)).all())
+    if m.waveforms:
+        # Packets outside the monitor's placement are dropped like readings (no note: bulk data).
+        fits = [
+            w for w in m.waveforms
+            if (pl := _placement(db, device.id, w.measured_at)) and pl[1] == m.vessel_code
+        ]  # fmt: skip
+        if fits:
+            db.execute(
+                pg_insert(MonitorWaveform)
+                .values(
+                    [
+                        {
+                            "device_id": device.id,
+                            "ingest_event_id": event_id,
+                            "source_event_id": m.source_event_id,
+                            "channel": w.channel,
+                            "label": w.label,
+                            "measured_at": w.measured_at,
+                            "data": w.data,
+                        }
+                        for w in fits
+                    ]
+                )
+                .on_conflict_do_nothing()
+            )
     session_id = db.scalar(
         select(MonitorSession.id).where(
             MonitorSession.device_id == device.id, MonitorSession.ended_at.is_(None)

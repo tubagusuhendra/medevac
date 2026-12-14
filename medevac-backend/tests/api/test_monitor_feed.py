@@ -182,3 +182,76 @@ def test_reading_in_the_confirmation_second_counts(
     r = client.post(f"/v1/cases/{world['case']}/import-monitor", json={"monitor_session_id": sid},
                     headers=world["sm"])  # fmt: skip
     assert r.status_code == 201, r.json()
+
+
+def wave(
+    client: TestClient, s: dict[str, Any], eid: str, at: datetime, raw: bytes, rx: int = 0
+) -> None:
+    import base64
+
+    body = msg(s, eid=eid, at=at, readings=[])
+    body["received_at"] = (at + timedelta(seconds=rx)).isoformat()  # gateway receive time
+    body["waveforms"] = [{"code": "15", "name": "Pleth", "measured_at": at.isoformat(),
+                          "data": base64.b64encode(raw).decode()}]  # fmt: skip
+    assert client.post("/v1/ingest/monitor", json=body, headers=AUTH).status_code == 200
+
+
+def test_waveforms_only_for_the_linked_monitor_and_purged_after_retention(
+    client: TestClient, db: Session, world: dict[str, Any]
+) -> None:
+    """Waveform follows the Live Monitor rule: nothing before a Site Medic confirms the monitor on the
+    patient (no preview), then the raw samples of the last seconds. Clinical data: not Admin/Viewer."""
+    import base64
+
+    from app.services import vital_recording_service as svc
+
+    url = f"/v1/cases/{world['case']}/monitor-waveforms"
+    wave(client, world, "W-0", datetime.now(UTC) - timedelta(seconds=3), bytes([1, 2, 3]))
+    d = client.get(url, headers=world["alarm"]).json()["data"]
+    assert (d["device_id"], d["packets"], d["calibrated"]) == (
+        None,
+        [],
+        False,
+    )  # not linked: no preview
+    confirm(client, world)
+    wave(client, world, "W-1", datetime.now(UTC) + timedelta(seconds=1), bytes([86, 85, 84]))
+    d = client.get(url, headers=world["alarm"]).json()["data"]
+    assert [(p["channel"], base64.b64decode(p["data"])) for p in d["packets"]] == [
+        ("15", bytes([86, 85, 84]))
+    ]
+    # two packets with the same second (real monitor): they come back in the order they arrived
+    same = datetime.now(UTC).replace(microsecond=0) + timedelta(seconds=2)
+    wave(client, world, "W-3", same, bytes([12, 13]), rx=2)  # arrived second, sent first
+    wave(client, world, "W-2", same, bytes([10, 11]), rx=1)
+    d = client.get(url, headers=world["alarm"]).json()["data"]
+    assert [list(base64.b64decode(p["data"])) for p in d["packets"][-2:]] == [[10, 11], [12, 13]]
+    for role in ("VIEWER", "ADMIN"):
+        assert err(client.get(url, headers=auth(db, role, world["vessel"])))[0] == 403
+    db.execute(text("UPDATE monitor_waveforms SET received_at = now() - interval '25 hours'"))
+    assert svc.purge_waveforms(db, datetime.now(UTC)) >= 1
+    assert client.get(url, headers=world["alarm"]).json()["data"]["packets"] == []
+
+
+def test_live_trend_needs_no_recording_and_writes_nothing(
+    client: TestClient, db: Session, world: dict[str, Any]
+) -> None:
+    """The chart is live as soon as the monitor is confirmed on the patient: per-minute averages of
+    the staging values. Nothing goes into the medical record (observations) without Mulai rekam or
+    Simpan vital. Before confirmation: empty (no preview outside the Site Medic)."""
+    url = f"/v1/cases/{world['case']}/monitor-trend"
+    send(client, world, "T-0", datetime.now(UTC) - timedelta(seconds=30), hr=70)
+    assert client.get(url, headers=world["alarm"]).json()["data"] == []  # not linked yet
+    confirm(client, world)
+    minute = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(minutes=1)
+    send(client, world, "T-1", minute + timedelta(seconds=5), hr=80)
+    send(client, world, "T-2", minute + timedelta(seconds=35), hr=90)
+    rows = client.get(url, params={"to": (minute + timedelta(minutes=2)).isoformat()},
+                      headers=world["alarm"]).json()["data"]  # fmt: skip
+    hr = [r for r in rows if r["measure_code"] == "HR"]
+    assert [(r["minute"][:16], float(r["value"])) for r in hr][-1] == (
+        minute.isoformat()[:16], 85.0)  # fmt: skip
+    obs = db.execute(text("SELECT count(*) FROM observations o JOIN encounters e ON e.id = o.encounter_id "
+                          "WHERE e.case_id = :c"), {"c": world["case"]}).scalar()  # fmt: skip
+    assert obs == 0  # live trend is not the medical record
+    for role in ("VIEWER", "ADMIN"):
+        assert err(client.get(url, headers=auth(db, role, world["vessel"])))[0] == 403

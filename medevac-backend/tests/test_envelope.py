@@ -114,3 +114,28 @@ def test_access_log_has_path_status_and_no_query(
     assert r.headers["x-request-id"]
     client.get("/health")
     assert len([x for x in caplog.records if x.name == "app.access"]) == 1  # /health not logged
+
+
+def test_json_log_keeps_extra_counters() -> None:
+    """The worker logs counters through `extra`; the formatter used to drop them, so a purge could
+    not be seen in `docker compose logs`. Never put patient data in extra (rule 5)."""
+    import io
+    import json
+    import logging
+
+    from app.core.logging import JsonFormatter
+
+    buf = io.StringIO()
+    handler = logging.StreamHandler(buf)
+    handler.setFormatter(JsonFormatter())
+    log = logging.getLogger("probe.extra")
+    log.addHandler(handler)
+    log.setLevel("INFO")
+    log.info("recordings tick", extra={"recordings": 0, "waveforms_purged": 12})
+    entry = json.loads(buf.getvalue())
+    assert (entry["msg"], entry["recordings"], entry["waveforms_purged"]) == (
+        "recordings tick",
+        0,
+        12,
+    )
+    assert "args" not in entry and "name" not in entry  # LogRecord internals stay out

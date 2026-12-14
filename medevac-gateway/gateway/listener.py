@@ -11,6 +11,7 @@ content or vital values (rule 5).
 """
 
 import asyncio
+import base64
 import collections
 import hashlib
 import ipaddress
@@ -22,13 +23,13 @@ import urllib.error
 import urllib.request
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from gateway.mllp import FrameTooLarge, Message, ack, hl7_time, parse, problem, read_frame
@@ -85,6 +86,12 @@ class Settings(BaseSettings):
     # sender IP is resolved by the registered MSH-4 instead of being closed. Keep false in
     # production; real fix = static IP/VPN per vessel (spec A2).
     trust_device_id: bool = False
+    # Raw HL7 copies of DELIVERED messages are kept this long in queue.sqlite3 (MON-17). The data
+    # itself is in MEDSA by then. 0 would delete at once, so the minimum is 1.
+    archive_hours: int = Field(48, ge=1)
+    # The monitor stamps its clock with a fixed offset (Contec CMS: +0800) whatever the vessel zone.
+    # true = ignore it and read the wall clock as the vessel's own time zone (Master data → Kapal).
+    ignore_device_offset: bool = False
 
 
 # ---------------------------------------------------------------- registry
@@ -128,6 +135,28 @@ def api_call(cfg: Settings, method: str, path: str, body: Any = None, rid: str |
 # ---------------------------------------------------------------- HL7 -> JSON (B10)
 
 
+# Contec waveform OBX (type ST, OBX-5 = Base64 of unsigned 8-bit samples).
+# Source: docs/contec data grafik.docx.
+# Type-ST codes seen on a real Contec CMS: 14 RESP, 15 PLETH, 16/17/19/20 ABP (named by the monitor)
+# and 1, 2, 7, 9-13 (ECG candidates: their names arrive garbled and the vendor has not confirmed
+# which lead is which, so the screen labels them CHn). Codes 1 and 2 also exist as numbers
+# (1^HR, 2^PVC, type NM): only type ST is a waveform. Anything that is not valid Base64 of
+# <= 4096 bytes stays "tak dikenal", never drawn as if it were 8-bit samples.
+REPORT_EVERY_SEC = 60.0  # refused monitor: one review row + one raw sample per minute (MON-23)
+WAVEFORM_CODES = frozenset(
+    {"1", "2", "7", "9", "10", "11", "12", "13", "14", "15", "16", "17", "19", "20"}
+)
+MAX_WAVEFORMS = 20  # the API refuses more per message, which would lose its readings too
+MAX_WAVE_BYTES = 4096
+
+def _wave_bytes(o: Any) -> str | None:
+    """OBX-5 when it is valid Base64 of 1..MAX_WAVE_BYTES bytes, else None (kept as unmapped)."""
+    try:
+        n = len(base64.b64decode(o.value, validate=True))
+    except ValueError:
+        return None
+    return o.value if 0 < n <= MAX_WAVE_BYTES else None
+
 def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
     """Spec "JSON dari gateway ke MEDSA". Unknown codes, non-numeric values and units other than
     the mapped one go to unmapped_codes instead of being stored wrong."""
@@ -135,11 +164,25 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
     assert m is not None  # only valid messages are queued
     tz = ZoneInfo(reg.timezone.get(row.vessel_code, "UTC"))
     received = datetime.fromisoformat(row.received_at)
-    sent = hl7_time(m.sent, tz)
-    fallback = hl7_time(m.obr_time, tz) or sent or received
+    ign = cfg.ignore_device_offset
+    sent = hl7_time(m.sent, tz, ign)
+    fallback = hl7_time(m.obr_time, tz, ign) or sent or received
     readings: list[dict[str, Any]] = []
     unmapped: list[str] = []
+    detail: dict[str, dict[str, str]] = {}  # code -> what the admin needs to map it (no values)
+    waves: list[dict[str, str]] = []
     for seq, o in enumerate(m.obx, 1):
+        if (
+            o.value_type == "ST"
+            and o.code in WAVEFORM_CODES
+            and len(waves) < MAX_WAVEFORMS
+            and (data := _wave_bytes(o))
+        ):
+            at = hl7_time(o.observed, tz, ign) or fallback
+            waves.append(
+                {"code": o.code, "name": o.name, "measured_at": at.isoformat(), "data": data}
+            )
+            continue
         mapped = reg.codes.get(o.code)
         try:
             value = Decimal(o.value)
@@ -151,9 +194,13 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
             or not value.is_finite()
             or (o.unit and o.unit != mapped[1])
         ):
-            unmapped.append(o.code or f"OBX-{seq}")
+            code = o.code or f"OBX-{seq}"
+            unmapped.append(code)
+            detail.setdefault(
+                code, {"code": code, "name": o.name, "unit": o.unit, "type": o.value_type}
+            )
             continue
-        at = hl7_time(o.observed, tz) or fallback
+        at = hl7_time(o.observed, tz, ign) or fallback
         readings.append({
             "seq": seq, "measure_code": mapped[0], "source_code": o.code, "value": str(value),
             "unit": mapped[1], "result_status": o.status, "measured_at": at.isoformat(),
@@ -165,8 +212,9 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
         "device_external_id": row.device_external_id, "device_model": m.model,
         "source_event_id": row.source_event_id, "message_type": m.message_type,
         "hl7_version": m.version or None, "sent_at_device_local": m.sent or None,
-        "sent_at": sent.isoformat() if sent else None, "readings": readings,
-        "unmapped_codes": sorted(set(unmapped)), "raw_ref": f"gw-queue/{row.id}",
+        "sent_at": sent.isoformat() if sent else None, "readings": readings, "waveforms": waves,
+        "unmapped_codes": sorted(set(unmapped)), "unmapped": [detail[c] for c in sorted(detail)],
+        "raw_ref": f"gw-queue/{row.id}",
         "raw_sha256": row.sha256,
     }  # fmt: skip
 
@@ -182,6 +230,9 @@ class Gateway:
         self.active = 0
         self.pending: set[asyncio.Future[None]] = set()
         self.sent: dict[str, collections.deque[float]] = collections.defaultdict(collections.deque)
+        # Refusals are reported once per (reason, monitor) per REPORT_EVERY_SEC, not per message:
+        # a monitor left sending after it was turned off must not fill gateway_rejections (MON-23).
+        self.reported: dict[tuple[str, str], float] = {}
         if self.cache.exists():
             self.reg = Registry.from_api(json.loads(self.cache.read_text()))
 
@@ -268,21 +319,25 @@ class Gateway:
         if not self._within_rate(m.device_id, device[2] if device else 120):  # B7, before storing
             event(logging.WARNING, "RATE_LIMITED", ack="AR", **base)
             return "AR", "Batas frekuensi pesan terlampaui"
-        if device is None:  # B5: raw kept locally (reprocess after registration), Admin told
-            await self._add(row, "UNKNOWN_DEVICE")
+        if device is None:  # B5: Admin told, one sample kept per minute (raw for vendor analysis)
+            if self._first_in_window("UNKNOWN_DEVICE", m.device_id):
+                await self._add(row, "UNKNOWN_DEVICE")
+                self._report("UNKNOWN_DEVICE", row)
             event(logging.WARNING, "UNKNOWN_DEVICE", ack="AR", **base)
-            self._report("UNKNOWN_DEVICE", row)
             return "AR", "Perangkat tidak terdaftar"
         if device[1] != vessel:  # B6
             event(logging.WARNING, "DEVICE_IP_MISMATCH", ack="AR", device_vessel=device[1], **base)
-            self._report("DEVICE_IP_MISMATCH", row)
+            if self._first_in_window("DEVICE_IP_MISMATCH", m.device_id):
+                self._report("DEVICE_IP_MISMATCH", row)
             return "AR", "Perangkat tidak terdaftar untuk IP pengirim"
         try:
             await self._add(row, "PENDING")  # B8: committed before the ACK
         except Exception as e:
             event(logging.ERROR, "QUEUE_WRITE_FAILED", error=_err(e), **base)
             raise ConnectionError from e  # no ACK: the monitor resends
-        sent = hl7_time(m.sent, ZoneInfo(self.reg.timezone.get(vessel, "UTC")))
+        sent = hl7_time(
+            m.sent, ZoneInfo(self.reg.timezone.get(vessel, "UTC")), self.cfg.ignore_device_offset
+        )
         skew = int((sent - datetime.fromisoformat(row.received_at)).total_seconds()) if sent else 0
         if abs(skew) > self.cfg.clock_skew_warn_sec:  # GW-10
             event(logging.WARNING, "CLOCK_SKEW", skew_seconds=skew, **base)
@@ -312,6 +367,16 @@ class Gateway:
     async def _add(self, row: Row, status: str) -> None:
         await asyncio.to_thread(self.store.add, row, status)
 
+    def _first_in_window(self, reason: str, device: str) -> bool:
+        """True for the first refusal of this kind from this monitor in REPORT_EVERY_SEC. Before:
+        every refused message stored its raw HL7 and added a gateway_rejections row (±86.400/day
+        for one forgotten monitor); the raw was never reprocessed. Now: one sample per minute."""
+        now = time.monotonic()
+        if now - self.reported.get((reason, device), -REPORT_EVERY_SEC) < REPORT_EVERY_SEC:
+            return False
+        self.reported[(reason, device)] = now
+        return True
+
     def _within_rate(self, device: str, per_min: int) -> bool:
         now, q = time.monotonic(), self.sent[device]
         while q and now - q[0] > 60:
@@ -339,7 +404,7 @@ class Gateway:
             except urllib.error.HTTPError as e:
                 if e.code == 422:  # the API refuses the content: retrying cannot help
                     self.store.failed(r.id, _err(e))
-                    event(logging.ERROR, "DELIVERY_REJECTED", error=_err(e),
+                    event(logging.ERROR, "DELIVERY_REJECTED", error=_err(e), **_api_error(e),
                           source_event_id=r.source_event_id, request_id=rid)  # fmt: skip
                 else:  # 401 (wrong token: alert), 5xx: keep in the queue
                     self._retry(r, e, rid)
@@ -357,6 +422,24 @@ class Gateway:
         event(level, "DELIVERY_RETRY", error=_err(e), attempts=r.attempts + 1,
               source_event_id=r.source_event_id, request_id=rid)  # fmt: skip
 
+    def prune_archive(self) -> int:
+        """One pass of retention; returns how many rows were deleted (counts only, rule 5)."""
+        cutoff = (datetime.now(UTC) - timedelta(hours=self.cfg.archive_hours)).isoformat()
+        total = 0
+        while (n := self.store.prune(cutoff)) > 0:
+            total += n
+        return total
+
+    async def prune_loop(self) -> None:
+        while True:
+            try:
+                gone = await asyncio.to_thread(self.prune_archive)
+                if gone:
+                    event(logging.INFO, "ARCHIVE_PRUNED", rows=gone, keep_hours=self.cfg.archive_hours)
+            except Exception as e:
+                event(logging.ERROR, "ARCHIVE_PRUNE_FAILED", error=_err(e))
+            await asyncio.sleep(600)
+
     async def deliver_loop(self) -> None:
         while True:
             try:
@@ -366,6 +449,16 @@ class Gateway:
                 tried = 0
             await asyncio.sleep(0.2 if tried else 1.0)
 
+
+def _api_error(e: urllib.error.HTTPError) -> dict[str, Any]:
+    """API error code and the names of invalid fields: enough to act on a 422. Messages are left
+    out because they may echo the input (rule 5)."""
+    try:
+        err = json.loads(e.read())["error"]
+        fields = [str(d.get("field"))[:80] for d in err.get("details") or []][:10]
+        return {"api_code": str(err["code"])[:40], "fields": fields}
+    except Exception:
+        return {}
 
 def _err(e: Exception) -> str:
     """Exception type and HTTP status only: never a message body that may echo input (rule 5)."""
@@ -381,7 +474,11 @@ async def serve(gw: Gateway, **kw: Any) -> asyncio.Server:
 async def run(cfg: Settings) -> None:
     Path(cfg.data_dir).mkdir(parents=True, exist_ok=True)
     gw = Gateway(cfg, Store(str(Path(cfg.data_dir) / "queue.sqlite3")))
-    tasks = [asyncio.create_task(gw.refresh_loop()), asyncio.create_task(gw.deliver_loop())]
+    tasks = [
+        asyncio.create_task(gw.refresh_loop()),
+        asyncio.create_task(gw.deliver_loop()),
+        asyncio.create_task(gw.prune_loop()),
+    ]
     server = await serve(gw)
     event(logging.INFO, "LISTENING", port=cfg.mllp_port, gateway_id=cfg.gateway_id)
     stop = asyncio.Event()

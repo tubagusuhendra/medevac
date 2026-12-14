@@ -25,7 +25,10 @@ def main() -> None:
         try:
             with SessionLocal() as db:
                 n = vital_recording_service.run_recordings(db, datetime.now(UTC))
-            log.info("recordings tick", extra={"recordings": n})  # counts only, no vitals (rule 5)
+                purged = vital_recording_service.purge_waveforms(db, datetime.now(UTC))
+            log.info(
+                "recordings tick", extra={"recordings": n, "waveforms_purged": purged}
+            )  # counts only (rule 5)
         except Exception:
             log.exception("recordings tick failed")  # next tick retries; the job is idempotent
         time.sleep(max(1.0, every - (time.monotonic() - started)))
