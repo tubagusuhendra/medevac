@@ -194,6 +194,8 @@ Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-xx).
 - Prosedur restore lengkap (DB + bucket) di `deploy/README.md`, diuji di mesin lain (UAT 10, ADM-15).
 - Status backup terakhir di layar Admin (ADM-15) menyusul.
 
+> **Vendor Contec:** pertanyaan siap kirim (16 butir, dengan fakta terukur dari staging) ada di `docs/PERTANYAAN_VENDOR_CONTEC.md`. Jawabannya menutup MON-09, 10, 11, 25, 26, 27, 29 dan pertanyaan terbuka 3 dan 4 di `docs/specs/GATEWAY_CONTEC.md`.
+
 ### Status integrasi Contec per 13 Des 2026 (baca ini dulu bila melanjutkan)
 
 Branch `feat/gateway-vessel-monitor-setup` (20 commit di atas `feat/ingest-gateway`, semuanya sudah di-push). Migrasi baru: 016 (kolom `unmapped`), 017 (`monitor_waveforms`), 018 (index purge), 019 (hapus seed LOINC), 020 (index baca). Env baru opsional: `WAVEFORM_RETENTION_HOURS` (backend) dan `INGEST_IGNORE_DEVICE_OFFSET` (gateway). Deploy: `git pull && docker compose up -d --build`, lalu `cd deploy/ingest && docker compose up -d --build`.
