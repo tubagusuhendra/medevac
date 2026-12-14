@@ -35,6 +35,10 @@ diberi ID atau nomor seri unik lewat menu?
 **10. Koneksi putus.** Apakah monitor menunggu balasan (ACK), dan apakah pesan dikirim ulang kalau
 koneksi putus?
 
+**11. Interval kirim.** Monitor mengirim 5-7 pesan sekaligus lalu diam 4-9 detik (diukur di server
+kami). Apakah monitor bisa diatur mengirim **tiap 1 detik** tanpa menahan data? Di menu mana? Ini
+menentukan seberapa "langsung" gelombang tampil untuk dokter.
+
 ## Yang kami minta dikirimkan
 
 1. Dokumen resmi protokol HL7 Contec untuk model dan firmware tersebut (termasuk tabel kode).
@@ -55,6 +59,7 @@ Pengirim: tim MEDSA (isi nama dan kontak sebelum dikirim).
 | 1, 9 | MON-11, MON-27 (pemetaan kode, satuan, SpO₂/RR) |
 | 5, 6 | MON-25, MON-26 (tensi berulang, deteksi demo) |
 | 7, 8, 10 | MON-18, MON-24 (ID monitor, jam, ACK/kirim ulang) |
+| 11 | Jeda waveform di layar (`docs/WAVEFORM_LATENCY.md`) |
 
 Pertanyaan detail lama (OBX-7, urutan paket gelombang, kode ABP 16/17/19/20, interval kirim, ukuran
 pesan) dihapus dari versi kirim; tanyakan lisan kalau vendor bisa menjawab hal teknis.
