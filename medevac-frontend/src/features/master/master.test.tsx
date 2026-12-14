@@ -418,4 +418,20 @@ describe('export / import', () => {
     expect(within(dialog).getByText('Baris 4, kolom city: Field required')).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Terapkan' })).toBeDisabled()
   })
+
+  it('Riwayat lists export and import runs of this menu from the audit', async () => {
+    routes['GET /v1/admin/data/referral-facilities/history'] = () =>
+      ok([
+        { action: 'IMPORT_MASTER', at: '2026-12-14T07:00:00Z', by: 'admin', sha256: 'abcdef1234567890', rows: { referral_facilities: { new: 2, changed: 1, same: 3 } } },
+        { action: 'EXPORT_MASTER', at: '2026-12-14T06:00:00Z', by: 'admin', sha256: '0123456789abcdef', rows: { referral_facilities: 5 } },
+      ])
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Riwayat' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Riwayat export/import RS rujukan' })
+    expect(await within(dialog).findByText('referral_facilities: baru 2, diubah 1')).toBeInTheDocument()
+    expect(within(dialog).getByText('referral_facilities 5')).toBeInTheDocument()
+    expect(within(dialog).getByText('abcdef123456')).toBeInTheDocument()
+  })
 })
+

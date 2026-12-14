@@ -1,14 +1,16 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, api, unwrap } from '../../api/client'
 import type { components } from '../../api/schema'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { RowMenu } from '../../components/RowMenu'
+import { formatTime } from '../cases/labels'
 import { confirm } from '../../lib/confirm'
 import { pushToast } from '../../lib/toast'
 
 type Preview = components['schemas']['PreviewOut']
 type Sheet = components['schemas']['SheetReportOut']
+type History = components['schemas']['HistoryOut']
 
 const btn = 'h-10 shrink-0 rounded-lg border border-input-line bg-white px-4 text-sm font-semibold hover:border-primary disabled:opacity-50'
 
@@ -39,6 +41,7 @@ export function DataTransfer({ menu, title }: { menu: string; title: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [history, setHistory] = useState(false)
 
   async function run(fn: () => Promise<void>) {
     setBusy(true)
@@ -115,6 +118,7 @@ export function DataTransfer({ menu, title }: { menu: string; title: string }) {
             onSelect: () => input.current?.click(),
             disabled: busy,
           },
+          { label: 'Riwayat', onSelect: () => setHistory(true) },
         ]}
       />
       <input
@@ -134,6 +138,7 @@ export function DataTransfer({ menu, title }: { menu: string; title: string }) {
           <ErrorNotice error={error} />
         </div>
       )}
+      {history && <HistoryDialog menu={menu} title={title} onClose={() => setHistory(false)} />}
       {preview && (
         <PreviewDialog
           title={title}
@@ -268,5 +273,78 @@ function SheetReport({ s }: { s: Sheet }) {
         </div>
       )}
     </section>
+  )
+}
+
+const totals = (rows: History['rows']) =>
+  Object.entries(rows ?? {})
+    .map(([sheet, v]) => (typeof v === 'number' ? `${sheet} ${v}` : `${sheet}: baru ${(v as Record<string, number>).new}, diubah ${(v as Record<string, number>).changed}`))
+    .join(' · ')
+
+/** IE-03: export/import runs of this menu, read from the audit trail. */
+function HistoryDialog({ menu, title, onClose }: { menu: string; title: string; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const list = useQuery({
+    queryKey: ['master', 'history', menu],
+    queryFn: () => unwrap(api.GET('/v1/admin/data/{menu}/history', { params: { path: { menu } } })),
+  })
+  useEffect(() => {
+    const d = ref.current
+    if (d && !d.open) d.showModal()
+    return () => d?.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="history-title"
+      onCancel={(e) => (e.preventDefault(), onClose())}
+      className="m-auto max-h-[90vh] w-[min(56rem,calc(100vw-2rem))] rounded-[14px] border border-card-line bg-white p-0 text-text shadow-xl backdrop:bg-ink/50"
+    >
+      <div className="flex flex-col gap-4 p-5">
+        <h2 id="history-title" className="font-semibold">
+          Riwayat export/import {title}
+        </h2>
+        <ErrorNotice error={list.error} />
+        {list.isPending && (
+          <p role="status" className="text-sm text-label">
+            Memuat…
+          </p>
+        )}
+        {list.data?.length === 0 && <p className="text-sm text-label">Belum ada export atau import.</p>}
+        {!!list.data?.length && (
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Riwayat ${title}`}>
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="text-left">
+                  {['Waktu', 'Jenis', 'Oleh', 'Jumlah baris', 'Checksum'].map((h) => (
+                    <th key={h} scope="col" className="label-caps px-2 py-1.5">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {list.data.map((h, i) => (
+                  <tr key={i} className="border-t border-soft-line align-top">
+                    <td className="px-2 py-1.5 whitespace-nowrap">{formatTime(h.at)}</td>
+                    <td className="px-2 py-1.5">{h.action === 'IMPORT_MASTER' ? 'Import' : 'Export'}</td>
+                    <td className="px-2 py-1.5">{h.by}</td>
+                    <td className="px-2 py-1.5">{totals(h.rows)}</td>
+                    <td className="px-2 py-1.5 font-mono text-xs" title={h.sha256 ?? undefined}>
+                      {h.sha256 ? h.sha256.slice(0, 12) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="flex justify-end">
+          <button type="button" className={btn} onClick={onClose}>
+            Tutup
+          </button>
+        </div>
+      </div>
+    </dialog>
   )
 }
