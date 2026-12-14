@@ -225,6 +225,10 @@ def test_waveforms_only_for_the_linked_monitor_and_purged_after_retention(
     wave(client, world, "W-2", same, bytes([10, 11]), rx=1)
     d = client.get(url, headers=world["alarm"]).json()["data"]
     assert [list(base64.b64decode(p["data"])) for p in d["packets"][-2:]] == [[10, 11], [12, 13]]
+    # monitor clock off by an hour (Contec +0800 on a WIB vessel): still drawn, it just arrived
+    wave(client, world, "W-4", datetime.now(UTC) - timedelta(hours=1), bytes([7, 7]), rx=3600)
+    d = client.get(url, headers=world["alarm"]).json()["data"]
+    assert [7, 7] in [list(base64.b64decode(p["data"])) for p in d["packets"]]
     for role in ("VIEWER", "ADMIN"):
         assert err(client.get(url, headers=auth(db, role, world["vessel"])))[0] == 403
     db.execute(text("UPDATE monitor_waveforms SET received_at = now() - interval '25 hours'"))
