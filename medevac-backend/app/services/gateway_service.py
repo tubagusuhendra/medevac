@@ -202,6 +202,7 @@ def ingest(db: Session, m: Message) -> Stored:
                             "channel": w.channel,
                             "label": w.label,
                             "measured_at": w.measured_at,
+                            "received_at": m.received_at,  # gateway receive time: live window
                             "data": w.data,
                         }
                         for w in fits

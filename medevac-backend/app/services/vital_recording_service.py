@@ -788,12 +788,13 @@ def monitor_waveforms(
     since = datetime.now(UTC) - timedelta(seconds=seconds)
     rows = db.scalars(
         select(MonitorWaveform)
-        .join(IngestEvent, IngestEvent.id == MonitorWaveform.ingest_event_id)
-        # Window on the gateway's receive time, like the Live Monitor: the monitor clock can be off
-        # (Contec stamps +0800 on a WIB vessel = 1 h in the past) and a 10 s window on measured_at
-        # then never matches, so no wave is ever drawn. Order stays measured_at.
-        .where(MonitorWaveform.device_id == session.device_id, IngestEvent.received_at >= since,
-               IngestEvent.received_at >= session.started_at.replace(microsecond=0))
+        .outerjoin(IngestEvent, IngestEvent.id == MonitorWaveform.ingest_event_id)
+        # Window on the gateway's receive time (indexed), not the monitor clock: a wrong monitor
+        # offset (Contec +0800 on a WIB vessel) would otherwise leave the strip empty. Order stays
+        # measured_at.
+        .where(MonitorWaveform.device_id == session.device_id,
+               MonitorWaveform.received_at >= since,
+               MonitorWaveform.received_at >= session.started_at.replace(microsecond=0))
         # The monitor stamps whole seconds and sends a bit over one packet per second, so two can
         # share a time: the gateway's receive time keeps the trace continuous.
         .order_by(MonitorWaveform.measured_at, IngestEvent.received_at, MonitorWaveform.id)
