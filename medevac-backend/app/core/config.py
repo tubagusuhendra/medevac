@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     # Password of users created by a master-data import; they must replace it at first login
     # (DATA_EXPORT_IMPORT IMP-12). Never logged, never in a file or API response.
     import_default_password: str = Field(min_length=12)
+    import_max_bytes: int = 5_000_000  # IE-10
+    import_max_rows: int = 20_000
 
 
 settings = Settings()
