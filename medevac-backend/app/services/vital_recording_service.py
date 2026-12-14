@@ -776,32 +776,46 @@ class WaveformPacket:
 
 def monitor_waveforms(
     db: Session, p: Principal, case_id: uuid.UUID, seconds: int
-) -> tuple[uuid.UUID | None, list[WaveformPacket]]:
-    """Waveform packets of the monitor linked to this case, newest `seconds`, oldest first. Same
-    rule as the Live Monitor (monitor-feed, not audited either): only a monitor a Site Medic
-    confirmed on this patient, never a preview. Clinical data (rule 3): the route is Reader-only."""
+) -> tuple[uuid.UUID | None, datetime | None, list[WaveformPacket]]:
+    """Waveform packets of the monitor linked to this case: the last `seconds` of what arrived,
+    oldest first, plus when the newest packet arrived. The window ends at the newest packet, not at
+    the clock: data that reaches the server a few seconds late (queue, slow API) still draws, and
+    the screen shows the delay. Older than `monitor_stale_after_seconds` = nothing. Same rule as
+    the Live Monitor (not audited either): only a monitor a Site Medic confirmed on this patient,
+    never a preview. Clinical data (rule 3): the route is Reader-only."""
     case = visible_case(db, p, case_id)
     enc = encounter_of(db, case.id)
     session = active_session(db, enc.id) if enc else None
     if session is None:
-        return None, []
-    since = datetime.now(UTC) - timedelta(seconds=seconds)
+        return None, None, []
+    floor = max(
+        datetime.now(UTC) - timedelta(seconds=settings.monitor_stale_after_seconds),
+        session.started_at.replace(microsecond=0),
+    )
+    # received_at = gateway receive time (indexed), not the monitor clock: a wrong monitor offset
+    # (Contec +0800 on a WIB vessel) would otherwise leave the strip empty.
+    newest = db.scalar(
+        select(func.max(MonitorWaveform.received_at)).where(
+            MonitorWaveform.device_id == session.device_id, MonitorWaveform.received_at >= floor
+        )
+    )
+    if newest is None:
+        return session.device_id, None, []
     rows = db.scalars(
         select(MonitorWaveform)
         .outerjoin(IngestEvent, IngestEvent.id == MonitorWaveform.ingest_event_id)
-        # Window on the gateway's receive time (indexed), not the monitor clock: a wrong monitor
-        # offset (Contec +0800 on a WIB vessel) would otherwise leave the strip empty. Order stays
-        # measured_at.
         .where(MonitorWaveform.device_id == session.device_id,
-               MonitorWaveform.received_at >= since,
-               MonitorWaveform.received_at >= session.started_at.replace(microsecond=0))
+               MonitorWaveform.received_at > newest - timedelta(seconds=seconds),
+               MonitorWaveform.received_at >= floor)
         # The monitor stamps whole seconds and sends a bit over one packet per second, so two can
         # share a time: the gateway's receive time keeps the trace continuous.
         .order_by(MonitorWaveform.measured_at, IngestEvent.received_at, MonitorWaveform.id)
     ).all()  # fmt: skip
-    return session.device_id, [
-        WaveformPacket(r.channel, r.label, r.measured_at, r.data) for r in rows
-    ]
+    return (
+        session.device_id,
+        newest,
+        [WaveformPacket(r.channel, r.label, r.measured_at, r.data) for r in rows],
+    )
 
 
 def purge_waveforms(db: Session, now: datetime) -> int:

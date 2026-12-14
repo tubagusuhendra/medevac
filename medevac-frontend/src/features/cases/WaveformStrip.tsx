@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, unwrap } from '../../api/client'
 import { useVitalsStream } from './useVitalsStream'
 import { buildTrace, CHANNELS, range, type Trace } from './waveform'
@@ -28,6 +28,14 @@ export function WaveformStrip({ caseId }: { caseId: string }) {
     [packets],
   )
   const unconfirmed = traces.filter((c) => !c.confirmed).length
+  // How far behind the clock the newest packet is (queue, slow link). Shown, never hidden: the strip
+  // draws what arrived, so a delayed trace must say it is delayed.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const lag = q.data?.last_received_at ? Math.max(0, Math.round((now - Date.parse(q.data.last_received_at)) / 1000)) : null
   if (q.isPending || !q.data?.device_id) return null
   return (
     <figure className="m-0 flex flex-col gap-2 rounded-[14px] bg-[#041015] p-3">
@@ -35,6 +43,7 @@ export function WaveformStrip({ caseId }: { caseId: string }) {
         <span className="font-semibold text-white">Waveforms</span>
         <span className="rounded-full bg-amber-bg px-2 py-0.5 font-bold text-amber-text">BELUM TERKALIBRASI</span>
         <span className="flex-1">Bentuk gelombang dari monitor, skala otomatis. Bukan nilai ukur (mV, mmHg).</span>
+        {lag !== null && lag >= 5 && <span className="rounded-full bg-amber-bg px-2 py-0.5 font-bold text-amber-text">TERTUNDA {lag} dtk</span>}
         <span className="font-mono text-slate-400">{traces.length} CH</span>
       </figcaption>
       {traces.length === 0 ? (
