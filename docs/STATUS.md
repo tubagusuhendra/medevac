@@ -14,7 +14,8 @@ Terakhir diperbarui: 15 Des 2026, branch **`fix/waveform-live`** (= `feat/data-e
 | `feat/ingest-gateway` | Gateway Contec G1–G7 + SSE, berisi `feat/vital-recording` | #23 → `main` | **open**, menunggu #22 |
 | `feat/gateway-vessel-monitor-setup` | Integrasi Contec MON-xx (Kapal & monitor, Tinjauan, waveform, migrasi 016–020) | #24 → `feat/ingest-gateway` | merged ke `feat/ingest-gateway` |
 | `feat/data-export-import` | P1.14 export/import master + ganti password (migrasi 021–022); 22 commit di atas `feat/ingest-gateway` | #25 → `feat/ingest-gateway` | **open** |
-| `fix/waveform-live` | 3 commit di atas `feat/data-export-import`: query antrean gateway tetap di index pending, `inspect_queue` + `docs/HOWTO_GATEWAY_QUEUE.md`, AC sembunyikan tren vital (waveform tetap) | belum ada | di-push, **belum ada PR** |
+| `fix/waveform-live` | 5 commit di atas `feat/data-export-import`: query antrean gateway, `inspect_queue`, AC tanpa tren vital, MON-27 satuan `?` | #26 → `feat/data-export-import` | **open** |
+| `feat/report-export` | P1.16 export laporan `.xlsx` (di atas `fix/waveform-live`) | PR P1.16 → `fix/waveform-live` | **open** |
 
 Urutan merge: #25 → `feat/ingest-gateway`, PR `fix/waveform-live`, lalu #22 → `main`, lalu #23 → `main`. Merge commit.
 
@@ -61,7 +62,7 @@ Diuji ujung ke ujung di Docker (stack app + gateway asli + simulator HL7): GW-01
 | 0 | **Deploy gateway (MON-27)**: suhu (TEMP/T2/TD) tidak tersimpan sejak 14 Des 03:49 UTC; perbaikan di `fix/waveform-live` | Data klinis hilang di staging | `cd deploy/ingest && docker compose up -d --build`, lalu cek label DATA LAMA hilang |
 | 1a | ~~Deploy + UAT gateway di staging~~ **Selesai** (15 Des). Staging: `/opt/medevac` di `fix/waveform-live` `696b0a3`, migrasi `022`, `medsa-ingest-gateway` healthy | | |
 | 2 | **VR-15 UAT perekaman** dengan bukti per ID (VR-UAT-01..13, RA-UAT-01..05) di dev server | Fitur klinis; perlu bukti sebelum dipakai | `docs/specs/VITAL_RECORDING.md` §Kriteria penerimaan + `simulate_monitor.py` |
-| 4 | **P1.16 Export laporan `.xlsx`** (wajib go-live) | Dicek 15 Des: `POST /v1/reports/export` hanya audit, FE `exportReport` tanpa file, tidak ada di branch mana pun | `NEXT_TICKETS.md` P1.16 |
+| 4 | ~~P1.16 Export laporan `.xlsx`~~ **Selesai** di `feat/report-export` (di atas `fix/waveform-live`), PR terbuka | | |
 | 5 | **P1.15 Backup lengkap** (wajib go-live) | File MinIO belum ikut backup | `NEXT_TICKETS.md` P1.15 |
 | 6 | P1.03 Addendum klinis, P1.06 Audit IP/Device, P1.10 Reset demo, P1.11 Sesi aktif | Siap | `NEXT_TICKETS.md` |
 | — | Tertahan: P1.04 SLA (Q1), P1.07 ambang GPS (Q2), P1.08 formulir klinis (Q3), P1.13 (Q8); format HL7 Contec (vendor) untuk gateway asli; ingest GPS kapal P0.06 | | `NEXT_TICKETS.md` §A |

@@ -4,7 +4,7 @@ Disusun 5 Des 2026 dari sisa pekerjaan di `STATUS.md`, `TECHNICAL.md`, dan `REQU
 ID baru memakai awalan `P1.xx`. Status: **Siap** = bisa dikerjakan sekarang, **K** = tertahan keputusan (lihat bagian A).
 
 Urutan terbaru (9 Des) ada di `docs/STATUS.md` "Implementasi berikutnya". P1.02, P1.14 dan P1.17 selesai, P1.09 (CI) sebagian; status per 15 Des di `docs/STATUS.md`; perekaman vital (VR-00..14) dibangun di `feat/vital-recording`, sisa VR-15 (UAT) dan VR-16 (ERD/mockup), lihat `docs/specs/VITAL_RECORDING.md`.
-Sebelum go-live produksi wajib: P1.15 (backup lengkap) dan P1.16 (export laporan); P1.14 dan P1.17 sudah selesai.
+Sebelum go-live produksi wajib: P1.15 (backup lengkap); P1.14, P1.16 dan P1.17 sudah selesai.
 
 ---
 
@@ -175,7 +175,7 @@ Spec: `docs/specs/DATA_EXPORT_IMPORT.md` (requirement EXP-xx, IMP-xx, IE-xx).
 - Tidak termasuk: kasus/event/audit/RME/lampiran (append-only, tidak bisa diimpor), password/token (tidak pernah diekspor).
 - Selesai bila: round-trip export → import = 0 perubahan, transaksi gagal di tengah = DB tidak berubah, non-Admin 403, tidak ada kolom rahasia di file, file berbahaya (makro, zip bomb, formula) ditolak, tombol Export/Import + dialog pratinjau di semua menu master (`ResourceScreen`) + OpenAPI dengan contoh.
 
-### P1.16 Export laporan — Siap (P1.17 selesai), dicek 15 Des: belum ada kode di branch mana pun · **wajib sebelum go-live produksi**
+### P1.16 Export laporan — **Selesai** (branch `feat/report-export`, 15 Des) · **wajib sebelum go-live produksi**
 
 Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-xx).
 - Sekarang tombol Export Excel di Reports hanya mencatat audit, tanpa file.

@@ -454,6 +454,17 @@ Spec: `docs/specs/DATA_EXPORT_IMPORT.md`. Admin saja. `{menu}` = slug layar: `re
 dihapus setelah terapkan/kedaluwarsa. Ganti password sendiri: `POST /v1/auth/password`; `users.must_change_password`
 (migrasi `021`). Env: `IMPORT_DEFAULT_PASSWORD` (wajib, min. 12), opsional `IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS`.
 
+### Export laporan (`app/api/v1/reports.py`, `services/report_export.py`, P1.16)
+
+Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-01..08). `GET /v1/reports/export/{report}` dengan `report` =
+`summary`, `cases`, `evacuations`, `referrals` dan query yang sama dengan tabel (`vessel_id`, `since`, `until`,
+`priority_code` hanya `cases`, `q`). Isi = semua baris filter (query dan redaksi sama dengan tabel JSON), sheet
+`_filter`, label UI, waktu WIB sebagai tanggal Excel, sel teks berawalan `=`/`+`/`-`/`@` tidak jadi formula.
+Viewer: kolom identitas tidak ada di file. Audit `EXPORT_REPORT` dicatat backend (filter, `search` ya/tidak tanpa
+teks cari, jumlah baris, SHA-256). Di atas `REPORT_EXPORT_MAX_ROWS` (opsional, default 50.000) → 422
+`EXPORT_TOO_LARGE`. PDF/Print tetap `window.print()` + `POST /v1/reports/export`.
+shortcut: file dibangun di memori (openpyxl biasa) — cukup untuk 50.000 baris; pakai `write_only` bila batas dinaikkan.
+
 ### Lampiran kasus (`app/api/v1/attachments.py`, P1.02)
 
 `GET/POST /cases/{id}/attachments`, `GET /cases/{id}/attachments/{att_id}/content` (file, bukan amplop), `DELETE /cases/{id}/attachments/{att_id}` (soft delete). File di MinIO/S3 (bucket privat, config `S3_*`), metadata + SHA-256 di `attachments` (migrasi `012`: `category`, `caption`, `event_at`). Jenis file dari isi (magic bytes). Admin dan Viewer tidak bisa membaca lampiran. Unggah = satu transaksi (baris + `case_events` + work log + audit + outbox); gagal di DB = objek dihapus. Unduhan diaudit. Panduan setup dan aturan lengkap: `docs/HOWTO_ATTACHMENTS.md`.
