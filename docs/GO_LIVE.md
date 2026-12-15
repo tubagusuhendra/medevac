@@ -16,8 +16,8 @@ Go-live hanya bila semua **Wajib** selesai. Kolom "Status" diisi saat checklist 
 | --- | --- | --- | --- | --- |
 | B1 | PR #25, #26, #27 di-merge, lalu #22, #23 → `main`; tag rilis `v1.0.0` | Wajib | Tim dev | |
 | B2 | **Retensi data monitor (MON-22)**: angka hari dari PJ Klinik + Pertamina, lalu job retensi. Tanpa ini disk penuh (§5.3) | Wajib | PJ Klinik, Pertamina, dev | |
-| B3 | **Backup lengkap (P1.15)**: DB + file lampiran MinIO + salinan di luar server + uji restore (§4) | Wajib | Dev + TI | |
-| B4 | Skrip pembuatan **Admin pertama produksi** (sekarang hanya lewat seed sintetis, dilarang di produksi) | Wajib | Dev | |
+| B3 | **Backup lengkap (P1.15)**: DB + file lampiran MinIO + salinan di luar server + uji restore (§4) | Wajib | Dev + TI | skrip selesai; TI: isi `BACKUP_REMOTE`, cron, uji restore di server lain |
+| B4 | Skrip pembuatan **Admin pertama produksi** (`create_admin.py`) | Wajib | Dev | selesai |
 | B5 | Pooling DB dan worker uvicorn dapat diatur dari `.env` (§3) | Wajib | Dev | selesai di kode |
 | B6 | TTL token dari `.env`, bukan angka tetap di `docker-compose.yml` (§6.2) | Wajib | Dev | selesai di kode |
 | B7 | Hardening keamanan §6 (HSTS, user MinIO aplikasi, SSH key, log parameter DB) | Wajib | Dev + TI | |
@@ -88,7 +88,8 @@ Caddy + HTTPS: `deploy/HTTPS.md` langkah 1–7, ditambah HSTS (§6.3).
 
 ### 2.3 H-1: data awal
 
-1. Admin pertama: skrip B4 (bukan `seed.sh`, bukan SQL manual tanpa hash argon2).
+1. Admin pertama: `docker compose run --rm -it api python create_admin.py <username> "<Nama>"`. Password diketik dua kali
+   (min. 12, tidak muncul di layar/log), wajib diganti saat login pertama. Menolak bila sudah ada Admin aktif.
 2. Login Admin → master data lewat **Import `.xlsx`** per menu (P1.14): Kode operasional, Kapal, RS rujukan,
    Operator aset, Aset evakuasi, Perangkat, Pengguna, Jadwal dokter, Integrasi perangkat (kapal + monitor + kode).
    Urutan: menu tanpa ketergantungan dulu (Kode operasional, Kapal), Pengguna setelah Kapal (cakupan kapal).
@@ -211,36 +212,30 @@ Cek setelah jalan: `docker compose exec db psql -U medevac -d medevac -c "select
 
 Bila RPO harus menit (bukan jam): ganti dump dengan backup fisik + WAL archiving (pgBackRest/WAL-G). Butuh keputusan B9.
 
-### 4.3 Perintah (yang perlu ditambah ke `deploy/backup.sh` untuk P1.15)
+### 4.3 Skrip (`deploy/backup.sh`, P1.15)
+
+Satu set per jalan: `backups/medevac-<TS>.sql.gz` (`pg_dump` tanpa isi `monitor_waveforms`, struktur tetap) dan
+`backups/minio-<TS>.tgz` (volume `medevac_miniodata`; objek lampiran tidak pernah ditimpa, jadi salin selagi jalan
+cukup konsisten). File ditulis `.part` dulu lalu diganti nama, izin 600. `.env`:
+
+| Variabel | Isi |
+| --- | --- |
+| `BACKUP_KEEP` | jumlah set disimpan lokal (default 14 = 3,5 hari bila tiap 6 jam) |
+| `BACKUP_REMOTE` | tujuan `rsync` di luar server, mis. `backup@10.0.0.5:/srv/medevac` (SSH key user deploy). Kosong = peringatan |
+
+Cron: `0 */6 * * * cd /opt/medevac && bash deploy/backup.sh >> backups/cron.log 2>&1`. Skrip keluar non-0 bila gagal;
+pemantauan (§7) memeriksa file terbaru di tujuan luar, bukan hanya log. Retensi 90 hari diatur di server tujuan.
+
+### 4.4 Restore (`deploy/restore.sh`)
 
 ```bash
-# DB tanpa isi buffer waveform (struktur tetap ikut)
-docker compose exec -T db pg_dump -U medevac -d medevac --no-owner \
-  --exclude-table-data=monitor_waveforms | gzip > backups/medevac-$TS.sql.gz
-
-# Lampiran: objek tidak pernah diubah (soft delete), jadi salin volume selagi jalan cukup konsisten
-docker run --rm -v medevac_miniodata:/data:ro -v "$PWD/backups":/b alpine \
-  tar czf /b/minio-$TS.tgz -C /data .
-
-# Salin ke luar server (contoh rsync ke server backup TI; atau rclone ke object storage korporat)
-rsync -a --chmod=F600 backups/ backup@<host-backup>:/srv/medevac/
+bash deploy/restore.sh 20261215-020000      # minta ketik ulang timestamp; MENGGANTI DB dan lampiran
 ```
 
-Nama volume dicek dulu: `docker volume ls | grep miniodata`. Cron:
-`0 */6 * * * cd /opt/medevac && bash deploy/backup.sh >> backups/cron.log 2>&1`.
-Gagal backup harus memberi alarm (§7), bukan hanya baris di log.
-
-### 4.4 Restore (diuji di mesin lain)
-
-```bash
-docker compose up -d db minio && docker compose stop api worker web
-docker compose exec -T db psql -U medevac -d postgres -c "drop database medevac" -c "create database medevac owner medevac"
-gunzip -c backups/medevac-<TS>.sql.gz | docker compose exec -T db psql -U medevac -d medevac
-docker run --rm -v medevac_miniodata:/data -v "$PWD/backups":/b alpine sh -c "cd /data && tar xzf /b/minio-<TS>.tgz"
-docker compose up -d
-```
-
-Lolos bila: login jalan, jumlah kasus sama dengan sebelum backup, satu lampiran lama bisa dibuka, `alembic current` = head.
+Urutan skrip: cek kedua file utuh → stop `api`/`worker`/`web` → drop + create DB → load dump → kosongkan dan isi
+volume MinIO → `docker compose up -d` → cetak jumlah kasus. Diuji lokal 15 Des (DB + lampiran kembali, isi waveform
+tidak ikut). Lolos uji di server lain bila: login jalan, jumlah kasus sama, satu lampiran lama bisa dibuka,
+`docker compose run --rm api alembic current` = head.
 
 ---
 

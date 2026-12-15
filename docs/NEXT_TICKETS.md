@@ -187,7 +187,7 @@ Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-xx).
 - Bug: laporan ikut menghitung draft belum dikirim + draft terhapus; tabel dipotong diam-diam di 1000 kasus; evakuasi/rujukan disaring setelah potongan.
 - Cursor paging + total per tabel + "Muat lebih banyak", pencarian (no. case, nama pasien, site; Viewer hanya no. case), filter evakuasi/rujukan di SQL.
 
-### P1.15 Backup dan restore lengkap (DB + lampiran) — Siap · **wajib sebelum go-live produksi**
+### P1.15 Backup dan restore lengkap (DB + lampiran) — **Selesai di skrip** (`deploy/backup.sh`, `deploy/restore.sh`, branch `chore/go-live`); sisa: tujuan luar server + uji di mesin lain (TI)
 
 `deploy/backup.sh` sekarang hanya `pg_dump`; file lampiran di MinIO belum ikut, jadi restore menghasilkan metadata lampiran tanpa file.
 - Backup bucket MinIO (`mc mirror` ke folder/remote terpisah) satu jadwal dengan `pg_dump`, plus retensi.

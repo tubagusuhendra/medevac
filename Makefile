@@ -34,7 +34,7 @@ e2e:
 	$(FE) npm run e2e
 
 lint:
-	$(BE) uv run ruff check . && uv run ruff format --check . && uv run mypy app tests migrations seed.py seed_cases.py simulate_monitor.py
+	$(BE) uv run ruff check . && uv run ruff format --check . && uv run mypy app tests migrations seed.py seed_cases.py simulate_monitor.py create_admin.py
 	$(GW) uv run ruff check . && uv run ruff format --check . && uv run mypy gateway tests
 	$(FE) npm run lint
 

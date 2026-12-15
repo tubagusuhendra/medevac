@@ -156,9 +156,10 @@ Proxy harus meneruskan `X-Forwarded-For` (Caddy melakukannya) agar pembatas logi
 | Lihat log | `docker compose logs -f api` (atau `web`, `db`) |
 | Status | `docker compose ps` |
 | Restart satu service | `docker compose restart api` |
-| Backup database | `bash deploy/backup.sh` (hasil di `backups/`, simpan 14 terakhir) |
-| Jadwal backup | `crontab -e` → `0 2 * * * cd /path/ke/medevac && bash deploy/backup.sh >> backups/cron.log 2>&1` |
-| Restore | `gunzip -c backups/FILE.sql.gz \| docker compose exec -T db psql -U medevac -d medevac` (ke DB kosong) |
+| Backup DB + lampiran | `bash deploy/backup.sh` (hasil di `backups/`, simpan `BACKUP_KEEP`=14; salin ke `BACKUP_REMOTE` bila diisi) |
+| Jadwal backup | `crontab -e` → `0 */6 * * * cd /opt/medevac && bash deploy/backup.sh >> backups/cron.log 2>&1` |
+| Restore | `bash deploy/restore.sh <TS>` (**mengganti** DB dan lampiran; minta konfirmasi) |
+| Admin pertama produksi | `docker compose run --rm -it api python create_admin.py <username> "<Nama>"` (password diketik, wajib ganti saat login) |
 | Hentikan | `docker compose down` (data tetap di volume `pgdata`) |
 
 > `docker compose down -v` **menghapus database**. Jangan dipakai di produksi.

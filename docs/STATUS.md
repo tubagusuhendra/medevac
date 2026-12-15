@@ -65,7 +65,7 @@ Go-live produksi: checklist go/no-go, deploy, pooling, backup, performance, secu
 | 1a | ~~Deploy + UAT gateway di staging~~ **Selesai** (15 Des). Staging: `/opt/medevac` di `fix/waveform-live` `696b0a3`, migrasi `022`, `medsa-ingest-gateway` healthy | | |
 | 2 | **VR-15 UAT perekaman** dengan bukti per ID (VR-UAT-01..13, RA-UAT-01..05) di dev server | Fitur klinis; perlu bukti sebelum dipakai | `docs/specs/VITAL_RECORDING.md` §Kriteria penerimaan + `simulate_monitor.py` |
 | 4 | ~~P1.16 Export laporan `.xlsx`~~ **Selesai** di `feat/report-export` (di atas `fix/waveform-live`), PR terbuka | | |
-| 5 | **P1.15 Backup lengkap** (wajib go-live) | File MinIO belum ikut backup | `NEXT_TICKETS.md` P1.15 |
+| 5 | ~~P1.15 Backup lengkap~~ **Skrip selesai** (`chore/go-live`); TI: tujuan luar server + uji restore | | `docs/GO_LIVE.md` §4 |
 | 6 | P1.03 Addendum klinis, P1.06 Audit IP/Device, P1.10 Reset demo, P1.11 Sesi aktif | Siap | `NEXT_TICKETS.md` |
 | — | Tertahan: P1.04 SLA (Q1), P1.07 ambang GPS (Q2), P1.08 formulir klinis (Q3), P1.13 (Q8); format HL7 Contec (vendor) untuk gateway asli; ingest GPS kapal P0.06 | | `NEXT_TICKETS.md` §A |
 | 6a | Gateway: MON-14/15/16 (RATE_LIMITED + FAILED tampil di Log kiriman monitor, kirim ulang tanpa SQL), MON-27 satuan `?`, MON-30 CI gateway | Data hilang tidak terlihat | `NEXT_TICKETS.md` §Integrasi monitor Contec |
