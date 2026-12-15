@@ -136,7 +136,7 @@ Hasil yang benar: 3 baris (kiriman ulang tidak menambah baris), `sender_ip` = IP
 
 `nilai` = 0 itu normal sejak migrasi 019: simulator mengirim kode LOINC contoh (`8867-4` dst.), dan pemetaan
 LOINC itu sudah dihapus karena monitor Contec tidak pernah mengirimnya. Kode simulator tercatat sebagai kode
-tak dikenal di Tinjauan. Untuk melihat `nilai` = 6, petakan dulu keenam kode simulator di tab Kode parameter
+tak dikenal di Log kiriman monitor. Untuk melihat `nilai` = 6, petakan dulu keenam kode simulator di tab Kode parameter
 (lalu hapus lagi setelah uji, supaya kode Contec asli bisa dipetakan ke parameter yang sama).
 
 | Gejala di simulator | Arti |
@@ -171,7 +171,7 @@ ulang otomatis.
 3. Di menu jaringan monitor: IP server HL7 = IP publik server, port = `INGEST_MLLP_PORT`. Jangan isi identitas pasien
    di monitor.
 4. Pantau `$IC logs -f gateway`: tiap pesan muncul `ACCEPTED` lalu `DELIVERED`.
-5. Kode parameter Contec yang belum dipetakan tercatat di Tinjauan data perangkat; petakan langsung dari
+5. Kode parameter Contec yang belum dipetakan tercatat di Log kiriman monitor; petakan langsung dari
    panel detail baris (satu kode Contec per parameter MEDSA). Daftar kode resmi menunggu dokumen HL7 Contec.
 
 ## Operasi

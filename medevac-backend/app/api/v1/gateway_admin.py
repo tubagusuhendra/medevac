@@ -1,4 +1,4 @@
-"""Admin "Integrasi perangkat" and "Tinjauan data perangkat" (docs/specs/GATEWAY_CONTEC.md A3, A4,
+"""Admin "Integrasi perangkat" and "Log kiriman monitor" (docs/specs/GATEWAY_CONTEC.md A3, A4,
 A6): vessel public IPs, which monitors may send, Contec code map, and what arrived. Admin only;
 the review shows counts and codes, never vital values (rule 3)."""
 
@@ -172,7 +172,7 @@ ReviewQ = Annotated[
 ReviewKind = Annotated[Literal["ACCEPTED", "UNMAPPED", "REJECTED"] | None, Query()]
 
 
-@router.get("/review", summary="Tinjauan data perangkat: kiriman terbaru dan penolakan")
+@router.get("/review", summary="Log kiriman monitor: kiriman terbaru dan penolakan")
 def review(
     _: Admin,
     db: DbDep,

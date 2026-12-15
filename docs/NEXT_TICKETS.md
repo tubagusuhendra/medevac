@@ -4,7 +4,7 @@ Disusun 5 Des 2026 dari sisa pekerjaan di `STATUS.md`, `TECHNICAL.md`, dan `REQU
 ID baru memakai awalan `P1.xx`. Status: **Siap** = bisa dikerjakan sekarang, **K** = tertahan keputusan (lihat bagian A).
 
 Urutan terbaru (9 Des) ada di `docs/STATUS.md` "Implementasi berikutnya". P1.02, P1.14 dan P1.17 selesai, P1.09 (CI) sebagian; status per 15 Des di `docs/STATUS.md`; perekaman vital (VR-00..14) dibangun di `feat/vital-recording`, sisa VR-15 (UAT) dan VR-16 (ERD/mockup), lihat `docs/specs/VITAL_RECORDING.md`.
-Sebelum go-live produksi wajib: P1.15 (backup lengkap) dan P1.16 (export laporan); P1.14 dan P1.17 sudah selesai.
+Sebelum go-live produksi wajib: P1.15 (backup lengkap); P1.14, P1.16 dan P1.17 sudah selesai.
 
 ---
 
@@ -175,7 +175,7 @@ Spec: `docs/specs/DATA_EXPORT_IMPORT.md` (requirement EXP-xx, IMP-xx, IE-xx).
 - Tidak termasuk: kasus/event/audit/RME/lampiran (append-only, tidak bisa diimpor), password/token (tidak pernah diekspor).
 - Selesai bila: round-trip export → import = 0 perubahan, transaksi gagal di tengah = DB tidak berubah, non-Admin 403, tidak ada kolom rahasia di file, file berbahaya (makro, zip bomb, formula) ditolak, tombol Export/Import + dialog pratinjau di semua menu master (`ResourceScreen`) + OpenAPI dengan contoh.
 
-### P1.16 Export laporan — Siap (P1.17 selesai), dicek 15 Des: belum ada kode di branch mana pun · **wajib sebelum go-live produksi**
+### P1.16 Export laporan — **Selesai** (branch `feat/report-export`, 15 Des) · **wajib sebelum go-live produksi**
 
 Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-xx).
 - Sekarang tombol Export Excel di Reports hanya mencatat audit, tanpa file.
@@ -202,26 +202,26 @@ Branch `feat/gateway-vessel-monitor-setup` (20 commit di atas `feat/ingest-gatew
 
 **Prinsip:** data mentah (`monitor_readings`) dan rekam medis (`observations`) tidak diubah, diringkas, atau digabung demi performa. Optimasi hanya index/query di jalur baca atau penghapusan setelah retensi diputuskan. Grafik waveform selalu berlabel BELUM TERKALIBRASI sampai MON-09.
 
-**Sudah jalan:** tab Kapal & monitor, Tinjauan (cari, filter, detail, petakan sekaligus), hapus pemetaan, `INGEST_IGNORE_DEVICE_OFFSET` (monitor cap +0800 di kapal WIB), waveform 14 kanal (Pleth, RESP, ABP1-4 bernama; CH1/2/7/9-13 belum dikonfirmasi), Grafik vital live tanpa Mulai rekam (`/monitor-trend`), index baca (Live Monitor 268→22 ms, Tinjauan 2,8 s→0,5 ms), laporan penolakan sekali per menit per monitor.
+**Sudah jalan:** tab Kapal & monitor, Log kiriman monitor (cari, filter, detail, petakan sekaligus), hapus pemetaan, `INGEST_IGNORE_DEVICE_OFFSET` (monitor cap +0800 di kapal WIB), waveform 14 kanal (Pleth, RESP, ABP1-4 bernama; CH1/2/7/9-13 belum dikonfirmasi), Grafik vital live tanpa Mulai rekam (`/monitor-trend`), index baca (Live Monitor 268→22 ms, Log kiriman monitor 2,8 s→0,5 ms), laporan penolakan sekali per menit per monitor.
 
-**Terbuka, urut prioritas (15 Des):** (1) MON-14/15/16 data gagal/terbatas tampil di Tinjauan + kirim ulang; (2) MON-22 retensi `ingest_events`/`monitor_readings`, menunggu angka dari PJ Klinik dan Pertamina; (0) **deploy gateway untuk MON-27** (suhu tidak tersimpan sejak 14 Des); (3) MON-26 monitor demo; (4) MON-30 CI gateway; (5) hal yang menunggu vendor: MON-09, 10, 11, 29. MON-12, 13, 17, 23, 24, 25, 31 selesai.
+**Terbuka, urut prioritas (15 Des):** (1) MON-14/15/16 data gagal/terbatas tampil di Log kiriman monitor + kirim ulang; (2) MON-22 retensi `ingest_events`/`monitor_readings`, menunggu angka dari PJ Klinik dan Pertamina; (0) **deploy gateway untuk MON-27** (suhu tidak tersimpan sejak 14 Des); (3) MON-26 monitor demo; (4) MON-30 CI gateway; (5) hal yang menunggu vendor: MON-09, 10, 11, 29. MON-12, 13, 17, 23, 24, 25, 31 selesai.
 
 **Tes lokal:** butuh `.env` dengan 5 setting wajib (MON-21). Backend: 335 lulus, 10 error `test_attachments` karena MinIO tidak jalan. Gateway: `test_mllp` lulus, `test_listener` butuh `sudo ifconfig lo0 alias 127.0.0.2` di macOS (MON-19). Frontend: 185 lulus.
 
 ### Integrasi monitor Contec (branch `feat/gateway-vessel-monitor-setup`) — sisa pekerjaan
 
-Sudah selesai di branch ini: tab Kapal & monitor, Tinjauan (cari, filter, detail, petakan sekaligus), hapus pemetaan, `INGEST_IGNORE_DEVICE_OFFSET`, waveform Pleth/RESP/ABP (MON-08), menu Monitor disembunyikan, riwayat perekaman dihapus dari panel.
+Sudah selesai di branch ini: tab Kapal & monitor, Log kiriman monitor (cari, filter, detail, petakan sekaligus), hapus pemetaan, `INGEST_IGNORE_DEVICE_OFFSET`, waveform Pleth/RESP/ABP (MON-08), menu Monitor disembunyikan, riwayat perekaman dihapus dari panel.
 
 | ID | Pekerjaan | Status | Catatan |
 | --- | --- | --- | --- |
 | MON-09 | Validasi waveform dengan monitor fisik: laju sampel (Hz) dan skala amplitudo per kanal, isi `sample_rate_hz` dan kalibrasi | **K** (vendor) | Dokumen `docs/contec data grafik.docx` langkah 9 wajib sebelum penggunaan klinis. Sampai itu, UI berlabel BELUM TERKALIBRASI dan tidak boleh dipakai untuk keputusan klinis |
 | MON-10 | Nama lead ECG untuk kode ST 1, 2, 7, 9–13 | **K** (vendor) | Formatnya sudah sama (Base64, 8-bit) dan sudah digambar sebagai CH1, CH2, CH7, CH9–13, dilipat di "kanal lain, belum diberi nama". Setelah vendor menamai, ganti `label` dan `confirmed: true` di `CHANNELS` (frontend). Kode 1 dan 2 juga ada sebagai angka (1^HR, 2^PVC, tipe NM): hanya tipe ST yang gelombang |
-| MON-11 | Isi daftar kode Contec lengkap (OBX-3 → parameter MEDSA) dari dokumen HL7 resmi | **K** (vendor, spec pertanyaan terbuka 3) | Pemetaan sekarang manual lewat Tinjauan. Perlu juga: MEDSA hanya punya 7 parameter, NIBP mean (25), PR, EtCO2, CO, CI, T2 belum punya kode ukur |
+| MON-11 | Isi daftar kode Contec lengkap (OBX-3 → parameter MEDSA) dari dokumen HL7 resmi | **K** (vendor, spec pertanyaan terbuka 3) | Pemetaan sekarang manual lewat Log kiriman monitor. Perlu juga: MEDSA hanya punya 7 parameter, NIBP mean (25), PR, EtCO2, CO, CI, T2 belum punya kode ukur |
 | MON-12 | Pemetaan lama yang salah di server: kode **2** (PVC → HR) | **Selesai** (dikerjakan di server) | **Hapus kode 2** (tab Kode parameter → ⋯ → Hapus pemetaan): PVC adalah denyut ekstra, bukan nadi, dan nilai HR yang tersimpan ditentukan urutan OBX di pesan (terbukti di simulasi). Hari ini tidak merusak karena monitor mengirim nilai konstan. Sudah benar dan dibiarkan: 1 (HR), 17 (SPO2), 20 (RR), 21 (TEMP), 22/23 (T2/TD), 24/26 (NIBP). Kode 25 (NIBP_M) jangan dipetakan. Aturan 409 hanya mencegah pemetaan baru, bukan yang lama |
 | MON-13 | Deploy dan verifikasi: pull, `docker compose up -d --build`, rebuild gateway, set `INGEST_IGNORE_DEVICE_OFFSET=true`, kirim ulang pesan `FAILED` | **Selesai** (dikerjakan di server) | Perintah ada di riwayat percakapan dan `deploy/ingest/README.md`; isi `.env` server dengan 5 setting yang kurang bila belum |
-| MON-14 | Pesan yang kena batas pesan/menit (`RATE_LIMITED`) tidak muncul di Tinjauan, hanya di log gateway | Siap | Lapor sebagai penolakan baru seperti `UNKNOWN_DEVICE` supaya data yang hilang terlihat |
-| MON-15 | Pesan `FAILED` (422 dari API) tidak muncul di Tinjauan | Siap | Gateway lapor ke `/v1/ingest/rejections` dengan `api_code` (sekarang hanya log) |
-| MON-16 | Kirim ulang pesan `FAILED` dari UI/CLI, bukan SQL manual | Siap | Skrip kecil di gateway atau tombol di Tinjauan |
+| MON-14 | Pesan yang kena batas pesan/menit (`RATE_LIMITED`) tidak muncul di Log kiriman monitor, hanya di log gateway | Siap | Lapor sebagai penolakan baru seperti `UNKNOWN_DEVICE` supaya data yang hilang terlihat |
+| MON-15 | Pesan `FAILED` (422 dari API) tidak muncul di Log kiriman monitor | Siap | Gateway lapor ke `/v1/ingest/rejections` dengan `api_code` (sekarang hanya log) |
+| MON-16 | Kirim ulang pesan `FAILED` dari UI/CLI, bukan SQL manual | Siap | Skrip kecil di gateway atau tombol di Log kiriman monitor |
 | MON-17 | Retensi arsip HL7 mentah di gateway (`queue.sqlite3` 793 MB per 14 Des, ±580 MB/hari per monitor dengan 14 kanal) | **Selesai** (gateway, tanpa migrasi DB) | Baris `DELIVERED` lebih tua dari `INGEST_ARCHIVE_HOURS` (default 48) dihapus tiap 10 menit, batch 2000. `PENDING`, `FAILED`, `UNKNOWN_DEVICE` tidak pernah dihapus. File SQLite tidak mengecil tapi berhenti tumbuh (halaman bebas dipakai ulang), jadi ukurannya tertahan di ±1 GB. Mengecilkan file butuh `VACUUM` (mengunci dan butuh disk sebesar file): lakukan manual saat sepi bila perlu |
 | MON-18 | Pengaturan zona waktu monitor per perangkat bila ada kapal WITA/WIT | Siap setelah MON-13 | `INGEST_IGNORE_DEVICE_OFFSET` memakai zona kapal; pastikan zona di Master data → Kapal benar |
 | MON-19 | Tes `test_listener.py` gateway gagal di macOS (butuh alias `127.0.0.2`) dan `test_attachments.py` butuh MinIO | Siap | Dokumentasikan `sudo ifconfig lo0 alias 127.0.0.2` dan MinIO untuk tes lokal, atau bind ke `127.0.0.1` di tes |
@@ -236,14 +236,14 @@ Sudah selesai di branch ini: tab Kapal & monitor, Tinjauan (cari, filter, detail
 | MON-28 | T2 dan TD tersimpan tapi tidak punya panel di Live Monitor, Tren vital, maupun Grafik vital, dan tidak punya rentang normal (`NORMAL`) | Siap setelah keputusan | Parameter T2/TD ditambah admin di Master data (grup MEASURE). Hanya HR, SpO2, NIBP, RR, TEMP yang digambar. Tentukan apakah perlu tampil. EtCO2 (kode 42) punya tile tapi belum ada kode MEASURE: perlu keputusan PJ Klinik sebelum masuk rekam medis |
 | MON-29 | Lintas kanal ABP 16, 19, 20 berisi byte yang identik pada sampel yang dilihat | Cek (vendor) | Kemungkinan satu sinyal diulang ke tiga kanal. UI menggambar ketiganya. Konfirmasi ke vendor bersama MON-10 |
 | MON-30 | CI tidak menjalankan lint maupun test untuk `medevac-gateway` | Siap | `.github/workflows/ci.yml` hanya backend dan frontend. `listener.py` masih punya 2 baris >100 karakter dari sebelum branch ini |
-| MON-31 | Pencarian Tinjauan memakai `ilike` tanpa escape `%`/`_`; total dihitung 2× `count(*)` tiap 15 detik | **Selesai** (escape `%`/`_` via `icontains(autoescape=True)`) | Parameter di-bind (aman), hasil cari bisa lebih longgar. `count(*)` 7,6 ms pada 86.400 baris; perlu dilihat lagi bila `ingest_events` mencapai jutaan baris (bergantung MON-22) |
+| MON-31 | Pencarian Log kiriman monitor memakai `ilike` tanpa escape `%`/`_`; total dihitung 2× `count(*)` tiap 15 detik | **Selesai** (escape `%`/`_` via `icontains(autoescape=True)`) | Parameter di-bind (aman), hasil cari bisa lebih longgar. `count(*)` 7,6 ms pada 86.400 baris; perlu dilihat lagi bila `ingest_events` mencapai jutaan baris (bergantung MON-22) |
 | MON-32 | Pertumbuhan `monitor_waveforms` dengan 14 kanal | Pantau | Terukur di server: 427 byte/baris, 1 paket/detik/kanal. Batas atas ±516 MB tertahan di retensi 24 jam bila monitor menyala terus. Sudah ada index `received_at` (018). Tinjau `WAVEFORM_RETENTION_HOURS` bila disk terbatas |
 
 #### Prinsip optimasi data monitor (diputuskan 13 Des)
 
 Data mentah (`monitor_readings`) dan rekam medis (`observations`) **tidak diubah, diringkas, atau digabung** demi performa. Optimasi hanya boleh: (1) index/query di jalur baca, (2) penghapusan setelah retensi diputuskan (MON-22), (3) memperkecil data sekunder yang bukan bahan grafik. Usulan "satu `ingest_events` per menit" **ditolak**: baris itu = bukti satu pesan diterima, dan `monitor_readings` menunjuk ke sana.
 
-Terukur pada 1 hari satu monitor (86.400 pesan, 172.800 readings): nilai terakhir per parameter 268 ms → 22 ms, Tinjauan 200 pesan terbaru 2.816 ms → 0,5 ms (migrasi 020). Memperkecil detail `unmapped` per baris hanya menghemat ±31% dan membuat Tinjauan tidak konsisten, jadi tidak dikerjakan.
+Terukur pada 1 hari satu monitor (86.400 pesan, 172.800 readings): nilai terakhir per parameter 268 ms → 22 ms, Log kiriman monitor 200 pesan terbaru 2.816 ms → 0,5 ms (migrasi 020). Memperkecil detail `unmapped` per baris hanya menghemat ±31% dan membuat Log kiriman monitor tidak konsisten, jadi tidak dikerjakan.
 
 #### MON-22 Retensi data monitor (rincian)
 

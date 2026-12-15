@@ -68,7 +68,7 @@ induknya karena di layar juga diedit bersama.
 Urutan isi master produksi saat go-live: Kode operasional → Kapal → RS rujukan → Operator aset → Aset evakuasi →
 Perangkat → Pengguna → Jadwal dokter → Integrasi perangkat (Kapal & monitor, Kode parameter).
 
-Tidak ada export/import untuk "Tinjauan data perangkat" (data operasional, bukan master) dan kartu Admin
+Tidak ada export/import untuk "Log kiriman monitor" (data operasional, bukan master) dan kartu Admin
 yang belum punya API. Perubahan IP kapal lewat impor tercatat audit seperti lewat layar, karena IP adalah
 kontrol akses gateway (GATEWAY_CONTEC B2).
 

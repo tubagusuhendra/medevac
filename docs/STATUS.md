@@ -12,9 +12,10 @@ Terakhir diperbarui: 15 Des 2026, branch **`fix/waveform-live`** (= `feat/data-e
 | `main` | Semua kerja s.d. 8 Des: alur web, lampiran MinIO, GPS, paging My cases/Reports, modal konfirmasi, AC buat kasus Site Medic (ACS), footer disclaimer | #14–#21 | merged |
 | `feat/vital-recording` | Perekaman vital + riwayat assessment (VR-00..14) | #22 → `main` | **open** |
 | `feat/ingest-gateway` | Gateway Contec G1–G7 + SSE, berisi `feat/vital-recording` | #23 → `main` | **open**, menunggu #22 |
-| `feat/gateway-vessel-monitor-setup` | Integrasi Contec MON-xx (Kapal & monitor, Tinjauan, waveform, migrasi 016–020) | #24 → `feat/ingest-gateway` | merged ke `feat/ingest-gateway` |
+| `feat/gateway-vessel-monitor-setup` | Integrasi Contec MON-xx (Kapal & monitor, Log kiriman monitor, waveform, migrasi 016–020) | #24 → `feat/ingest-gateway` | merged ke `feat/ingest-gateway` |
 | `feat/data-export-import` | P1.14 export/import master + ganti password (migrasi 021–022); 22 commit di atas `feat/ingest-gateway` | #25 → `feat/ingest-gateway` | **open** |
-| `fix/waveform-live` | 3 commit di atas `feat/data-export-import`: query antrean gateway tetap di index pending, `inspect_queue` + `docs/HOWTO_GATEWAY_QUEUE.md`, AC sembunyikan tren vital (waveform tetap) | belum ada | di-push, **belum ada PR** |
+| `fix/waveform-live` | 5 commit di atas `feat/data-export-import`: query antrean gateway, `inspect_queue`, AC tanpa tren vital, MON-27 satuan `?` | #26 → `feat/data-export-import` | **open** |
+| `feat/report-export` | P1.16 export laporan `.xlsx` (di atas `fix/waveform-live`) | PR P1.16 → `fix/waveform-live` | **open** |
 
 Urutan merge: #25 → `feat/ingest-gateway`, PR `fix/waveform-live`, lalu #22 → `main`, lalu #23 → `main`. Merge commit.
 
@@ -32,7 +33,7 @@ Desain 10 Des (`docs/INGEST_GATEWAY.md`: TLS lewat Nginx, gateway tipis, parsing
 | Spec | Docx spec gateway → `docs/specs/GATEWAY_CONTEC.md` + 2 diagram (`docs/specs/img/`); docx dihapus | `f3531cc`, `b7397a8` |
 | G1–G2 API | Migrasi `015`: `gateway_vessels`, `gateway_vessel_ips`, `gateway_devices`, `measure_code_map`, `ingest_events`, `monitor_readings.ingest_event_id`; `GET /v1/ingest/registry`, `POST /v1/ingest/monitor` (Bearer/X-Api-Key, dedup per monitor + MSH-10, penempatan pada waktu ukur) | `f69a93d` |
 | G3–G5 Gateway | `medevac-gateway/` (project + image sendiri, tanpa DB): cek IP kapal + MSH-4, ACK `AA`/`AE`/`AR`, batas frekuensi, antrean SQLite sebelum `AA`, OBX → JSON + UTC, kirim ulang bertahap; deploy `deploy/ingest/` MLLP polos tanpa Nginx/TLS | `e5c4b07`, `80bf5f8` |
-| G6 Admin | Menu **Integrasi perangkat** (`/gateway`): IP kapal, monitor, kode parameter, Tinjauan data perangkat; gateway melapor penolakan (`POST /v1/ingest/rejections`) | `ca407e8` |
+| G6 Admin | Menu **Integrasi perangkat** (`/gateway`): IP kapal, monitor, kode parameter, Log kiriman monitor; gateway melapor penolakan (`POST /v1/ingest/rejections`) | `ca407e8` |
 | G7 Assessment | `GET /cases/{id}/monitor-feed` (NO_DATA/UNLINKED/LINKED/STALE; pratinjau hanya Site Medic), `POST /cases/{id}/import-monitor` (Simpan vital ke assessment, tanpa ganda); kartu di Site Medic, tampilan langsung AC/dokter | `de67f2e` |
 | SSE | `GET /cases/{id}/vitals/stream` (trigger `NOTIFY`, event tanpa data, maks 1/detik); polling 60 s saat hidup, 7 s saat putus | `c2976ff` |
 | Perbaikan | nginx `web` resolve `api` per request (login 502 setelah `api` dibuat ulang); log gateway menyertakan status HTTP; tabel master tidak melebar di ponsel | `da214e2`, `c788db3`, `ca407e8` |
@@ -61,13 +62,13 @@ Diuji ujung ke ujung di Docker (stack app + gateway asli + simulator HL7): GW-01
 | 0 | **Deploy gateway (MON-27)**: suhu (TEMP/T2/TD) tidak tersimpan sejak 14 Des 03:49 UTC; perbaikan di `fix/waveform-live` | Data klinis hilang di staging | `cd deploy/ingest && docker compose up -d --build`, lalu cek label DATA LAMA hilang |
 | 1a | ~~Deploy + UAT gateway di staging~~ **Selesai** (15 Des). Staging: `/opt/medevac` di `fix/waveform-live` `696b0a3`, migrasi `022`, `medsa-ingest-gateway` healthy | | |
 | 2 | **VR-15 UAT perekaman** dengan bukti per ID (VR-UAT-01..13, RA-UAT-01..05) di dev server | Fitur klinis; perlu bukti sebelum dipakai | `docs/specs/VITAL_RECORDING.md` §Kriteria penerimaan + `simulate_monitor.py` |
-| 4 | **P1.16 Export laporan `.xlsx`** (wajib go-live) | Dicek 15 Des: `POST /v1/reports/export` hanya audit, FE `exportReport` tanpa file, tidak ada di branch mana pun | `NEXT_TICKETS.md` P1.16 |
+| 4 | ~~P1.16 Export laporan `.xlsx`~~ **Selesai** di `feat/report-export` (di atas `fix/waveform-live`), PR terbuka | | |
 | 5 | **P1.15 Backup lengkap** (wajib go-live) | File MinIO belum ikut backup | `NEXT_TICKETS.md` P1.15 |
 | 6 | P1.03 Addendum klinis, P1.06 Audit IP/Device, P1.10 Reset demo, P1.11 Sesi aktif | Siap | `NEXT_TICKETS.md` |
 | — | Tertahan: P1.04 SLA (Q1), P1.07 ambang GPS (Q2), P1.08 formulir klinis (Q3), P1.13 (Q8); format HL7 Contec (vendor) untuk gateway asli; ingest GPS kapal P0.06 | | `NEXT_TICKETS.md` §A |
-| 6a | Gateway: MON-14/15/16 (RATE_LIMITED + FAILED tampil di Tinjauan, kirim ulang tanpa SQL), MON-27 satuan `?`, MON-30 CI gateway | Data hilang tidak terlihat | `NEXT_TICKETS.md` §Integrasi monitor Contec |
+| 6a | Gateway: MON-14/15/16 (RATE_LIMITED + FAILED tampil di Log kiriman monitor, kirim ulang tanpa SQL), MON-27 satuan `?`, MON-30 CI gateway | Data hilang tidak terlihat | `NEXT_TICKETS.md` §Integrasi monitor Contec |
 | — | Tertahan: MON-22 retensi data monitor (PJ Klinik + Pertamina), MON-09/10/11/29 (vendor), MON-28 (keputusan T2/TD/EtCO2) | | `NEXT_TICKETS.md` |
-| 7 | Gateway: proses ulang pesan monitor tak dikenal setelah didaftarkan (mentah ada di antrean gateway, status `UNKNOWN_DEVICE`); How-to Admin → rekam vital untuk tim | Spec "Tinjauan data perangkat" | `medevac-gateway/gateway/store.py`, `docs/TECHNICAL.md` §Gateway Contec |
+| 7 | Gateway: proses ulang pesan monitor tak dikenal setelah didaftarkan (mentah ada di antrean gateway, status `UNKNOWN_DEVICE`); How-to Admin → rekam vital untuk tim | Spec "Log kiriman monitor" | `medevac-gateway/gateway/store.py`, `docs/TECHNICAL.md` §Gateway Contec |
 | — | Tertahan vendor/infra gateway: dokumen HL7 resmi Contec (MSH-4, kode OBX, kirim ulang saat `AE`), IP publik statis 5 kapal, port yang disepakati, persetujuan keamanan Pertamina untuk HL7 tanpa enkripsi | | `docs/specs/GATEWAY_CONTEC.md` §Pertanyaan terbuka |
 
 ### Perlu dicek di dev server
@@ -185,7 +186,7 @@ Catatan langkah 6:
 
 ## Hutang / belum
 
-- Perekaman vital: Riwayat belum memuat catatan klinis DRAFT/SIGNED (RA-05) karena `clinical_notes` belum dipakai; `observations` tanpa agregasi per menit (maks 5000 titik); Riwayat tanpa paging; kiriman monitor tak dikenal tersimpan di antrean gateway + Tinjauan, tapi belum bisa diproses ulang dari UI; satu API key untuk semua gateway dan simulator (ADM-13); konfigurasi durasi/interval dari env, belum layar PJ Klinik.
+- Perekaman vital: Riwayat belum memuat catatan klinis DRAFT/SIGNED (RA-05) karena `clinical_notes` belum dipakai; `observations` tanpa agregasi per menit (maks 5000 titik); Riwayat tanpa paging; kiriman monitor tak dikenal tersimpan di antrean gateway + Log kiriman monitor, tapi belum bisa diproses ulang dari UI; satu API key untuk semua gateway dan simulator (ADM-13); konfigurasi durasi/interval dari env, belum layar PJ Klinik.
 - Halaman Site Medic: axe `color-contrast` pada badge P2 (`bg-p2`), temuan lama; juga `landmark-unique` (dua section berlabel sama) di Site Medic dan Alarm Center.
 - Gateway: arsip pesan mentah di SQLite gateway belum dipangkas (retensi = pertanyaan terbuka 8); `measure_code_map` masih kode LOINC contoh (`TODO(VENDOR)`); SSE satu koneksi PostgreSQL per stream terbuka (cukup puluhan penonton).
 - Dokumen VR-16: ERD Rancangan Teknis dan mockup belum diperbarui untuk `monitor_sessions`/`vital_recordings`.

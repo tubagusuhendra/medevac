@@ -28,7 +28,7 @@ Kolom `messages`: `id`, `received_at` (UTC, waktu gateway menerima), `sender_ip`
 | `PENDING` | Belum terkirim ke API (normal: 0-10). Naik terus = API mati atau token salah |
 | `DELIVERED` | Sudah di API; baris tinggal sebagai arsip mentah sampai `INGEST_ARCHIVE_HOURS` |
 | `FAILED` | API menolak isinya (422); tidak dikirim ulang. Lihat kolom `error` |
-| `UNKNOWN_DEVICE` | Contoh pesan dari monitor tak terdaftar (satu per menit), untuk Tinjauan |
+| `UNKNOWN_DEVICE` | Contoh pesan dari monitor tak terdaftar (satu per menit), untuk Log kiriman monitor |
 
 ## 2. Cara lihat (tanpa instal apa pun)
 

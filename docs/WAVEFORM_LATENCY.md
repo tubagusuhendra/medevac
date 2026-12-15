@@ -24,7 +24,7 @@ Satu pesan HL7 berisi angka vital (OBX tipe NM) dan 14 kanal gelombang (OBX tipe
 
 | Tahap | Waktu | Sumber ukur |
 | --- | --- | --- |
-| Monitor mengukur → mengirim pesan | ~2 detik | `ingest_events.received_at - sent_at`; kolom "Selisih jam monitor" di Tinjauan = **-2 detik** |
+| Monitor mengukur → mengirim pesan | ~2 detik | `ingest_events.received_at - sent_at`; kolom "Selisih jam monitor" di Log kiriman monitor = **-2 detik** |
 | **Monitor diam di antara dua kiriman** | **4-9 detik** | jeda `received_at` antar pesan berturut-turut |
 | Gateway menerima → meneruskan ke API | ~0,1 detik | log gateway: `DELIVERED` langsung setelah `ACCEPTED` |
 | API menyimpan pesan | 0,1-0,7 detik | log API: `POST /v1/ingest/monitor 200 123ms` … `719ms` |
@@ -46,7 +46,7 @@ tiba_di_gateway  jam_monitor   jeda
 Monitor mengumpulkan data beberapa detik lalu mengirim 5-7 pesan sekaligus. Di dalam satu kiriman, jam
 monitor tetap maju (17, 17, 17, 17, 17, 18), jadi isinya data beberapa detik yang ditahan, bukan pesan ganda.
 
-### Arti "Selisih jam monitor" di Tinjauan data perangkat
+### Arti "Selisih jam monitor" di Log kiriman monitor
 
 `clock_skew_seconds = sent_at (MSH-7, jam monitor) - received_at (jam server gateway)`.
 Nilai **-2 detik** berarti jam monitor 2 detik di belakang jam server pada saat pesan tiba: jam monitor
@@ -61,11 +61,11 @@ Melewati database menghemat paling banyak ~0,5-1 detik dari total ~5-10 detik.
 | Data | Harus lewat DB? | Kenapa |
 | --- | --- | --- |
 | Angka vital (HR, SpO2, NIBP, RR, TEMP) | **Ya** | Tren, "Simpan vital", perekaman vital, rekam medis |
-| `ingest_events` (metadata pesan) | **Ya** | Tinjauan data perangkat dan pemetaan kode memakai tabel ini (kode tak dikenal, jumlah nilai, selisih jam) |
+| `ingest_events` (metadata pesan) | **Ya** | Log kiriman monitor dan pemetaan kode memakai tabel ini (kode tak dikenal, jumlah nilai, selisih jam) |
 | Gelombang (`monitor_waveforms`) | Tidak wajib | Buffer layar, bukan rekam medis (dihapus setelah `WAVEFORM_RETENTION_HOURS`, default 24 jam) |
 
-Pemetaan kode di Tinjauan **tidak** bergantung pada tabel gelombang. Kalau suatu saat gelombang dikirim
-langsung ke browser tanpa disimpan, Tinjauan tetap jalan selama `ingest_events` tetap dicatat.
+Pemetaan kode di Log kiriman monitor **tidak** bergantung pada tabel gelombang. Kalau suatu saat gelombang dikirim
+langsung ke browser tanpa disimpan, Log kiriman monitor tetap jalan selama `ingest_events` tetap dicatat.
 
 ### Kenapa WebSocket tidak dibangun sekarang
 

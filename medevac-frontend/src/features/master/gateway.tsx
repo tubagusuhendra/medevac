@@ -274,13 +274,13 @@ export const measureCodes: ResourceDef<CodeMapRow> = {
     { label: 'Satuan', cell: (r) => r.unit },
   ],
   fields: [
-    { name: 'source_code', label: 'Kode Contec (OBX-3)', kind: 'text', immutable: true, hint: 'Dari dokumen HL7 resmi Contec, atau dari kolom "Kode tak dikenal" di Tinjauan' },
+    { name: 'source_code', label: 'Kode Contec (OBX-3)', kind: 'text', immutable: true, hint: 'Dari dokumen HL7 resmi Contec, atau dari kolom "Kode tak dikenal" di Log kiriman monitor' },
     {
       name: 'measure_code',
       label: 'Parameter MEDSA',
       kind: 'select',
       options: 'ref:MEASURE',
-      hint: 'Pilih yang artinya sama dengan nama dari monitor. Tidak ada yang cocok (mis. ST-1, PVCs)? Jangan dipetakan; kode itu hanya tetap tercatat di Tinjauan.',
+      hint: 'Pilih yang artinya sama dengan nama dari monitor. Tidak ada yang cocok (mis. ST-1, PVCs)? Jangan dipetakan; kode itu hanya tetap tercatat di Log kiriman monitor.',
     },
     { name: 'unit', label: 'Satuan', kind: 'text', hint: 'Harus sama dengan OBX-6 dari monitor, mis. /min, %, mmHg, Cel' },
   ],
