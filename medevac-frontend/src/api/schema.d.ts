@@ -1284,7 +1284,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Gateway: laporan pesan yang ditolak (Tinjauan data perangkat) */
+        /** Gateway: laporan pesan yang ditolak (Log kiriman monitor) */
         post: operations["report_rejection_v1_ingest_rejections_post"];
         delete?: never;
         options?: never;
@@ -1403,7 +1403,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Tinjauan data perangkat: kiriman terbaru dan penolakan
+         * Log kiriman monitor: kiriman terbaru dan penolakan
          * @description `meta.total` = all rows matching `q`/`kind`; `data` = the newest `limit` of them.
          */
         get: operations["review_v1_gateway_review_get"];

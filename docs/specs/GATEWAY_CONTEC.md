@@ -112,7 +112,7 @@ Kode yang tidak ada di tabel ini tidak dibuang: pesan tetap disimpan dan kode it
 | A3 | Admin Sistem | Isi gateway_vessels (IP kapal, zona waktu) | Kapal dikenal gateway |
 | A4 | Admin Sistem | Daftarkan monitor di master perangkat, device_assignments, dan gateway_devices | Monitor dikenal gateway |
 | A5 | Teknisi di kapal | Di menu jaringan monitor: isi IP server HL7 = IP publik gateway, port = listen_port; jangan isi identitas pasien di monitor | Monitor mulai mengirim |
-| A6 | Site Medic dan Admin | Kirim data uji; Admin melihat kiriman diterima di layar Tinjauan data perangkat; tandai penempatan terverifikasi | Monitor siap dipakai |
+| A6 | Site Medic dan Admin | Kirim data uji; Admin melihat kiriman diterima di layar Log kiriman monitor; tandai penempatan terverifikasi | Monitor siap dipakai |
 
 ### B. Pesan masuk di gateway (otomatis, setiap kiriman)
 
@@ -424,7 +424,7 @@ Urutan lengkap dari pemasangan monitor sampai vital tersimpan di assessment dan 
 | Kondisi | Perilaku gateway | Perilaku MEDSA dan tampilan |
 | --- | --- | --- |
 | IP tidak terdaftar | Ditolak di firewall atau koneksi ditutup; log keamanan | — |
-| Monitor tidak terdaftar | ACK AR; pesan diarsipkan sebagai PERANGKAT_TIDAK_DIKENAL | Muncul di layar Tinjauan data perangkat; bisa diproses ulang setelah didaftarkan |
+| Monitor tidak terdaftar | ACK AR; pesan diarsipkan sebagai PERANGKAT_TIDAK_DIKENAL | Muncul di layar Log kiriman monitor; bisa diproses ulang setelah didaftarkan |
 | ID monitor tidak cocok dengan IP kapal | ACK AR; log keamanan | Peringatan ke Admin |
 | Format HL7 rusak | ACK AE | — |
 | Kode parameter tidak dikenal | ACK AA; kode dicatat di unmapped_codes | Parameter itu tidak tampil sampai pemetaan ditambahkan |
@@ -454,7 +454,7 @@ Urutan lengkap dari pemasangan monitor sampai vital tersimpan di assessment dan 
 | --- | --- | --- |
 | GW-01 | Monitor terdaftar mengirim pesan valid dari IP kapal yang benar | ACK AA; 6 baris monitor_readings; Assessment menampilkan keadaan 2 |
 | GW-02 | Koneksi dari IP yang tidak terdaftar | Ditolak sebelum aplikasi; tercatat di log firewall |
-| GW-03 | Monitor tidak terdaftar mengirim dari IP kapal yang benar | ACK AR; muncul di Tinjauan data perangkat |
+| GW-03 | Monitor tidak terdaftar mengirim dari IP kapal yang benar | ACK AR; muncul di Log kiriman monitor |
 | GW-04 | Monitor VSL-001 mengirim dari IP VSL-003 | ACK AR; log DEVICE_IP_MISMATCH |
 | GW-05 | Pesan yang sama dikirim tiga kali | Satu set data; respons duplicate: true untuk kiriman kedua dan ketiga |
 | GW-06 | Pesan rusak atau tanpa MSH-10 | ACK AE; tidak ada data tersimpan |

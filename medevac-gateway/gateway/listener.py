@@ -354,7 +354,7 @@ class Gateway:
         return "AA", ""
 
     def _report(self, reason: str, r: Row) -> None:
-        """Tinjauan data perangkat: metadata of a refusal to the API, best effort (not queued)."""
+        """Log kiriman monitor: metadata of a refusal to the API, best effort (not queued)."""
         body = {"gateway_id": self.cfg.gateway_id, "reason": reason,
                 "device_external_id": r.device_external_id, "source_event_id": r.source_event_id,
                 "sender_ip": r.sender_ip, "vessel_code": r.vessel_code,

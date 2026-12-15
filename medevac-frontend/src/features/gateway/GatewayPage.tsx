@@ -16,7 +16,7 @@ const INTRO = 'Monitor Contec mengirim HL7 ke gateway MEDSA. Gateway hanya mener
 const TABS = [
   { slug: 'vessels', label: 'Kapal & monitor' },
   { slug: 'codes', label: 'Kode parameter' },
-  { slug: 'review', label: 'Tinjauan data perangkat' },
+  { slug: 'review', label: 'Log kiriman monitor' },
 ]
 
 function Tabs() {
@@ -95,7 +95,7 @@ function Review() {
           <div className="flex flex-col gap-3 border-b border-soft-line px-5 py-4">
             <div className="flex items-center gap-3">
               <h2 id="review-title" className="text-lg font-semibold">
-                Tinjauan data perangkat
+                Log kiriman monitor
               </h2>
               <span role="status" className="rounded-full bg-chip px-2 text-xs font-semibold text-primary">
                 {total == null ? '…' : total > rows.length ? `${rows.length} terbaru dari ${total}` : total}

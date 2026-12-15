@@ -1,5 +1,5 @@
-"""Admin side of the Contec gateway (docs/specs/GATEWAY_CONTEC.md A3, A4, A6, "Tinjauan data
-perangkat"): vessel IPs, monitor status, code map, and a metadata-only review of what came in.
+"""Admin side of the Contec gateway (docs/specs/GATEWAY_CONTEC.md A3, A4, A6, "Log kiriman
+monitor"): vessel IPs, monitor status, code map, and a metadata-only review of what came in.
 One transaction per write with an audit row (rule 7). Admin never sees vital values (rule 3)."""
 
 import uuid

@@ -25,7 +25,7 @@ Mencari ID di log api, worker, gateway dan di `audit_events`, `outbox_events`, `
 **Aksi kasus: siapa mengubah apa.** Sama; `audit_events` memuat `action`, `actor_id`, `entity_id` untuk `request_id` itu.
 
 **Data monitor tidak masuk.**
-1. Admin → Integrasi perangkat → Tinjauan data perangkat: alasan penolakan (`UNKNOWN_DEVICE`, `DEVICE_IP_MISMATCH`, ...).
+1. Admin → Integrasi perangkat → Log kiriman monitor: alasan penolakan (`UNKNOWN_DEVICE`, `DEVICE_IP_MISMATCH`, ...).
 2. Filter log gateway per event:
    `docker compose -f deploy/ingest/docker-compose.yml logs --no-log-prefix gateway | jq -c 'select(.event=="UNKNOWN_SENDER_IP")'`
    Event: `ACCEPTED`, `UNKNOWN_SENDER_IP`, `UNKNOWN_DEVICE`, `DEVICE_IP_MISMATCH`, `INVALID_MESSAGE`, `RATE_LIMITED`, `FRAME_TOO_LARGE`, `CLOCK_SKEW`, `QUEUE_WRITE_FAILED`, `DELIVERED`, `DELIVERY_RETRY`, `DELIVERY_REJECTED`, `DELIVERY_LOOP_FAILED`, `REGISTRY_REFRESH_FAILED`.
