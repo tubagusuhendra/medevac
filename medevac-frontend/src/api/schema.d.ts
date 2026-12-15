@@ -764,6 +764,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports/export/{report}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unduh laporan .xlsx sesuai filter + pencarian (RX-01..08) */
+        get: operations["export_report_v1_reports_export__report__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/users": {
         parameters: {
             query?: never;
@@ -7640,6 +7657,43 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    export_report_v1_reports_export__report__get: {
+        parameters: {
+            query?: {
+                vessel_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+                priority_code?: ("P1" | "P2" | "P3" | "P4") | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+            };
+            header?: never;
+            path: {
+                report: "summary" | "cases" | "evacuations" | "referrals";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File .xlsx (bukan amplop JSON) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description EXPORT_TOO_LARGE: lebih dari REPORT_EXPORT_MAX_ROWS baris */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
