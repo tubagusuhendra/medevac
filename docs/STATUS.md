@@ -56,6 +56,8 @@ Diuji ujung ke ujung di Docker (stack app + gateway asli + simulator HL7): GW-01
 
 ### Implementasi berikutnya (urut)
 
+Go-live produksi: checklist go/no-go, deploy, pooling, backup, performance, security di **`docs/GO_LIVE.md`**.
+
 | # | Tiket | Kenapa sekarang | Mulai dari |
 | --- | --- | --- | --- |
 | 1 | **Review + merge PR** #25, buka PR `fix/waveform-live`, lalu #22 dan #23 → `main` | Semua fitur selesai, `main` tertinggal 102 commit | `gh pr list` |
