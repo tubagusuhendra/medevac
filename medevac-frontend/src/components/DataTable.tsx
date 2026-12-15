@@ -18,7 +18,8 @@ export function DataTable<T>({
 }) {
   if (rows.length === 0) return <p className="py-4 text-sm text-label">{empty}</p>
   return (
-    <div className="relative overflow-x-auto">
+    // Focusable so keyboard users can scroll a wide table (axe scrollable-region-focusable).
+    <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={caption}>
       <table className="w-full border-collapse text-[13px]">
         <caption className="sr-only">{caption}</caption>
         <thead>

@@ -144,6 +144,30 @@ describe('Alarm Center console (§6.3)', () => {
     expect(await screen.findByText('Case sudah diambil operator lain.')).toBeInTheDocument()
   })
 
+  it('Alarm Center may start a vital recording before any doctor is assigned (K-7)', async () => {
+    current = submitted({ operational_status: 'ASSIGNED', doctor: null })
+    routes['GET /v1/cases/c1/attachments'] = () => ok([])
+    routes['GET /v1/cases/c1/vital-panel'] = () =>
+      ok({
+        session: { id: 's1', device: { id: 'm1', vendor: 'Contec', model: 'CMS8000', external_id: 'KPL-1-MON' }, started_at: new Date().toISOString(), confirmer: { id: 'u1', full_name: '[Site Medic 1]' }, ended_at: null },
+        recordings: [],
+        monitors: [],
+        config: { min_minutes: 5, max_minutes: 240, interval_seconds: 60, quick_options: [15, 30, 60, 120] },
+      })
+    routes['POST /v1/cases/c1/vital-recordings'] = () => fail(422, 'DURATION_OUT_OF_RANGE', 'Durasi harus 5–240 menit')
+    render(<App />)
+    await openCase()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Assessment' }))
+    const minutes = await screen.findByLabelText('Durasi bebas (menit)')
+    await userEvent.type(minutes, '3')
+    expect(screen.getByRole('button', { name: 'Mulai rekam' })).toBeDisabled() // below the minimum
+    await userEvent.clear(minutes)
+    await userEvent.type(minutes, '45')
+    await userEvent.click(screen.getByRole('button', { name: 'Mulai rekam' }))
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/vital-recordings').map((c) => c.body)).toEqual([{ duration_minutes: 45, note: null }]))
+    expect(await screen.findByText('Durasi harus 5–240 menit')).toBeInTheDocument() // API error shown
+  })
+
   it('escalate needs a doctor, then saves the review and sends ESCALATE with doctor_id', async () => {
     current = submitted({ operational_status: 'ASSIGNED' })
     render(<App />)

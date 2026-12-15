@@ -205,6 +205,11 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `NOTE_INCOMPLETE` | 422 | Sign ditolak, completeness ≠ COMPLETE |
 | `NOTE_LOCKED` | 422 | Catatan SIGNED tidak bisa diubah |
 | `VALIDATION_ERROR` | 422 | Validasi input |
+| `MONITOR_SESSION_REQUIRED` | 422 | Mulai rekam tanpa sesi monitor aktif (Site Medic belum konfirmasi) |
+| `DURATION_OUT_OF_RANGE` | 422 | Durasi rekam di luar `VITAL_RECORDING_MIN/MAX_MINUTES` |
+| `RECORDING_ACTIVE` | 409 | Pasien sudah punya perekaman berjalan |
+| `MONITOR_SESSION_ACTIVE` | 409 | Monitor atau pasien sudah punya sesi monitor aktif |
+| `DEVICE_UNKNOWN` | 422 | Ingest: monitor tidak terdaftar atau tidak terpasang di kapal pada waktu ukur |
 | `INTERNAL_ERROR` | 500 | Error tak terduga |
 
 ---
@@ -432,6 +437,22 @@ Belum dibuat: formulir klinis (alur persetujuan PJ Klinik), aturan SLA dan GPS (
 ### Lampiran kasus (`app/api/v1/attachments.py`, P1.02)
 
 `GET/POST /cases/{id}/attachments`, `GET /cases/{id}/attachments/{att_id}/content` (file, bukan amplop), `DELETE /cases/{id}/attachments/{att_id}` (soft delete). File di MinIO/S3 (bucket privat, config `S3_*`), metadata + SHA-256 di `attachments` (migrasi `012`: `category`, `caption`, `event_at`). Jenis file dari isi (magic bytes). Admin dan Viewer tidak bisa membaca lampiran. Unggah = satu transaksi (baris + `case_events` + work log + audit + outbox); gagal di DB = objek dihapus. Unduhan diaudit. Panduan setup dan aturan lengkap: `docs/HOWTO_ATTACHMENTS.md`.
+
+### Perekaman vital (`app/api/v1/vital_recordings.py`, `docs/specs/VITAL_RECORDING.md`)
+
+Migrasi `013`: `monitor_sessions`, `vital_recordings`, `observations.recording_id` + `bucket_start`, user nonaktif `system` (`SYSTEM_USER_ID`, aktor event sistem, disembunyikan dari daftar user Admin). `encounters` + `patients` (sementara, nama dari `cases.patient`) dibuat saat sesi monitor pertama; path API berbasis kasus.
+
+| Method & path | Role |
+| --- | --- |
+| `GET /cases/{id}/vital-panel` (sesi aktif, perekaman, monitor di kapal, config) | Alarm Center, Site Medic, PJ Klinik, Dokter (pernah ditugaskan) |
+| `POST /cases/{id}/monitor-sessions`, `POST /monitor-sessions/{id}/end` | Site Medic |
+| `POST /cases/{id}/vital-recordings`, `POST /vital-recordings/{id}/stop` (alasan wajib) | Alarm Center (cakupan kapal, kapan saja); Dokter hanya `ACCEPTED`/`IN_CONSULTATION` |
+
+Status `RUNNING` → `COMPLETED` (sistem, `planned_end_at`) / `STOPPED` (user + alasan, atau `AUTO_STOP` saat sesi diakhiri). Penutupan otomatis sementara dijalankan saat panel dibaca atau aksi rekam (`close_expired`), sampai job perekaman (VR-06) ada. Satu `RUNNING` per pasien dan per sesi monitor dijaga index unik parsial; dua klik Mulai bersamaan = satu 201, satu 409.
+
+**Data monitor dan job (VR-00, VR-06, migrasi `014`).** Gateway mengirim `POST /ingest/monitor-readings` (header `X-Api-Key`; server menyimpan hanya `GATEWAY_API_KEY_SHA256`) ke `monitor_readings` (staging, append-only, unik per alat + `source_event_id` + kode ukur). Worker `python -m app.worker` (`make worker`, service `worker` di compose, satu instance) tiap `VITAL_RECORDING_INTERVAL_SECONDS`: salin nilai terakhir per kode ukur per interval ke `observations` (`ON CONFLICT DO NOTHING` pada `(recording_id, measure_code, bucket_start)`), hitung `points_recorded`/`gap_intervals` (interval yang belum selesai tidak dihitung celah), tutup yang lewat `planned_end_at`, dan proses ulang perekaman yang berakhir < 30 menit lalu untuk kiriman terlambat. `observations` append-only (trigger). Simulator: `python simulate_monitor.py <external_id> --offline 3-5 --resend --late 30`.
+
+**Baca (VR-07, VR-08).** `GET /cases/{id}/observations?from=&to=&recording_id=` (deret titik, maks 5000, tanpa agregasi per menit) dan `GET /cases/{id}/history?from=&to=&kind=` (garis waktu gabungan dari `case_events`, `case_work_logs`, `vital_recordings`; terbaru dulu, tanpa paging). Keduanya untuk Alarm Center, Site Medic, PJ Klinik, Dokter (pernah ditugaskan); setiap baca diaudit (`VIEW_VITALS`, `VIEW_HISTORY`). Catatan klinis DRAFT/SIGNED (RA-05) menyusul bersama RME terstruktur.
 
 ### Master data frontend (`src/features/master/`)
 

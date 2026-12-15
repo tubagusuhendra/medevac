@@ -4,7 +4,6 @@ import { useSearchParams } from 'react-router-dom'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { CaseHeader } from '../../components/CaseHeader'
 import { ResizableAside } from '../../components/ResizableAside'
-import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { FormGrid, type FieldDef } from '../../components/FormGrid'
 import { LocationMap } from '../../components/LocationMap'
@@ -19,6 +18,8 @@ import { STATUS_WEB, WORKFLOW_WEB, SEVERITY_WEB } from '../cases/adapter'
 import { formatTime } from '../cases/labels'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { Attachments } from '../cases/Attachments'
+import { HistoryTab } from '../cases/HistoryTab'
+import { MonitorSessionCard } from '../cases/VitalRecordingPanel'
 
 /** Form values: everything a string (HTML inputs); converted to API types in `toBody`. */
 type Form = {
@@ -325,8 +326,13 @@ export function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDel
         <Section title="Patient / SAMPLE history">
           <FormGrid fields={sample} register={register as UseFormRegister<Form>} disabled={ro} idPrefix="sm" />
         </Section>
-        {/* Vitals come from the bedside monitor (web reference); no manual snapshot here. */}
-        <DeviceTodo title="Live Patient Monitor" />
+        {/* Vitals come from the bedside monitor (web reference); no manual snapshot here. The monitor
+            is confirmed after the case is sent (the API refuses drafts). */}
+        {detail.submitted_at ? (
+          <MonitorSessionCard caseId={detail.id} disabled={detail.operational_status === 'CLOSED'} />
+        ) : (
+          <p className="rounded-[14px] border border-card-line bg-white p-4 text-sm text-label">Konfirmasi monitor pasien tersedia setelah kasus dikirim ke Alarm Center.</p>
+        )}
       </div>
 
       <Section title="GPS Location">
@@ -370,6 +376,16 @@ export function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDel
       <Section title="Attachments">
         <Attachments caseId={detail.id} editable={!ro} />
       </Section>
+
+      {/* Riwayat ringkas (VITAL_RECORDING.md, Site Medic): own vessel's case, after it was sent. */}
+      {detail.submitted_at && (
+        <details className="rounded-[14px] border border-card-line bg-white p-4">
+          <summary className="cursor-pointer font-semibold">Riwayat</summary>
+          <div className="mt-3">
+            <HistoryTab caseId={detail.id} openedAt={detail.created_at} />
+          </div>
+        </details>
+      )}
 
       <WorkLogPanel caseId={detail.id} types={['ASSESSMENT_UPDATE']} />
 

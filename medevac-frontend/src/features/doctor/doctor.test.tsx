@@ -152,3 +152,123 @@ describe('Doctor workspace (§6.4)', () => {
     expect(screen.getByLabelText('Diagnosis Utama')).toBeDisabled()
   })
 })
+
+describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
+  const session = { id: 's1', device: { id: 'm1', vendor: 'Contec', model: 'CMS8000', external_id: 'KPL-1-MON' }, started_at: new Date().toISOString(), confirmer: { id: 'u1', full_name: '[Site Medic 1]' }, ended_at: null }
+  const config = { min_minutes: 5, max_minutes: 240, interval_seconds: 60, quick_options: [15, 30, 60, 120] }
+  const running = {
+    id: 'r1', status: 'RUNNING', duration_minutes: 30, interval_seconds: 60, started_at: new Date().toISOString(),
+    planned_end_at: new Date(Date.now() + 30 * 60_000).toISOString(), ended_at: null, starter: { id: 'ac1', full_name: '[Operator AC]' },
+    started_role: 'ALARM_CENTER', stopper: null, stop_reason: null, note: null, points_recorded: 3, gap_intervals: 0,
+  }
+  const doc = (status: string) => ({ assignment_id: 'a1', doctor_id: 'd1', full_name: 'Dr. Andi Pratama', status, duty_type: null })
+  const openVitals = async () => {
+    render(<App />)
+    await openCase()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Vital Sign & EKG' }))
+  }
+
+  it('an ASSIGNED doctor sees the recording Alarm Center started, but no buttons', async () => {
+    current = { ...current, doctor: doc('ASSIGNED') } as CaseDetail
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [running], monitors: [], config })
+    await openVitals()
+    expect(await screen.findByText(/Sedang merekam · sisa 30 menit/)).toBeInTheDocument()
+    expect(screen.getByText(/oleh \[Operator AC\] \(Alarm Center\)/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Hentikan' })).not.toBeInTheDocument()
+    expect(screen.getByText('Terima penugasan untuk dapat memulai atau menghentikan perekaman.')).toBeInTheDocument()
+  })
+
+  it('an ACCEPTED doctor starts a recording with a quick duration', async () => {
+    current = { ...current, doctor: doc('ACCEPTED') } as CaseDetail
+    let recordings: unknown[] = []
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings, monitors: [], config })
+    routes['POST /v1/cases/c1/vital-recordings'] = () => ((recordings = [{ ...running, starter: { id: 'd1', full_name: 'Dr. Andi Pratama' }, started_role: 'DOCTOR' }]), ok(recordings[0], 201))
+    await openVitals()
+    const start = await screen.findByRole('button', { name: 'Mulai rekam' })
+    expect(start).toBeDisabled() // no duration yet
+    await userEvent.click(screen.getByRole('button', { name: '60' }))
+    await userEvent.click(start)
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/vital-recordings').map((c) => c.body)).toEqual([{ duration_minutes: 60, note: null }]))
+    expect(await screen.findByText(/oleh Dr. Andi Pratama \(Dokter\)/)).toBeInTheDocument()
+  })
+
+  it('stopping asks for a reason', async () => {
+    current = { ...current, doctor: doc('IN_CONSULTATION') } as CaseDetail
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [running], monitors: [], config })
+    routes['POST /v1/vital-recordings/r1/stop'] = () => ok({ ...running, status: 'STOPPED' })
+    await openVitals()
+    await userEvent.click(await screen.findByRole('button', { name: 'Hentikan' }))
+    const confirmStop = screen.getByRole('button', { name: 'Hentikan perekaman' })
+    expect(confirmStop).toBeDisabled()
+    await userEvent.type(screen.getByLabelText('Alasan menghentikan (wajib)'), 'Pasien dipindah')
+    await userEvent.click(confirmStop)
+    await waitFor(() => expect(sent('POST', '/v1/vital-recordings/r1/stop').map((c) => c.body)).toEqual([{ reason: 'Pasien dipindah' }]))
+  })
+
+  it('without a confirmed monitor there is no start form', async () => {
+    current = { ...current, doctor: doc('ACCEPTED') } as CaseDetail
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: null, recordings: [], monitors: [], config })
+    await openVitals()
+    expect(await screen.findByText(/Monitor belum dikonfirmasi Site Medic/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mulai rekam' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Grafik vital dan Riwayat (VR-07/08/11/12)', () => {
+  const t0 = Date.now() - 10 * 60_000
+  const at = (min: number) => new Date(t0 + min * 60_000).toISOString()
+  const obs = (min: number, code: string, value: string) => ({
+    id: `${code}-${min}`, measure_code: code, value, unit: null, source_type: 'DEVICE', measured_at: at(min), entered_at: at(min), recording_id: 'r1', bucket_start: at(min),
+  })
+  const config = { min_minutes: 5, max_minutes: 240, interval_seconds: 60, quick_options: [15, 30, 60, 120] }
+  const rec = {
+    id: 'r1', status: 'COMPLETED', duration_minutes: 10, interval_seconds: 60, started_at: at(0), planned_end_at: at(10), ended_at: at(10),
+    starter: { id: 'ac1', full_name: '[Operator AC]' }, started_role: 'ALARM_CENTER', stopper: null, stop_reason: null, note: null, points_recorded: 3, gap_intervals: 2,
+  }
+
+  beforeEach(() => {
+    current = { ...current, doctor: { assignment_id: 'a1', doctor_id: 'd1', full_name: 'Dr. Andi Pratama', status: 'ACCEPTED', duty_type: null } } as CaseDetail
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: null, recordings: [rec], monitors: [], config })
+    routes['GET /v1/cases/c1/observations'] = () => ok([obs(0, 'HR', '80'), obs(1, 'HR', '84'), obs(4, 'HR', '90'), obs(0, 'SPO2', '96')])
+  })
+
+  it('shows one chart per parameter with the last value, and the table', async () => {
+    render(<App />)
+    await openCase()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Vital Sign & EKG' }))
+    const hr = await screen.findByRole('figure', { name: /Nadi/ })
+    expect(within(hr).getByText('90')).toBeInTheDocument()
+    expect(hr.querySelectorAll('polyline')).toHaveLength(1) // minutes 0-1 joined; minute 4 alone (gap not bridged)
+    expect(hr.querySelectorAll('circle')).toHaveLength(1)
+    expect(screen.getByRole('figure', { name: /SpO₂/ })).toBeInTheDocument()
+    await userEvent.click(screen.getByText('Tabel vital (4)'))
+    expect(within(screen.getByRole('table', { name: 'Tabel vital' })).getAllByText('Monitor')).toHaveLength(4)
+    await userEvent.click(screen.getByRole('button', { name: '6 jam' }))
+    await waitFor(() => expect(sent('GET', '/v1/cases/c1/observations').length).toBeGreaterThanOrEqual(2))
+  })
+
+  it('Riwayat lists items newest first, filters by kind, and opens the recording on the chart', async () => {
+    routes['GET /v1/cases/c1/history'] = (r) => {
+      const kind = new URL(r.url).searchParams.getAll('kind')
+      const all = [
+        { id: 'r1', kind: 'RECORDING', title: 'VITAL_RECORDING', event_at: at(0), entered_at: at(0), actor_name: '[Operator AC]', role_code: 'ALARM_CENTER', status: 'COMPLETED', detail: '10 menit · 3 titik · 2 celah', recording_id: 'r1', until: at(10) },
+        { id: 'e1', kind: 'ASSESSMENT', title: 'SUBMIT_ASSESSMENT', event_at: at(-30), entered_at: at(-5), actor_name: '[Site Medic 1]', role_code: null, status: null, detail: null, recording_id: null, until: null },
+      ]
+      return ok(kind.length ? all.filter((i) => kind.includes(i.kind)) : all)
+    }
+    render(<App />)
+    await openCase()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Riwayat' }))
+    const list = await screen.findByRole('list', { name: 'Riwayat' })
+    const items = within(list).getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('Perekaman vital')
+    expect(items[0]).toHaveTextContent('Selesai')
+    expect(items[0]).toHaveTextContent('10 menit · 3 titik · 2 celah')
+    expect(items[1]).toHaveTextContent('Assessment Site Medic dikirim')
+    expect(items[1]).toHaveTextContent('diinput') // input time differs from event time (RA-02)
+    await userEvent.click(screen.getByRole('button', { name: 'Perekaman' }))
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Riwayat' })).getAllByRole('listitem')).toHaveLength(1))
+    await userEvent.click(screen.getByRole('button', { name: 'Lihat di grafik' }))
+    expect(await screen.findByText(/Rentang perekaman/)).toBeInTheDocument()
+  })
+})

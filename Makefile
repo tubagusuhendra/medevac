@@ -1,11 +1,14 @@
 BE := cd medevac-backend &&
 FE := cd medevac-frontend &&
 
-.PHONY: up migrate seed seed-cases test e2e lint fmt gen-client
+.PHONY: up worker migrate seed seed-cases test e2e lint fmt gen-client
 
 # Needs local PostgreSQL running and medevac-backend/.env filled (copy from .env.example).
 up:
 	$(BE) uv run uvicorn app.main:app --reload --port 8000
+
+worker:  ## vital recording job (VR-06); run next to `make up`
+	$(BE) uv run python -m app.worker
 
 migrate:
 	$(BE) uv run alembic upgrade head
@@ -26,7 +29,7 @@ e2e:
 	$(FE) npm run e2e
 
 lint:
-	$(BE) uv run ruff check . && uv run ruff format --check . && uv run mypy app tests migrations seed.py seed_cases.py
+	$(BE) uv run ruff check . && uv run ruff format --check . && uv run mypy app tests migrations seed.py seed_cases.py simulate_monitor.py
 	$(FE) npm run lint
 
 fmt:

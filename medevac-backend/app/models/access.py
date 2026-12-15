@@ -19,6 +19,10 @@ def uuid_pk() -> Mapped[uuid.UUID]:
     return mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
 
 
+# Inactive actor of events the system does by itself (migration 013); never logs in.
+SYSTEM_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
+
 class User(Base):
     __tablename__ = "users"
 

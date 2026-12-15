@@ -110,7 +110,7 @@ Prinsip global `[RT]`: berbasis kasus (kru sehat tidak tercatat); sistem tidak p
 | Role | Hak utama | Cakupan dan batas | Menu |
 | --- | --- | --- | --- |
 | Site Medic | Lapor Cepat, assessment, vital, tindakan, konfirmasi instruksi, catat dijemput | Kapal penugasan dan kasus aktif relevan | Site Medic (ponsel): Lapor Cepat, Assessment |
-| Alarm Center | Terima telepon, ambil kasus, review, minta info, tugaskan/alihkan dokter, koordinasi medevac, serah terima RS, tutup kasus | Antrean kapal yang ditetapkan, info klinis seperlunya | Antrean kasus, Peta armada, Serah terima shift, Dashboard SLA |
+| Alarm Center | Terima telepon, ambil kasus, review, minta info, tugaskan/alihkan dokter, koordinasi medevac, serah terima RS, tutup kasus | Antrean kapal yang ditetapkan, info klinis seperlunya; **riwayat assessment lengkap boleh** (9 Des, `docs/specs/VITAL_RECORDING.md` K-3) | Antrean kasus, Peta armada, Serah terima shift, Dashboard SLA |
 | Dokter | Terima/tolak konsultasi, catat dan sahkan keputusan, instruksi, rekomendasi medevac, addendum | Kasus penugasan + riwayat relevan | Konsultasi dokter (Escalated queue), Kelengkapan RME |
 | PJ Klinik | Jadwal dan kewenangan klinis, kelengkapan RME, gabung identitas, setujui form template, tinjau SLA | Supervisi; pengesahan tetap atas nama penulis | Konsultasi dokter, Kelengkapan RME, Dashboard SLA, Master data |
 | Admin Sistem | Akun, role, kapal, perangkat, konfigurasi, backup | **Tidak boleh membaca isi RME**; di perangkat hanya kode ukur, bukan nilai vital | Master data, Integrasi perangkat, Pengguna dan role, Jejak audit |
@@ -305,6 +305,8 @@ Guard dari `[RT]`: CLAIM hanya bila belum ada PIC; MARK_READY hanya PIC, tidak a
 | MON-03 | Status ingest: DITERIMA, DUPLIKAT, GAGAL_VALIDASI, PERANGKAT_TIDAK_DIKENAL, DITINJAU, DIABAIKAN. | RT | S2+ |
 | MON-04 | Data Contec masuk RME hanya setelah Site Medic mengonfirmasi pasien dan monitor. | RT | S2+ |
 | MON-05 | Simulator HL7 + GPS (kiriman ganda, terlambat, alat salah kapal, putus koneksi). | RT | S2+ |
+| MON-06 | Perekaman vital berdurasi (Dokter/Alarm Center), sesi monitor Site Medic, grafik vital, dan tab Riwayat assessment: VR-01..13, RA-01..06 di `docs/specs/VITAL_RECORDING.md`. Menggantikan placeholder "Grafik device = TODO" (§0.1) setelah dibangun. | USULAN (requirement 9 Des) | Belum dijadwalkan |
+| MON-07 | Koneksi langsung Contec HL7 (MLLP): monitor push ke satu port server; device dikenali dari IP yang didaftarkan (bisa diubah) di master device. Detail HL7-01..09 di `docs/specs/VITAL_RECORDING.md`. | Client (12 Des) | S2+ |
 
 ---
 

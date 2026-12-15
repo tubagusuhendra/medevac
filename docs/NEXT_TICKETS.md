@@ -3,7 +3,7 @@
 Disusun 5 Des 2026 dari sisa pekerjaan di `STATUS.md`, `TECHNICAL.md`, dan `REQUIREMENTS.md` §14.
 ID baru memakai awalan `P1.xx`. Status: **Siap** = bisa dikerjakan sekarang, **K** = tertahan keputusan (lihat bagian A).
 
-Urutan terbaru (7 Des) ada di `docs/STATUS.md` "Implementasi berikutnya". P1.02 dan P1.17 selesai.
+Urutan terbaru (9 Des) ada di `docs/STATUS.md` "Implementasi berikutnya". P1.02 dan P1.17 selesai, P1.09 (CI) sebagian; perekaman vital (VR-00..14) dibangun di `feat/vital-recording`, sisa VR-15 (UAT) dan VR-16 (ERD/mockup), lihat `docs/specs/VITAL_RECORDING.md`.
 Sebelum go-live produksi wajib: P1.14 (isi master produksi), P1.15 (backup lengkap), P1.16 (export laporan), P1.17 (pagination laporan).
 
 ---
@@ -145,7 +145,7 @@ CLAUDE.md aturan 10: catatan yang sudah dikirim tidak boleh diubah; koreksi lewa
 
 - Tab master "Formulir klinis": template JSON Schema berversi, status DRAFT/ACTIVE/RETIRED, persetujuan PJ Klinik (ADM-09).
 
-### P1.09 CI — Siap
+### P1.09 CI — **Sebagian** (`.github/workflows/ci.yml`: lint + test backend/frontend + build docker; belum `make e2e`)
 
 - GitHub Actions: `make lint`, `make test` (PostgreSQL 16 service), `make e2e` (Playwright chromium), artefak trace saat gagal.
 - `.env` CI dibuat dari secret repo (key JWT uji), bukan file commit.

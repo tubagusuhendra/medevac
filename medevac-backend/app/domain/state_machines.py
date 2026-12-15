@@ -134,3 +134,28 @@ def assignment_transition(action: str, status: str) -> str:
             422, "INVALID_TRANSITION", f"Aksi {action} tidak dapat dilakukan pada status {status}"
         )
     return to
+
+
+# ---------------------------------------------------------------- vital recording
+# docs/specs/VITAL_RECORDING.md "Status perekaman". START creates the RUNNING row; the rest end it.
+RecordingStatus = Literal["RUNNING", "COMPLETED", "STOPPED"]
+RecordingAction = Literal["COMPLETE", "STOP", "AUTO_STOP"]
+
+RECORDING_TRANSITIONS: dict[tuple[str, str], str] = {
+    ("COMPLETE", "RUNNING"): "COMPLETED",  # system: planned end reached
+    ("STOP", "RUNNING"): "STOPPED",  # Alarm Center / accepted doctor, reason required
+    ("AUTO_STOP", "RUNNING"): "STOPPED",  # system: Site Medic ended the monitor session
+}
+
+# Doctor may start/stop only after accepting (user decision 9 Dec): an ASSIGNED doctor still reads
+# a recording Alarm Center already started.
+RECORDING_DOCTOR_STATUSES = ("ACCEPTED", "IN_CONSULTATION")
+
+
+def recording_transition(action: str, status: str) -> str:
+    to = RECORDING_TRANSITIONS.get((action, status))
+    if to is None:
+        raise AppError(
+            422, "INVALID_TRANSITION", f"Perekaman tidak dapat di-{action} pada status {status}"
+        )
+    return to
