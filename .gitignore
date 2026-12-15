@@ -13,3 +13,6 @@ dist/
 deploy/secrets/
 backups/
 .DS_Store
+
+# Local login for the dev server (never commit)
+.credentials
