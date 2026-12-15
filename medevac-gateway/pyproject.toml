@@ -1,0 +1,31 @@
+[project]
+name = "medevac-gateway"
+version = "0.1.0"
+description = "Ingest Gateway for ship devices (docs/INGEST_GATEWAY.md)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pydantic-settings",  # INGEST_* env; HTTP to the API is stdlib urllib
+]
+
+[dependency-groups]
+dev = [
+    "mypy",
+    "pytest",
+    "ruff",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

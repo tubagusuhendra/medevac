@@ -12,3 +12,4 @@ dist/
 # Deploy
 deploy/secrets/
 backups/
+.DS_Store

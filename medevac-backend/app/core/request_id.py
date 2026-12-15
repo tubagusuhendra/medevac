@@ -10,6 +10,7 @@ request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
 HEADER = "x-request-id"
 MAX_LEN = 64
 log = logging.getLogger("app.request")
+access = logging.getLogger("app.access")
 
 
 def uuid7() -> str:
@@ -46,11 +47,15 @@ class RequestIdMiddleware:
         rid = resolve_request_id(raw.decode("latin-1") if raw else None)
         token = request_id_ctx.set(rid)
         started = False
+        status = 500  # stays 500 when the app dies before sending a response
+        t0 = time.perf_counter()
 
         async def send_with_id(message: Message) -> None:
             nonlocal started
             if message["type"] == "http.response.start":
+                nonlocal status
                 started = True
+                status = message["status"]
                 headers = [h for h in message.get("headers", []) if h[0].lower() != HEADER.encode()]
                 message = {**message, "headers": [*headers, (HEADER.encode(), rid.encode())]}
             await send(message)
@@ -65,4 +70,8 @@ class RequestIdMiddleware:
 
             await internal_error_response()(scope, receive, send_with_id)
         finally:
+            if scope["path"] != "/health":  # Docker healthcheck noise
+                # path only: query strings can carry patient identifiers
+                ms = (time.perf_counter() - t0) * 1000
+                access.info("%s %s %s %dms", scope["method"], scope["path"], status, ms)
             request_id_ctx.reset(token)

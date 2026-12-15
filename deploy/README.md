@@ -265,6 +265,11 @@ bash deploy/psql.sh -c "create role viewer_ro login password 'GANTI';
 Pada produksi, isi tabel pasien tidak boleh dibaca Admin Sistem (CLAUDE.md aturan 3); akses DB langsung
 melewati aturan itu, jadi batasi ke orang yang memang berwenang dan catat siapa yang mengakses.
 
+## Ingest Gateway (data perangkat kapal)
+
+Stack terpisah `deploy/ingest/` (Nginx stream TLS → gateway tanpa DB → `POST /v1/ingest/raw`). Langkah pasang,
+verifikasi, dan operasi di server staging: [`ingest/README.md`](ingest/README.md).
+
 ## Keamanan
 
 - `.env` dan `deploy/secrets/` tidak masuk git (sudah di `.gitignore`). Simpan salinannya di tempat aman:

@@ -4,22 +4,23 @@ Paths are case-based (`/cases/{id}/...`, decision G-3): the encounter is created
 monitor session. Role + vessel scope + assignment are checked in `vital_recording_service`.
 """
 
-import hashlib
-import hmac
+import base64
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from app.auth.deps import DbDep, Principal, require_role
+from app.auth.deps import DbDep, Principal, gateway_key, require_role
 from app.core.config import settings
 from app.core.errors import AppError
 from app.core.response import ApiResponse, ok
 from app.domain.state_machines import RecordingStatus
 from app.services import vital_recording_service as svc
+from app.services import vitals_stream as vitals_stream_svc
 from app.services.case_service import EventTime
 
 router = APIRouter(prefix="/v1", tags=["vital-recordings"])
@@ -208,13 +209,6 @@ def stop_recording(
 # ---------------------------------------------------------------- gateway ingest (VR-00)
 
 
-def _gateway(x_api_key: Annotated[str | None, Header(alias="X-Api-Key")] = None) -> None:
-    """Machine caller, not a user session: constant-time compare of the key's SHA-256."""
-    digest = hashlib.sha256((x_api_key or "").encode()).hexdigest()
-    if not x_api_key or not hmac.compare_digest(digest, settings.gateway_api_key_sha256):
-        raise AppError(401, "UNAUTHENTICATED", "API key gateway tidak valid")
-
-
 class ReadingValueIn(BaseModel):
     measure_code: str = Field(max_length=20, examples=["SPO2"], description="ref_codes MEASURE")
     value: Decimal = Field(examples=["96"])
@@ -237,7 +231,7 @@ class IngestOut(BaseModel):
     "/ingest/monitor-readings",
     summary="Gateway: hasil ukur monitor pasien (staging, belum RME)",
     responses={401: {"description": "API key salah"}, 422: {"description": "DEVICE_UNKNOWN"}},
-    dependencies=[Depends(_gateway)],
+    dependencies=[Depends(gateway_key)],
 )
 def ingest_monitor(body: MonitorMessageIn, db: DbDep) -> ApiResponse[IngestOut]:
     values = [svc.ReadingIn(v.measure_code, v.value, v.unit) for v in body.values]
@@ -245,6 +239,184 @@ def ingest_monitor(body: MonitorMessageIn, db: DbDep) -> ApiResponse[IngestOut]:
         db, body.vendor, body.external_id, body.source_event_id, body.measured_at, values
     )
     return ok(IngestOut(stored=n))
+
+
+# ---------------------------------------------------------------- live monitor data (Contec spec)
+
+
+class SavedOut(BaseModel):
+    entered_at: datetime = Field(description="Jam simpan ke assessment")
+    entered_by_name: str
+
+
+class LatestValueOut(BaseModel):
+    reading_id: Uuid
+    measure_code: str = Field(examples=["HR"])
+    value: Decimal = Field(examples=["112"])
+    unit: str | None = Field(examples=["/min"])
+    measured_at: datetime = Field(description="Waktu ukur di monitor (UTC)")
+    saved: SavedOut | None = Field(description="Sudah tersimpan di assessment (tanda Tersimpan)")
+
+
+class MonitorFeedOut(BaseModel):
+    device: MonitorOut
+    last_received_at: datetime
+    linked: bool = Field(description="true = monitor sesi aktif pasien ini (bukan pratinjau)")
+    values: list[LatestValueOut] = Field(description="Nilai terbaru per parameter")
+
+
+class MonitorFeedPanelOut(BaseModel):
+    """Assessment states 1-5 (spec "Tampilan dan proses di Assessment")."""
+
+    state: Literal["NO_DATA", "UNLINKED", "LINKED", "STALE"]
+    stale_after_seconds: int
+    session_id: Uuid | None
+    session_started_at: datetime | None = Field(
+        description="Hanya nilai yang diukur sejak waktu ini yang bisa disimpan ke assessment"
+    )
+    monitors: list[MonitorFeedOut]
+
+
+@router.get(
+    "/cases/{case_id}/monitor-feed",
+    summary="Data monitor terbaru untuk Assessment / Detail Kasus (pratinjau: Site Medic saja)",
+    responses=ERRORS,
+)
+def monitor_feed(case_id: Uuid, p: Reader, db: DbDep) -> ApiResponse[MonitorFeedPanelOut]:
+    feeds, session = svc.monitor_feed(db, p, case_id)
+    stale = settings.monitor_stale_after_seconds
+    linked = next((f for f in feeds if f.linked), None)
+    now = datetime.now(UTC)
+    if linked is not None:
+        state = "STALE" if (now - linked.last_received_at).total_seconds() > stale else "LINKED"
+    elif session is not None:
+        state = "STALE"  # linked monitor has never sent or stopped long ago
+    else:
+        state = "UNLINKED" if feeds else "NO_DATA"
+    users = svc.user_names(db, [v.saved.entered_by for f in feeds for v in f.values if v.saved])
+    return ok(
+        MonitorFeedPanelOut(
+            state=state,
+            stale_after_seconds=stale,
+            session_id=session.id if session else None,
+            session_started_at=session.started_at if session else None,
+            monitors=[
+                MonitorFeedOut(
+                    device=MonitorOut.model_validate(f.device),
+                    last_received_at=f.last_received_at,
+                    linked=f.linked,
+                    values=[
+                        LatestValueOut(
+                            reading_id=v.reading_id,
+                            measure_code=v.measure_code,
+                            value=v.value,
+                            unit=v.unit,
+                            measured_at=v.measured_at,
+                            saved=SavedOut(
+                                entered_at=v.saved.entered_at,
+                                entered_by_name=users.get(v.saved.entered_by, "-"),
+                            )
+                            if v.saved
+                            else None,
+                        )
+                        for v in f.values
+                    ],
+                )
+                for f in feeds
+            ],
+        )  # fmt: skip
+    )
+
+
+class WaveformPacketOut(BaseModel):
+    channel: str = Field(examples=["15"], description="14 RESP, 15 PLETH, 16/17/19/20 ABP")
+    label: str = Field(examples=["Pleth"])
+    measured_at: datetime = Field(description="Awal paket, waktu monitor (UTC)")
+    data: str = Field(description="Base64 dari sampel 8-bit tanpa tanda; belum terkalibrasi")
+
+
+class WaveformsOut(BaseModel):
+    calibrated: Literal[False] = Field(
+        False, description="Laju sampel dan skala amplitudo belum diverifikasi vendor"
+    )
+    device_id: Uuid | None = Field(description="Monitor tertaut ke pasien; null = belum ada sesi")
+    packets: list[WaveformPacketOut]
+
+
+@router.get(
+    "/cases/{case_id}/monitor-waveforms",
+    summary="Gelombang monitor yang tertaut (Pleth, RESP, ABP), sampel mentah belum terkalibrasi",
+    responses=ERRORS,
+)
+def monitor_waveforms(
+    case_id: Uuid, p: Reader, db: DbDep, seconds: Annotated[int, Query(ge=1, le=30)] = 10
+) -> ApiResponse[WaveformsOut]:
+    device_id, packets = svc.monitor_waveforms(db, p, case_id, seconds)
+    return ok(WaveformsOut(
+        device_id=device_id,
+        packets=[
+            WaveformPacketOut(channel=w.channel, label=w.label, measured_at=w.measured_at,
+                              data=base64.b64encode(w.data).decode())
+            for w in packets
+        ],
+    ))  # fmt: skip
+
+
+class ImportIn(BaseModel):
+    monitor_session_id: Uuid
+    mode: Literal["LATEST_PER_MEASURE"] = "LATEST_PER_MEASURE"
+    note: str | None = Field(None, max_length=500, examples=["Vital saat assessment awal"])
+
+
+class ImportOut(BaseModel):
+    status: Literal["created"] = "created"
+    observations_created: int
+    skipped_already_saved: int
+    oldest_measured_at: datetime | None
+    newest_measured_at: datetime | None
+
+
+@router.post(
+    "/cases/{case_id}/import-monitor",
+    status_code=201,
+    summary="Site Medic: simpan vital monitor terbaru ke assessment (rekam medis)",
+    responses={**ERRORS, 422: {"description": "MONITOR_SESSION_REQUIRED / NO_MONITOR_DATA"}},
+)
+def import_monitor(
+    case_id: Uuid, body: ImportIn, p: SiteMedic, db: DbDep
+) -> ApiResponse[ImportOut]:
+    n, skipped, rows = svc.import_monitor(db, p, case_id, body.monitor_session_id, body.note)
+    times = [o.measured_at for o in rows]
+    return ok(ImportOut(observations_created=n, skipped_already_saved=skipped,
+                        oldest_measured_at=min(times, default=None),
+                        newest_measured_at=max(times, default=None)))  # fmt: skip
+
+
+@router.get(
+    "/cases/{case_id}/vitals/stream",
+    summary="SSE: tanda bahwa data vital kasus berubah (layar lalu memuat ulang)",
+    description=(
+        "Server-Sent Events, bukan amplop JSON. Event `ready` saat tersambung, `vitals` saat data "
+        "monitor, sesi, perekaman, atau vital tersimpan berubah (maks. 1/detik), komentar "
+        "`: keepalive` tiap 15 detik. Tanpa isi data (ambil lewat endpoint biasa). Stream ditutup "
+        "server setelah 5 menit; klien menyambung lagi (akses dicek ulang)."
+    ),
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {"example": "event: vitals\ndata: {}\n\n"}}},
+               **ERRORS},
+)  # fmt: skip
+def vitals_stream(case_id: Uuid, p: Reader, db: DbDep) -> StreamingResponse:
+    wanted = svc.stream_keys(db, p, case_id)
+    dsn = vitals_stream_svc.conninfo(db.get_bind().engine.url.render_as_string(hide_password=False))
+    db.close()  # no pooled connection held for the life of the stream
+    return StreamingResponse(
+        vitals_stream_svc.events(dsn, wanted, STREAM_MAX_SECONDS),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},  # nginx: do not buffer
+    )
+
+
+STREAM_MAX_SECONDS = 300.0
 
 
 # ---------------------------------------------------------------- vitals series and history
@@ -308,6 +480,35 @@ def list_observations(
         raise AppError(422, "VALIDATION_ERROR", "Rentang waktu tidak valid")
     rows = svc.observations(db, p, case_id, start, end, recording_id)
     return ok([ObservationOut.model_validate(o) for o in rows])
+
+
+class TrendPointOut(BaseModel):
+    measure_code: str = Field(examples=["HR"])
+    minute: datetime = Field(description="Awal menit (UTC)")
+    value: Decimal = Field(description="Rata-rata nilai monitor dalam menit itu", examples=["84.5"])
+
+
+@router.get(
+    "/cases/{case_id}/monitor-trend",
+    summary="Tren live monitor tertaut per menit (belum tersimpan di rekam medis)",
+    description=(
+        "Rata-rata per parameter per menit dari data monitor (staging), sejak monitor dikonfirmasi "
+        "pada pasien. Tidak menulis apa pun: yang masuk rekam medis tetap hanya lewat Mulai rekam "
+        "atau Simpan vital. Kosong bila belum ada sesi monitor."
+    ),
+    responses=ERRORS,
+)
+def monitor_trend(
+    case_id: Uuid, p: Reader, db: DbDep, since: Since = None, until: Until = None
+) -> ApiResponse[list[TrendPointOut]]:
+    now = datetime.now(UTC)
+    start, end = since or now - timedelta(hours=1), until or now + timedelta(minutes=1)
+    if start >= end:
+        raise AppError(422, "VALIDATION_ERROR", "Rentang waktu tidak valid")
+    pts = svc.monitor_trend(db, p, case_id, start, end)
+    return ok(
+        [TrendPointOut(measure_code=t.measure_code, minute=t.minute, value=t.value) for t in pts]
+    )
 
 
 @router.get(

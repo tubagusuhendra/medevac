@@ -19,7 +19,7 @@ import { formatTime } from '../cases/labels'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { Attachments } from '../cases/Attachments'
 import { HistoryTab } from '../cases/HistoryTab'
-import { MonitorSessionCard } from '../cases/VitalRecordingPanel'
+import { MonitorSessionCard, MonitorVitals } from '../cases/VitalRecordingPanel'
 
 /** Form values: everything a string (HTML inputs); converted to API types in `toBody`. */
 type Form = {
@@ -323,13 +323,16 @@ export function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDel
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Section title="Patient / SAMPLE history">
+        <Section title="Patient">
           <FormGrid fields={sample} register={register as UseFormRegister<Form>} disabled={ro} idPrefix="sm" />
         </Section>
         {/* Vitals come from the bedside monitor (web reference); no manual snapshot here. The monitor
             is confirmed after the case is sent (the API refuses drafts). */}
         {detail.submitted_at ? (
-          <MonitorSessionCard caseId={detail.id} disabled={detail.operational_status === 'CLOSED'} />
+          <>
+            <MonitorSessionCard caseId={detail.id} disabled={detail.operational_status === 'CLOSED'} />
+            <MonitorVitals caseId={detail.id} siteMedic disabled={detail.operational_status === 'CLOSED'} />
+          </>
         ) : (
           <p className="rounded-[14px] border border-card-line bg-white p-4 text-sm text-label">Konfirmasi monitor pasien tersedia setelah kasus dikirim ke Alarm Center.</p>
         )}

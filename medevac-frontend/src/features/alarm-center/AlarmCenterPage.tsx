@@ -63,8 +63,13 @@ const SORTERS: Record<Sort, (now: number) => (a: CaseOut, b: CaseOut) => number>
   Oldest: () => (a, b) => a.created_at.localeCompare(b.created_at),
 }
 
-/** Minutes since `iso`, e.g. "12m lalu". */
-const ago = (iso: string, now: number) => `${Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000))}m lalu`
+/** Time since `iso`, one unit only: "12m lalu", "5j lalu", "1h lalu" (menit/jam/hari). */
+const ago = (iso: string, now: number) => {
+  const m = Math.max(0, Math.floor((now - Date.parse(iso)) / 60_000))
+  if (m < 60) return `${m}m lalu`
+  if (m < 1440) return `${Math.floor(m / 60)}j lalu`
+  return `${Math.floor(m / 1440)}h lalu`
+}
 
 function useNow(ms = 30_000) {
   const [now, setNow] = useState(() => Date.now())

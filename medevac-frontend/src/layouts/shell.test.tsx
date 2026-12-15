@@ -61,12 +61,12 @@ describe('menu dokter (§6.8)', () => {
     clinical_submitted: false,
   })
 
-  it('has Workspace (Roles, Monitor) and Clinical Ops with only "Doctor" (old menus removed)', async () => {
+  it('has Workspace (Roles only; Monitor is hidden) and Clinical Ops with only "Doctor" (old menus removed)', async () => {
     render(<App />)
     const nav = await screen.findByRole('navigation', { name: 'Menu utama' })
     expect(within(nav).getByRole('heading', { name: 'Workspace' })).toBeInTheDocument()
     expect(within(nav).getByRole('heading', { name: 'Clinical Ops' })).toBeInTheDocument()
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Roles', 'Monitor', 'Doctor'])
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Roles', 'Doctor'])
   })
 
   it('counts consultations that need handling in a badge and ignores finished ones', async () => {
@@ -151,7 +151,7 @@ describe('admin (§6.7)', () => {
     expect(window.location.pathname).toBe('/admin')
     expect(await screen.findByText(/dr\. Andi · utama/)).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Menu utama' })
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Roles', 'Monitor', 'Admin', 'User', 'Master data'])
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Roles', 'Admin', 'User', 'Master data', 'Integrasi perangkat'])
   })
 })
 

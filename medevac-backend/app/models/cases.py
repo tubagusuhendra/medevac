@@ -3,10 +3,11 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from ipaddress import IPv4Address, IPv6Address
 from typing import Any
 
 from sqlalchemy import FetchedValue, ForeignKey, func, select, text
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB
 from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 from sqlalchemy.types import Text
 
@@ -331,6 +332,25 @@ class MonitorReading(Base):
     unit: Mapped[str | None]
     measured_at: Mapped[datetime]
     received_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    ingest_event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ingest_events.id"))
+
+
+class MonitorWaveform(Base):
+    """Waveform packet from a patient monitor: raw 8-bit samples, uncalibrated, short retention."""
+
+    __tablename__ = "monitor_waveforms"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"))
+    ingest_event_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ingest_events.id", ondelete="CASCADE")
+    )
+    source_event_id: Mapped[str]
+    channel: Mapped[str]
+    label: Mapped[str]
+    measured_at: Mapped[datetime]
+    data: Mapped[bytes]
+    received_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
 
 
 class Observation(Base):
@@ -351,3 +371,84 @@ class Observation(Base):
     recording_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vital_recordings.id"))
     bucket_start: Mapped[datetime | None]
     monitor_reading_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("monitor_readings.id"))
+
+
+class GatewayVessel(Base):
+    """Vessel known to the Contec gateway (GATEWAY_CONTEC.md B2); IPs in GatewayVesselIp."""
+
+    __tablename__ = "gateway_vessels"
+
+    vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("vessels.id"), primary_key=True)
+    status: Mapped[str] = mapped_column(server_default=text("'ACTIVE'"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    vessel: Mapped[Vessel] = relationship(lazy="joined")
+    ips: Mapped[list["GatewayVesselIp"]] = relationship(lazy="selectin")
+
+
+class GatewayVesselIp(Base):
+    __tablename__ = "gateway_vessel_ips"
+
+    ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET, primary_key=True)
+    vessel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("gateway_vessels.vessel_id"))
+
+
+class GatewayDevice(Base):
+    """Monitor allowed through the gateway (B5, B7); MSH-4 = devices.external_id."""
+
+    __tablename__ = "gateway_devices"
+
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"), primary_key=True)
+    max_msg_per_min: Mapped[int] = mapped_column(server_default=text("120"))
+    status: Mapped[str] = mapped_column(server_default=text("'ACTIVE'"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    device: Mapped[Device] = relationship(lazy="joined")
+
+
+class MeasureCodeMap(Base):
+    __tablename__ = "measure_code_map"
+
+    source: Mapped[str] = mapped_column(primary_key=True)
+    source_code: Mapped[str] = mapped_column(primary_key=True)
+    measure_code: Mapped[str]
+    unit: Mapped[str]
+
+
+class IngestEvent(Base):
+    """One accepted gateway message (C3). The raw HL7 stays in the gateway archive (raw_ref)."""
+
+    __tablename__ = "ingest_events"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    source: Mapped[str]
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id"))
+    source_event_id: Mapped[str]
+    gateway_id: Mapped[str]
+    sender_ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET)
+    hl7_version: Mapped[str | None]
+    sent_at: Mapped[datetime | None]
+    received_at: Mapped[datetime]
+    clock_skew_seconds: Mapped[int | None]
+    unmapped_codes: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # [{code, name, unit, type}] from OBX-3/6/2; never values (rule 3)
+    unmapped: Mapped[list[dict[str, str]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    raw_ref: Mapped[str | None]
+    raw_sha256: Mapped[str | None]
+
+
+class GatewayRejection(Base):
+    """Message refused at the gateway (UNKNOWN_DEVICE, DEVICE_IP_MISMATCH); metadata only."""
+
+    __tablename__ = "gateway_rejections"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    gateway_id: Mapped[str]
+    reason: Mapped[str]
+    device_external_id: Mapped[str]
+    source_event_id: Mapped[str]
+    sender_ip: Mapped[IPv4Address | IPv6Address] = mapped_column(INET)
+    vessel_code: Mapped[str | None]
+    received_at: Mapped[datetime]

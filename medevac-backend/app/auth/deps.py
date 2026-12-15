@@ -1,6 +1,8 @@
 """Authorization dependencies (TECHNICAL.md §3). Access decisions use the DB scope row,
 never the `role` claim in the JWT (CLAUDE.md rule 1)."""
 
+import hashlib
+import hmac
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -8,10 +10,11 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 import jwt
-from fastapi import Depends
+from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.db import get_db
 from app.core.errors import AppError
 from app.core.security import decode_access_token
@@ -82,3 +85,16 @@ def require_role(*roles: str) -> Callable[[Principal], Principal]:
         return p
 
     return dep
+
+
+def gateway_key(
+    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)] = None,
+    x_api_key: Annotated[str | None, Header(alias="X-Api-Key")] = None,
+) -> None:
+    """Machine caller (Contec gateway, simulators), not a user session. Bearer token (gateway spec)
+    or X-Api-Key; only its SHA-256 is configured (GATEWAY_API_KEY_SHA256), constant-time compare.
+    shortcut: one key for every gateway; per-gateway keys managed by Admin = ADM-13."""
+    key = creds.credentials if creds else x_api_key
+    digest = hashlib.sha256((key or "").encode()).hexdigest()
+    if not key or not hmac.compare_digest(digest, settings.gateway_api_key_sha256):
+        raise AppError(401, "UNAUTHENTICATED", "Token gateway tidak valid")

@@ -13,6 +13,7 @@ import { ReportsPage } from './features/reports/ReportsPage'
 import { SiteMedicPage } from './features/site-medic/SiteMedicPage'
 import { AlarmCenterPage } from './features/alarm-center/AlarmCenterPage'
 import { AdminPage } from './features/admin/AdminPage'
+import { GatewayPage } from './features/gateway/GatewayPage'
 import { UsersPage } from './features/users/UsersPage'
 import { MonitorPage } from './features/monitor/MonitorPage'
 import { ROLE_HOME, RolesPage } from './features/roles/RolesPage'
@@ -121,6 +122,14 @@ export default function App() {
                 element={
                   <Guard stage="context" roles={['ADMIN']}>
                     <UsersPage />
+                  </Guard>
+                }
+              />
+              <Route
+                path="gateway/:tab?"
+                element={
+                  <Guard stage="context" roles={['ADMIN']}>
+                    <GatewayPage />
                   </Guard>
                 }
               />

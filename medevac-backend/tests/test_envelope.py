@@ -100,3 +100,42 @@ def test_uuid7_and_resolve() -> None:
     u = uuid.UUID(uuid7())
     assert u.version == 7 and u.variant == uuid.RFC_4122
     assert uuid.UUID(resolve_request_id("x" * 65)).version == 7
+
+
+def test_access_log_has_path_status_and_no_query(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="app.access")
+    r = client.get("/_ok?nric=SECRET")
+    rec = [x for x in caplog.records if x.name == "app.access"]
+    assert len(rec) == 1
+    assert rec[0].getMessage().startswith("GET /_ok 200 ")
+    assert "SECRET" not in rec[0].getMessage()
+    assert r.headers["x-request-id"]
+    client.get("/health")
+    assert len([x for x in caplog.records if x.name == "app.access"]) == 1  # /health not logged
+
+
+def test_json_log_keeps_extra_counters() -> None:
+    """The worker logs counters through `extra`; the formatter used to drop them, so a purge could
+    not be seen in `docker compose logs`. Never put patient data in extra (rule 5)."""
+    import io
+    import json
+    import logging
+
+    from app.core.logging import JsonFormatter
+
+    buf = io.StringIO()
+    handler = logging.StreamHandler(buf)
+    handler.setFormatter(JsonFormatter())
+    log = logging.getLogger("probe.extra")
+    log.addHandler(handler)
+    log.setLevel("INFO")
+    log.info("recordings tick", extra={"recordings": 0, "waveforms_purged": 12})
+    entry = json.loads(buf.getvalue())
+    assert (entry["msg"], entry["recordings"], entry["waveforms_purged"]) == (
+        "recordings tick",
+        0,
+        12,
+    )
+    assert "args" not in entry and "name" not in entry  # LogRecord internals stay out

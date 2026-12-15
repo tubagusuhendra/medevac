@@ -123,6 +123,20 @@ def seed(conn: Connection, password: str) -> None:
         medical_level="BLS", capacity=4)  # fmt: skip
 
 
+def seed_gateway(conn: Connection) -> None:
+    """Gateway registry for the seeded vessels and monitors (GATEWAY_CONTEC.md A3-A4); vessel N
+    gets 203.0.113.(40+N) from TEST-NET-3. Idempotent, so it also fills an already seeded staging."""
+    conn.execute(text(
+        "INSERT INTO gateway_vessels (vessel_id) SELECT id FROM vessels WHERE code LIKE 'VSL-%' "
+        "ON CONFLICT DO NOTHING; "
+        "INSERT INTO gateway_vessel_ips (ip, vessel_id) "
+        "SELECT ('203.0.113.' || (40 + right(code, 3)::int))::inet, id FROM vessels "
+        "WHERE code ~ '^VSL-[0-9]{3}$' ON CONFLICT DO NOTHING; "
+        "INSERT INTO gateway_devices (device_id) SELECT id FROM devices "
+        "WHERE type = 'MONITOR' AND external_id LIKE 'VSL-%' ON CONFLICT DO NOTHING"
+    ))  # fmt: skip
+
+
 def main() -> None:
     password = os.environ.get("SEED_USER_PASSWORD") or dotenv_values(".env").get(
         "SEED_USER_PASSWORD"
@@ -132,9 +146,10 @@ def main() -> None:
     with engine.begin() as conn:
         if conn.execute(text("SELECT EXISTS (SELECT 1 FROM vessels)")).scalar_one():
             print("seed: data already present, skipped")
-            return
-        seed(conn, password)
-    print(f"seed: {len(VESSELS)} vessels, {len(USERS)} users created")
+        else:
+            seed(conn, password)
+            print(f"seed: {len(VESSELS)} vessels, {len(USERS)} users created")
+        seed_gateway(conn)
 
 
 if __name__ == "__main__":

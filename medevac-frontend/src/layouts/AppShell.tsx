@@ -26,7 +26,7 @@ const WORKSPACE: Group = {
   title: 'Workspace',
   items: [
     { to: '/roles', label: 'Roles', icon: 'users' },
-    { to: '/monitor', label: 'Monitor', icon: 'monitor' },
+    // Monitor page is only a placeholder (no device data); the route stays, the menu entry is hidden.
   ],
 }
 const ROLE_MENU: Record<string, Group[]> = {
@@ -54,6 +54,7 @@ const ROLE_MENU: Record<string, Group[]> = {
         { to: '/admin', label: 'Admin', icon: 'shield' },
         { to: '/users', label: 'User', icon: 'users' },
         { to: '/master', label: 'Master data', icon: 'database', prefix: true },
+        { to: '/gateway', label: 'Integrasi perangkat', icon: 'pulse', prefix: true },
       ],
     },
   ],

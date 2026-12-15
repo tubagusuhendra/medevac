@@ -7,30 +7,28 @@ import { confirm } from '../../lib/confirm'
 import { pushToast } from '../../lib/toast'
 import { useAuth } from '../auth/AuthProvider'
 import { formatTime } from './labels'
+import { useVitalsStream } from './useVitalsStream'
 
 type Panel = components['schemas']['VitalPanelOut']
 type Recording = components['schemas']['RecordingOut']
 
 const POLL_MS = 7_000 // status, countdown and points change while the recording runs
+const LIVE_POLL_MS = 60_000 // while the SSE stream is up
 const card = 'rounded-[14px] border border-card-line bg-white p-4'
 const btn = 'h-10 rounded-lg border px-4 text-sm font-semibold disabled:opacity-50'
 const btnPrimary = `${btn} border-primary bg-primary text-white hover:bg-primary-hover`
 const btnGhost = `${btn} border-input-line bg-white text-text hover:border-primary`
-const STATUS: Record<Recording['status'], string> = { RUNNING: 'Berjalan', COMPLETED: 'Selesai', STOPPED: 'Dihentikan' }
-const STATUS_CLS: Record<Recording['status'], string> = {
-  RUNNING: 'bg-green-bg text-green-text',
-  COMPLETED: 'bg-slate-bg text-slate-text',
-  STOPPED: 'bg-amber-bg text-amber-text',
-}
 const ROLE: Record<Recording['started_role'], string> = { DOCTOR: 'Dokter', ALARM_CENTER: 'Alarm Center' }
 
 const key = (caseId: string) => ['cases', 'vital-panel', caseId] as const
 
 export function useVitalPanel(caseId: string) {
+  const live = useVitalsStream(caseId)
   return useQuery({
     queryKey: key(caseId),
     queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/vital-panel', { params: { path: { case_id: caseId } } })),
-    refetchInterval: POLL_MS,
+    // SSE refetches on change; the slow poll only moves the countdown and catches a missed event.
+    refetchInterval: live ? LIVE_POLL_MS : POLL_MS,
   })
 }
 
@@ -167,24 +165,6 @@ function StopForm({ recording, onDone }: { recording: Recording; onDone: () => v
   )
 }
 
-function RecordingRow({ r }: { r: Recording }) {
-  return (
-    <li className="rounded-lg border border-soft-line p-2.5 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={`rounded-full px-2 text-xs font-semibold ${STATUS_CLS[r.status]}`}>{STATUS[r.status]}</span>
-        <span>
-          {formatTime(r.started_at)} → {formatTime(r.ended_at ?? r.planned_end_at)}
-        </span>
-        <span className="text-label">· {r.duration_minutes} menit</span>
-      </div>
-      <p className="text-xs text-label">
-        {r.points_recorded} titik · {r.gap_intervals} celah · oleh {r.starter.full_name} ({ROLE[r.started_role]})
-        {r.stop_reason && ` · dihentikan${r.stopper ? ` oleh ${r.stopper.full_name}` : ''}: ${r.stop_reason}`}
-      </p>
-    </li>
-  )
-}
-
 /**
  * Perekaman vital (docs/specs/VITAL_RECORDING.md, Detail Kasus panel). Everyone with access sees the
  * status; Alarm Center and an accepted doctor see Mulai rekam / Hentikan. Site Medic confirms the
@@ -199,7 +179,6 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
   const now = useNow(running != null)
   const [stopping, setStopping] = useState(false)
   const recorder = canRecord(role, doctorStatus) && !closed
-  const past = panel?.recordings.filter((r) => r !== running) ?? []
 
   return (
     <section className={card} aria-labelledby="vr-title">
@@ -252,17 +231,6 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
           )}
           {!recorder && role === 'DOCTOR' && !closed && (
             <p className="text-xs text-label">Terima penugasan untuk dapat memulai atau menghentikan perekaman.</p>
-          )}
-
-          {past.length > 0 && (
-            <div>
-              <h4 className="mb-2 text-sm font-semibold">Riwayat perekaman</h4>
-              <ul className="flex flex-col gap-2">
-                {past.map((r) => (
-                  <RecordingRow key={r.id} r={r} />
-                ))}
-              </ul>
-            </div>
           )}
         </div>
       )}
@@ -359,6 +327,166 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
             </button>
           </div>
         </form>
+      )}
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------- live monitor data (GATEWAY_CONTEC.md "Tampilan … di Assessment")
+
+type Feed = components['schemas']['MonitorFeedPanelOut']
+type FeedValue = components['schemas']['LatestValueOut']
+
+const FEED_POLL_MS = 7_000 // spec: polling 5–10 s when SSE is down
+const MEASURE: Record<string, string> = { HR: 'Nadi', SPO2: 'SpO₂', BP_SYS: 'TD sistolik', BP_DIA: 'TD diastolik', RR: 'Laju napas', TEMP: 'Suhu', PAIN: 'Nyeri' }
+const UNIT: Record<string, string> = { '/min': 'x/mnt', Cel: '°C' }
+
+export function useMonitorFeed(caseId: string) {
+  const live = useVitalsStream(caseId)
+  return useQuery({
+    queryKey: ['cases', 'monitor-feed', caseId],
+    queryFn: () => unwrap(api.GET('/v1/cases/{case_id}/monitor-feed', { params: { path: { case_id: caseId } } })),
+    refetchInterval: live ? LIVE_POLL_MS : FEED_POLL_MS, // stale state ("Data lama") needs a clock tick too
+  })
+}
+
+/** "1 menit lalu"; the measured time itself is always shown next to it (spec display rule). */
+export function age(iso: string, now: number): string {
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
+  if (s < 60) return `${s} detik lalu`
+  if (s < 3600) return `${Math.floor(s / 60)} menit lalu`
+  return `${Math.floor(s / 3600)} jam lalu`
+}
+
+function ValuesTable({ values, now, preview, caption }: { values: FeedValue[]; now: number; preview: boolean; caption: string }) {
+  return (
+    <table className={`w-full border-collapse text-sm ${preview ? 'text-label' : ''}`}>
+      <caption className="sr-only">{caption}</caption>
+      <thead>
+        <tr className="text-left">
+          {['Parameter', 'Nilai', 'Waktu ukur'].map((h) => (
+            <th key={h} scope="col" className="label-caps py-1.5 pr-3 whitespace-nowrap">
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {values.map((v) => (
+          <tr key={v.measure_code} className="border-t border-soft-line align-top">
+            <td className="py-1.5 pr-3">{MEASURE[v.measure_code] ?? v.measure_code}</td>
+            <td className="py-1.5 pr-3 font-semibold whitespace-nowrap tabular-nums">
+              {v.value} {v.unit ? (UNIT[v.unit] ?? v.unit) : ''}
+            </td>
+            <td className="py-1.5">
+              <span className="whitespace-nowrap">{formatTime(v.measured_at)}</span> <span className="text-xs whitespace-nowrap text-label">{age(v.measured_at, now)}</span>
+              {v.saved ? (
+                <span className="mt-1 block w-fit rounded-full bg-green-bg px-2 py-0.5 text-xs font-semibold text-green-text" title={`Disimpan ${formatTime(v.saved.entered_at)} oleh ${v.saved.entered_by_name}`}>
+                  Tersimpan
+                </span>
+              ) : (
+                preview && <span className="mt-1 block text-xs">Belum masuk rekam medis</span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+      {lastSaved(values) && (
+        <tfoot>
+          <tr>
+            <td colSpan={3} className="pt-2 text-xs text-label">
+              Terakhir disimpan ke assessment {formatTime(lastSaved(values)!.entered_at)} oleh {lastSaved(values)!.entered_by_name}
+            </td>
+          </tr>
+        </tfoot>
+      )}
+    </table>
+  )
+}
+
+const lastSaved = (values: FeedValue[]) =>
+  values.map((v) => v.saved).reduce<FeedValue['saved']>((a, b) => (b && (!a || b.entered_at > a.entered_at) ? b : a), null)
+
+function SaveToAssessment({ caseId, sessionId, since, values }: { caseId: string; sessionId: string; since: string; values: FeedValue[] }) {
+  const qc = useQueryClient()
+  const save = useMutation({
+    mutationFn: () => unwrap(api.POST('/v1/cases/{case_id}/import-monitor', { params: { path: { case_id: caseId } }, body: { monitor_session_id: sessionId, mode: 'LATEST_PER_MEASURE' } })),
+    onSuccess: (r) =>
+      pushToast(r.observations_created ? `${r.observations_created} vital disimpan ke assessment.` : 'Tidak ada nilai baru; semua sudah tersimpan.'),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['cases'] }),
+  })
+  // Values measured before the confirmation are a preview; they never go into the record (AS-04).
+  const sinceSec = Math.floor(Date.parse(since) / 1000) * 1000
+  const fresh = values.some((v) => !v.saved && Date.parse(v.measured_at) >= sinceSec)
+  return (
+    <div className="flex flex-col gap-2">
+      <div>
+        <button type="button" disabled={!fresh || save.isPending} onClick={() => save.mutate()} className={btnPrimary}>
+          {values.some((v) => v.saved) ? 'Simpan lagi (titik waktu baru)' : 'Simpan vital ke assessment'}
+        </button>
+      </div>
+      {!fresh && (
+        <p className="text-xs text-label">
+          {values.some((v) => v.saved) ? 'Semua nilai terbaru sudah tersimpan.' : 'Menunggu nilai yang diukur setelah konfirmasi monitor.'} Tombol aktif saat monitor mengirim nilai baru.
+        </p>
+      )}
+      <ErrorNotice error={save.error} />
+    </div>
+  )
+}
+
+/**
+ * Tanda vital from the monitor. Site Medic: states 1–5 with preview and "Simpan vital ke assessment";
+ * Alarm Center / doctor: live values of the confirmed monitor only, labelled "belum tersimpan".
+ */
+export function MonitorVitals({ caseId, siteMedic, disabled = false }: { caseId: string; siteMedic: boolean; disabled?: boolean }) {
+  const id = useId()
+  const q = useMonitorFeed(caseId)
+  const feed: Feed | undefined = q.data
+  const now = useNow(true)
+  const linked = feed?.monitors.find((m) => m.linked)
+  const stale = feed?.state === 'STALE'
+  if (!siteMedic && feed && !linked) return null // nothing confirmed yet: no preview outside the Site Medic screen
+  return (
+    <section className={card} aria-labelledby={`${id}-title`}>
+      <h3 id={`${id}-title`} className="mb-3 font-semibold">
+        {siteMedic ? 'Tanda vital dari monitor' : 'Monitor (langsung)'}
+      </h3>
+      <ErrorNotice error={q.error} />
+      {!feed ? (
+        q.isPending && <p className="text-sm text-label">Memuat…</p>
+      ) : feed.state === 'NO_DATA' ? (
+        <p className="text-sm text-label">Belum ada data monitor dari kapal ini. Pakai isian vital manual.</p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {stale && (
+            <p role="status" className="rounded-lg bg-amber-bg px-3 py-2 text-sm font-semibold text-amber-text">
+              {linked ? `Data monitor terakhir ${age(linked.last_received_at, now)}` : 'Monitor yang dikonfirmasi belum mengirim data'}. Pakai vital manual bila perlu.
+            </p>
+          )}
+          {linked ? (
+            <>
+              <p className="text-sm">
+                <span className="rounded-full bg-chip px-2 py-0.5 text-xs font-semibold text-primary">Contec</span> Monitor <b>{linked.device.external_id}</b>
+                {!siteMedic && <span className="text-label"> · Langsung dari monitor, belum tersimpan</span>}
+              </p>
+              <ValuesTable values={linked.values} now={now} preview={false} caption={`Nilai terbaru monitor ${linked.device.external_id}`} />
+              {siteMedic && !disabled && feed.session_id && feed.session_started_at && (
+                <SaveToAssessment caseId={caseId} sessionId={feed.session_id} since={feed.session_started_at} values={linked.values} />
+              )}
+            </>
+          ) : (
+            feed.monitors.map((m) => (
+              <div key={m.device.id} className="flex flex-col gap-2 rounded-lg border border-soft-line p-3">
+                <p className="text-sm">
+                  Monitor <b>{m.device.external_id}</b> mengirim data · terakhir {formatTime(m.last_received_at)}
+                </p>
+                <ValuesTable values={m.values} now={now} preview caption={`Pratinjau monitor ${m.device.external_id}`} />
+                <p className="text-xs text-label">Konfirmasi monitor di kartu Patient monitor bila terpasang pada pasien ini.</p>
+              </div>
+            ))
+          )}
+        </div>
       )}
     </section>
   )
