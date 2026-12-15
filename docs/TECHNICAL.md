@@ -19,7 +19,7 @@ Modular monolith: satu API FastAPI, satu worker outbox, satu PostgreSQL 16, satu
 | --- | --- |
 | Runtime | Python 3.12, `uv` |
 | API | FastAPI + Pydantic v2 |
-| ORM / migrasi | SQLAlchemy 2 (sync) + psycopg 3 + Alembic |
+| ORM / migrasi | SQLAlchemy 2 (sync) + psycopg 3 + Alembic dan Hindari query N+1 |
 | Auth | PyJWT (RS256) + pwdlib[argon2] |
 | Validasi form klinis | `jsonschema` (Draft 2020-12) |
 | Worker | Proses Python, polling `outbox_events` dengan `FOR UPDATE SKIP LOCKED` |

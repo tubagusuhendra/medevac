@@ -27,7 +27,6 @@ import { formatTime } from '../cases/labels'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { Attachments } from '../cases/Attachments'
 import { HistoryTab } from '../cases/HistoryTab'
-import { VitalChart } from '../cases/VitalChart'
 import { LivePatientMonitor } from '../cases/LivePatientMonitor'
 import { VitalRecordingPanel } from '../cases/VitalRecordingPanel'
 import { useAuth } from '../auth/AuthProvider'
@@ -124,8 +123,7 @@ export function AssessmentView({ detail: d, vitals = true }: { detail: CaseDetai
       {vitals && (
         <>
           <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
-          <LivePatientMonitor caseId={d.id} />
-          <VitalChart caseId={d.id} openedAt={d.created_at} />
+          <LivePatientMonitor caseId={d.id} trend={false} />
         </>
       )}
       <Grid>

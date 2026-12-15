@@ -3,8 +3,8 @@
 Disusun 5 Des 2026 dari sisa pekerjaan di `STATUS.md`, `TECHNICAL.md`, dan `REQUIREMENTS.md` §14.
 ID baru memakai awalan `P1.xx`. Status: **Siap** = bisa dikerjakan sekarang, **K** = tertahan keputusan (lihat bagian A).
 
-Urutan terbaru (9 Des) ada di `docs/STATUS.md` "Implementasi berikutnya". P1.02 dan P1.17 selesai, P1.09 (CI) sebagian; perekaman vital (VR-00..14) dibangun di `feat/vital-recording`, sisa VR-15 (UAT) dan VR-16 (ERD/mockup), lihat `docs/specs/VITAL_RECORDING.md`.
-Sebelum go-live produksi wajib: P1.14 (isi master produksi), P1.15 (backup lengkap), P1.16 (export laporan), P1.17 (pagination laporan).
+Urutan terbaru (9 Des) ada di `docs/STATUS.md` "Implementasi berikutnya". P1.02, P1.14 dan P1.17 selesai, P1.09 (CI) sebagian; status per 15 Des di `docs/STATUS.md`; perekaman vital (VR-00..14) dibangun di `feat/vital-recording`, sisa VR-15 (UAT) dan VR-16 (ERD/mockup), lihat `docs/specs/VITAL_RECORDING.md`.
+Sebelum go-live produksi wajib: P1.15 (backup lengkap) dan P1.16 (export laporan); P1.14 dan P1.17 sudah selesai.
 
 ---
 
@@ -175,7 +175,7 @@ Spec: `docs/specs/DATA_EXPORT_IMPORT.md` (requirement EXP-xx, IMP-xx, IE-xx).
 - Tidak termasuk: kasus/event/audit/RME/lampiran (append-only, tidak bisa diimpor), password/token (tidak pernah diekspor).
 - Selesai bila: round-trip export → import = 0 perubahan, transaksi gagal di tengah = DB tidak berubah, non-Admin 403, tidak ada kolom rahasia di file, file berbahaya (makro, zip bomb, formula) ditolak, tombol Export/Import + dialog pratinjau di semua menu master (`ResourceScreen`) + OpenAPI dengan contoh.
 
-### P1.16 Export laporan — Siap setelah P1.17 · **wajib sebelum go-live produksi**
+### P1.16 Export laporan — Siap (P1.17 selesai), dicek 15 Des: belum ada kode di branch mana pun · **wajib sebelum go-live produksi**
 
 Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-xx).
 - Sekarang tombol Export Excel di Reports hanya mencatat audit, tanpa file.
@@ -204,7 +204,7 @@ Branch `feat/gateway-vessel-monitor-setup` (20 commit di atas `feat/ingest-gatew
 
 **Sudah jalan:** tab Kapal & monitor, Tinjauan (cari, filter, detail, petakan sekaligus), hapus pemetaan, `INGEST_IGNORE_DEVICE_OFFSET` (monitor cap +0800 di kapal WIB), waveform 14 kanal (Pleth, RESP, ABP1-4 bernama; CH1/2/7/9-13 belum dikonfirmasi), Grafik vital live tanpa Mulai rekam (`/monitor-trend`), index baca (Live Monitor 268→22 ms, Tinjauan 2,8 s→0,5 ms), laporan penolakan sekali per menit per monitor.
 
-**Terbuka, urut prioritas:** (1) hapus pemetaan kode 2 di server (MON-12); (2) MON-22 retensi `ingest_events`/`monitor_readings`, menunggu angka dari PJ Klinik dan Pertamina; (3) MON-25 catatan SKIPPED berulang; (4) MON-26/27 monitor demo dan satuan `?`; (5) hal yang menunggu vendor: MON-09, 10, 11, 29.
+**Terbuka, urut prioritas (15 Des):** (1) MON-14/15/16 data gagal/terbatas tampil di Tinjauan + kirim ulang; (2) MON-22 retensi `ingest_events`/`monitor_readings`, menunggu angka dari PJ Klinik dan Pertamina; (0) **deploy gateway untuk MON-27** (suhu tidak tersimpan sejak 14 Des); (3) MON-26 monitor demo; (4) MON-30 CI gateway; (5) hal yang menunggu vendor: MON-09, 10, 11, 29. MON-12, 13, 17, 23, 24, 25, 31 selesai.
 
 **Tes lokal:** butuh `.env` dengan 5 setting wajib (MON-21). Backend: 335 lulus, 10 error `test_attachments` karena MinIO tidak jalan. Gateway: `test_mllp` lulus, `test_listener` butuh `sudo ifconfig lo0 alias 127.0.0.2` di macOS (MON-19). Frontend: 185 lulus.
 
@@ -226,13 +226,13 @@ Sudah selesai di branch ini: tab Kapal & monitor, Tinjauan (cari, filter, detail
 | MON-18 | Pengaturan zona waktu monitor per perangkat bila ada kapal WITA/WIT | Siap setelah MON-13 | `INGEST_IGNORE_DEVICE_OFFSET` memakai zona kapal; pastikan zona di Master data → Kapal benar |
 | MON-19 | Tes `test_listener.py` gateway gagal di macOS (butuh alias `127.0.0.2`) dan `test_attachments.py` butuh MinIO | Siap | Dokumentasikan `sudo ifconfig lo0 alias 127.0.0.2` dan MinIO untuk tes lokal, atau bind ke `127.0.0.1` di tes |
 | MON-20 | Replay riwayat waveform dan alarm teknis | Lanjutan | Langkah 8 dokumen; butuh keputusan retensi rekam medis (sekarang 24 jam, bukan RME) |
-| MON-21 | `.env` backend lokal kurang 5 setting wajib | Siap | `VITAL_RECORDING_MIN_MINUTES`, `_MAX_MINUTES`, `_INTERVAL_SECONDS`, `MONITOR_STALE_AFTER_SECONDS`, `GATEWAY_API_KEY_SHA256` (dummy 64 nol boleh di lokal). `WAVEFORM_RETENTION_HOURS` opsional (default 24). Tanpa ini `make up` dan pytest gagal start |
+| MON-21 | `.env` backend lokal kurang 5 setting wajib | **Sebagian** (CI diperbaiki `08f1f87`; `.env` lokal tetap isi manual) | `VITAL_RECORDING_MIN_MINUTES`, `_MAX_MINUTES`, `_INTERVAL_SECONDS`, `MONITOR_STALE_AFTER_SECONDS`, `GATEWAY_API_KEY_SHA256` (dummy 64 nol boleh di lokal). `WAVEFORM_RETENTION_HOURS` opsional (default 24). Tanpa ini `make up` dan pytest gagal start |
 | MON-22 | Retensi `ingest_events` + `monitor_readings` (tumbuh ±86.400 pesan/hari per monitor, ±6× itu untuk readings) | **K** (VITAL_RECORDING pertanyaan terbuka 7: PJ Klinik + Pertamina) | Lihat rincian di bawah tabel |
 | MON-23 | Monitor nonaktif yang masih mengirim mengisi `gateway_rejections` + `queue.sqlite3` per pesan | **Selesai** (gateway, tanpa migrasi) | Gateway kini menyimpan contoh HL7 dan melapor penolakan sekali per menit per monitor (`REPORT_EVERY_SEC`), bukan per pesan: maks. 1.440 baris/hari per monitor, bukan ±86.400. Tiap pesan tetap AR dan tetap tercatat di log gateway. Retensi `gateway_rejections` ikut MON-22 |
 | MON-24 | `INGEST_TRUST_DEVICE_ID=true` melewati status kapal nonaktif | **Selesai** (registry memfilter `gateway_vessels.status = 'ACTIVE'`) | IP tak dikenal diselesaikan lewat MSH-4, dan registry monitor tidak memfilter status gateway kapal, jadi monitor di kapal nonaktif tetap diterima. Filter `gateway_vessels.status = 'ACTIVE'` di query registry perangkat |
 | MON-25 | Catatan `SKIPPED` NIBP menumpuk: ±21.000–23.000 baris/hari berisi hasil tensi lama yang diulang monitor | **Selesai** (catatan SKIPPED hanya bila beda dari event sebelumnya perangkat) | Monitor mengulang pengukuran NIBP terakhir (waktu ukur 12 Des 10:23 UTC) di setiap pesan, backend melewatinya dengan benar (di luar masa pasang) tapi mencatat ulang di `ingest_events.unmapped` tiap pesan. Simpan catatan `SKIPPED` sekali per (monitor, kode, waktu ukur) saja. Hanya menyentuh detail penjelasan, bukan nilai atau rekam medis |
 | MON-26 | Monitor di staging mengirim nilai konstan (HR 80, RR 20, SpO2 94, TEMP 36,5, T2 36,7, TD 0,2) | Cek (operasional) | Kemungkinan mode demo/simulator. Semua grafik tren akan berupa garis lurus dan tidak mewakili pasien. Pastikan sebelum UAT; ini bukan bug aplikasi |
-| MON-27 | Satuan suhu rusak: monitor kirim `?` untuk `°C` (TEMP, T2, TD) | Siap | Pemetaan memakai satuan yang sama persis (`?`) sehingga tersimpan, tapi tampilan `36.5 ?`. Pilih: normalisasi satuan di gateway (`?`/U+FFFD pada kode suhu → `°C`) atau tampilkan satuan dari tabel MEASURE, bukan dari monitor. Simulasi: satuan dikirim `?` dengan pemetaan `°C` = 0 nilai tersimpan, jadi jangan ketik `°C` manual |
+| MON-27 | Satuan suhu rusak: monitor kirim `?` untuk `°C` (TEMP, T2, TD) | **Selesai di kode, belum deploy** (15 Des) | Pemetaan 21/22/23 = `°C`, monitor kirim `?`: gateway menolak beda satuan, suhu tidak tersimpan sejak 14 Des 03:49 UTC (layar: `36.5°C DATA LAMA`). Perbaikan: parser gateway (`mllp.py` `unit()`) menganggap `?`/U+FFFD = tanpa satuan, sehingga satuan pemetaan dipakai. Deploy: `cd deploy/ingest && docker compose up -d --build`. Suhu yang ditolak 14–15 Des tidak diproses ulang (ada di `unmapped`/arsip gateway, MON-16) |
 | MON-28 | T2 dan TD tersimpan tapi tidak punya panel di Live Monitor, Tren vital, maupun Grafik vital, dan tidak punya rentang normal (`NORMAL`) | Siap setelah keputusan | Parameter T2/TD ditambah admin di Master data (grup MEASURE). Hanya HR, SpO2, NIBP, RR, TEMP yang digambar. Tentukan apakah perlu tampil. EtCO2 (kode 42) punya tile tapi belum ada kode MEASURE: perlu keputusan PJ Klinik sebelum masuk rekam medis |
 | MON-29 | Lintas kanal ABP 16, 19, 20 berisi byte yang identik pada sampel yang dilihat | Cek (vendor) | Kemungkinan satu sinyal diulang ke tiga kanal. UI menggambar ketiganya. Konfirmasi ke vendor bersama MON-10 |
 | MON-30 | CI tidak menjalankan lint maupun test untuk `medevac-gateway` | Siap | `.github/workflows/ci.yml` hanya backend dan frontend. `listener.py` masih punya 2 baris >100 karakter dari sebelum branch ini |

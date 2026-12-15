@@ -37,7 +37,7 @@ Server yang pernah menjalankan versi gateway sebelumnya (TLS, `ingest_events` me
 ```bash
 docker compose run --rm api alembic downgrade 014
 docker compose run --rm api alembic upgrade head
-$IC down                            # stack gateway lama (nginx + ingest), bila ada
+$IC up -d --remove-orphans          # hapus container lama nginx + ingest (desain 10 Des), bila ada
 ```
 
 ## 2. Data registrasi (kapal, IP, monitor)
@@ -180,7 +180,7 @@ ulang otomatis.
 | --- | --- |
 | Update | `git pull && docker compose up -d --build && $IC up -d --build` |
 | Log | `$IC logs -f gateway` |
-| Antrean belum terkirim | `$IC exec gateway python -c "from gateway.store import Store; s=Store('/data/queue.sqlite3'); print({k: s.count(k) for k in ('PENDING','DELIVERED','FAILED','UNKNOWN_DEVICE')})"` |
+| Antrean (read-only) | `$IC exec gateway python -m gateway.inspect_queue` (lihat `docs/HOWTO_GATEWAY_QUEUE.md`) |
 | Ganti token | langkah 3-4, lalu `$IC up -d` |
 | Hentikan | `$IC down` (antrean tetap di volume; `down -v` menghapusnya) |
 

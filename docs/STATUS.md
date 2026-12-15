@@ -1,19 +1,28 @@
 # STATUS — lanjut dari sini
 
 Satu file ini cukup untuk melanjutkan kerja di mesin lain. Baca dulu, baru buka kode yang disebut di "Langkah berikutnya".
-Terakhir diperbarui: 11 Des 2026, branch **`feat/ingest-gateway`** (di atas `feat/vital-recording`, yang dibuat dari `main`).
+Terakhir diperbarui: 15 Des 2026, branch **`fix/waveform-live`** (= `feat/data-export-import` + 3 commit). Migrasi terakhir: `022`.
 
-## Mulai di sini (rekap 11 Des)
+## Mulai di sini (rekap 15 Des)
 
-### Branch
+### Branch dan PR
 
-| Branch | Isi | Remote | Status |
+| Branch | Isi | PR | Status |
 | --- | --- | --- | --- |
-| `main` | Semua kerja s.d. 8 Des: alur web, lampiran MinIO, GPS, paging My cases/Reports, modal konfirmasi, AC buat kasus Site Medic (ACS), footer disclaimer | ada | PR #14–#21 merged |
-| `feat/vital-recording` | Perekaman vital + riwayat assessment (VR-00..14, lihat di bawah) | ada (`c261a74`) | **belum ada PR**; tidak konflik dengan `main` |
-| `feat/ingest-gateway` | Gateway Contec G1–G7 + SSE (lihat "Selesai 10–11 Des"); 23 commit di atas `feat/vital-recording` | ada (`c2976ff`) | **belum ada PR**; menunggu PR vital recording |
+| `main` | Semua kerja s.d. 8 Des: alur web, lampiran MinIO, GPS, paging My cases/Reports, modal konfirmasi, AC buat kasus Site Medic (ACS), footer disclaimer | #14–#21 | merged |
+| `feat/vital-recording` | Perekaman vital + riwayat assessment (VR-00..14) | #22 → `main` | **open** |
+| `feat/ingest-gateway` | Gateway Contec G1–G7 + SSE, berisi `feat/vital-recording` | #23 → `main` | **open**, menunggu #22 |
+| `feat/gateway-vessel-monitor-setup` | Integrasi Contec MON-xx (Kapal & monitor, Tinjauan, waveform, migrasi 016–020) | #24 → `feat/ingest-gateway` | merged ke `feat/ingest-gateway` |
+| `feat/data-export-import` | P1.14 export/import master + ganti password (migrasi 021–022); 22 commit di atas `feat/ingest-gateway` | #25 → `feat/ingest-gateway` | **open** |
+| `fix/waveform-live` | 3 commit di atas `feat/data-export-import`: query antrean gateway tetap di index pending, `inspect_queue` + `docs/HOWTO_GATEWAY_QUEUE.md`, AC sembunyikan tren vital (waveform tetap) | belum ada | di-push, **belum ada PR** |
 
-Urutan PR: `feat/vital-recording` → `main` dulu, lalu `feat/ingest-gateway` → `main` (diff-nya baru bersih setelah yang pertama di-merge). Merge commit.
+Urutan merge: #25 → `feat/ingest-gateway`, PR `fix/waveform-live`, lalu #22 → `main`, lalu #23 → `main`. Merge commit.
+
+### Selesai 12–15 Des
+
+- **P1.14 Export/import master** (`.xlsx` per menu admin termasuk Integrasi perangkat, riwayat impor, wajib ganti password untuk user impor): PR #25. Spec `docs/specs/DATA_EXPORT_IMPORT.md`.
+- **Integrasi Contec** MON-07/08/10/12/13/17/21/23/24/25/31 selesai (rincian + sisa di `NEXT_TICKETS.md` §Integrasi monitor Contec). Pertanyaan vendor siap kirim: `docs/PERTANYAAN_VENDOR_CONTEC.md`.
+- Perbaikan UI: chip SLA jam+menit, tanpa halaman kosong di bawah footer AC/Assessment, sentinel Contec 32767 dibuang.
 
 ### Selesai 10–11 Des: Gateway Contec (`docs/specs/GATEWAY_CONTEC.md`)
 
@@ -48,14 +57,16 @@ Diuji ujung ke ujung di Docker (stack app + gateway asli + simulator HL7): GW-01
 
 | # | Tiket | Kenapa sekarang | Mulai dari |
 | --- | --- | --- | --- |
-| 1 | **Buka PR** `feat/vital-recording` → `main`, lalu `feat/ingest-gateway` → `main` | Kedua fitur selesai end-to-end, belum di-merge | `git log origin/main..feat/ingest-gateway` |
-| 1a | **Deploy + UAT gateway di staging**: GW-01..10, AS-01..07 dengan bukti per ID; cek SSE lewat Caddy | Belum pernah jalan di staging dengan versi 11 Des | `deploy/ingest/README.md`, `docs/specs/GATEWAY_CONTEC.md` §Skenario uji |
+| 1 | **Review + merge PR** #25, buka PR `fix/waveform-live`, lalu #22 dan #23 → `main` | Semua fitur selesai, `main` tertinggal 102 commit | `gh pr list` |
+| 0 | **Deploy gateway (MON-27)**: suhu (TEMP/T2/TD) tidak tersimpan sejak 14 Des 03:49 UTC; perbaikan di `fix/waveform-live` | Data klinis hilang di staging | `cd deploy/ingest && docker compose up -d --build`, lalu cek label DATA LAMA hilang |
+| 1a | ~~Deploy + UAT gateway di staging~~ **Selesai** (15 Des). Staging: `/opt/medevac` di `fix/waveform-live` `696b0a3`, migrasi `022`, `medsa-ingest-gateway` healthy | | |
 | 2 | **VR-15 UAT perekaman** dengan bukti per ID (VR-UAT-01..13, RA-UAT-01..05) di dev server | Fitur klinis; perlu bukti sebelum dipakai | `docs/specs/VITAL_RECORDING.md` §Kriteria penerimaan + `simulate_monitor.py` |
-| 3 | **P1.14 Export/import master** (wajib go-live) | Isi master produksi | `NEXT_TICKETS.md` P1.14 |
-| 4 | **P1.16 Export laporan `.xlsx`** (wajib go-live) | Tombol Export Excel tanpa file | `NEXT_TICKETS.md` P1.16 |
+| 4 | **P1.16 Export laporan `.xlsx`** (wajib go-live) | Dicek 15 Des: `POST /v1/reports/export` hanya audit, FE `exportReport` tanpa file, tidak ada di branch mana pun | `NEXT_TICKETS.md` P1.16 |
 | 5 | **P1.15 Backup lengkap** (wajib go-live) | File MinIO belum ikut backup | `NEXT_TICKETS.md` P1.15 |
 | 6 | P1.03 Addendum klinis, P1.06 Audit IP/Device, P1.10 Reset demo, P1.11 Sesi aktif | Siap | `NEXT_TICKETS.md` |
 | — | Tertahan: P1.04 SLA (Q1), P1.07 ambang GPS (Q2), P1.08 formulir klinis (Q3), P1.13 (Q8); format HL7 Contec (vendor) untuk gateway asli; ingest GPS kapal P0.06 | | `NEXT_TICKETS.md` §A |
+| 6a | Gateway: MON-14/15/16 (RATE_LIMITED + FAILED tampil di Tinjauan, kirim ulang tanpa SQL), MON-27 satuan `?`, MON-30 CI gateway | Data hilang tidak terlihat | `NEXT_TICKETS.md` §Integrasi monitor Contec |
+| — | Tertahan: MON-22 retensi data monitor (PJ Klinik + Pertamina), MON-09/10/11/29 (vendor), MON-28 (keputusan T2/TD/EtCO2) | | `NEXT_TICKETS.md` |
 | 7 | Gateway: proses ulang pesan monitor tak dikenal setelah didaftarkan (mentah ada di antrean gateway, status `UNKNOWN_DEVICE`); How-to Admin → rekam vital untuk tim | Spec "Tinjauan data perangkat" | `medevac-gateway/gateway/store.py`, `docs/TECHNICAL.md` §Gateway Contec |
 | — | Tertahan vendor/infra gateway: dokumen HL7 resmi Contec (MSH-4, kode OBX, kirim ulang saat `AE`), IP publik statis 5 kapal, port yang disepakati, persetujuan keamanan Pertamina untuk HL7 tanpa enkripsi | | `docs/specs/GATEWAY_CONTEC.md` §Pertanyaan terbuka |
 

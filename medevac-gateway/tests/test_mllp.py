@@ -75,6 +75,12 @@ CONTEC = (
 )
 
 
+def test_unreadable_unit_is_empty() -> None:  # MON-27: Contec sends °C as `?`
+    raw = CONTEC.replace("OBX||NM|1^HR|2|80|16^bpm|", "OBX||NM|21^T1|2|36.5|13^?|")
+    m = parse(raw.replace("9^mV", "\ufffd"))
+    assert m is not None
+    assert [o.unit for o in m.obx][:2] == ["", ""]
+
 def test_parse_contec_capture() -> None:
     m = parse(CONTEC)
     assert m is not None and problem(m) is None
