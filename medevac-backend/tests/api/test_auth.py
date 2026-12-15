@@ -209,3 +209,64 @@ def test_principal_vessel_scope() -> None:
     p_all = Principal(user=None, session_id=uuid.uuid4(), scope=all_s)  # type: ignore[arg-type]
     p_one = Principal(user=None, session_id=uuid.uuid4(), scope=one)  # type: ignore[arg-type]
     assert p_all.can_see_vessel(v2) and p_one.can_see_vessel(v1) and not p_one.can_see_vessel(v2)
+
+
+def _forced(db: Session, vessel: uuid.UUID) -> str:
+    username = _user(db, ("ALARM_CENTER", vessel))
+    db.execute(text("UPDATE users SET must_change_password = true WHERE username = :u"),
+               {"u": username})  # fmt: skip
+    return username
+
+
+def test_must_change_password_blocks_everything_but_password_change(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    """IMP-12a: login works, /me works, a role endpoint is 403 PASSWORD_CHANGE_REQUIRED."""
+    d = _login(client, _forced(db, vessel))["data"]
+    h = _bearer(d["access_token"])
+    assert d["user"]["must_change_password"] is True
+    assert client.get("/v1/auth/me", headers=h).json()["data"]["user"]["must_change_password"]
+    r = client.get("/_alarm_only", headers=h)
+    assert (r.status_code, r.json()["error"]["code"]) == (403, "PASSWORD_CHANGE_REQUIRED")
+
+
+def test_change_password_unblocks_and_ends_other_sessions(
+    client: TestClient, db: Session, vessel: uuid.UUID
+) -> None:
+    """IMP-12b: new password works, old one does not, the other session's token dies, audited."""
+    username = _forced(db, vessel)
+    other = _login(client, username)["data"]["access_token"]
+    mine = _login(client, username)["data"]["access_token"]
+    new = "sandi-baru-uji-123"
+    r = client.post("/v1/auth/password", headers=_bearer(mine),
+                    json={"old_password": PW, "new_password": new})  # fmt: skip
+    assert r.status_code == 200, r.text
+    fresh = r.json()["data"]
+    assert fresh["user"]["must_change_password"] is False
+    assert client.get("/_alarm_only", headers=_bearer(fresh["access_token"])).status_code == 200
+    assert client.get("/v1/auth/me", headers=_bearer(other)).status_code == 401
+    assert (
+        client.post("/v1/auth/login", json={"username": username, "password": PW}).status_code
+        == 401
+    )
+    assert _login(client, username, new)["data"]["access_token"]
+    assert db.scalars(select(AuditEvent).where(AuditEvent.action == "USER_PASSWORD_CHANGE")).all()
+
+
+def test_change_password_rejects_wrong_old_same_and_default(
+    client: TestClient, db: Session, vessel: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "import_default_password", "default-awal-123")
+    h = _bearer(_login(client, _forced(db, vessel))["data"]["access_token"])
+
+    def post(old: str, new: str) -> Any:
+        return client.post("/v1/auth/password", headers=h,
+                           json={"old_password": old, "new_password": new})  # fmt: skip
+
+    assert post("salah-salah", "sandi-baru-uji-123").status_code == 422
+    for reused in (PW, "default-awal-123"):  # the current password, and the import default
+        r = post(PW, reused)
+        assert (r.status_code, r.json()["error"]["code"]) == (422, "PASSWORD_REUSED")
+    assert post(PW, "pendek").status_code == 422

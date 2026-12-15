@@ -31,7 +31,7 @@ export function LoginPage() {
     setError(null)
     try {
       const s = await login(username, password)
-      navigate(s.context ? '/' : '/select-context', { replace: true })
+      navigate(s.user.must_change_password ? '/change-password' : s.context ? '/' : '/select-context', { replace: true })
     } catch (e) {
       setError(e)
     }

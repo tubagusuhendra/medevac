@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -92,6 +93,10 @@ class Settings(BaseSettings):
     # The monitor stamps its clock with a fixed offset (Contec CMS: +0800) whatever the vessel zone.
     # true = ignore it and read the wall clock as the vessel's own time zone (Master data → Kapal).
     ignore_device_offset: bool = False
+    # Messages posted to the API at the same time (the screens' "live" depends on this keeping up
+    # with the monitor, ~3 messages/s). Order inside one batch is not guaranteed; the API places
+    # every reading and packet by its own measured time, so it does not matter.
+    deliver_workers: int = Field(4, ge=1, le=16)
 
 
 # ---------------------------------------------------------------- registry
@@ -184,6 +189,10 @@ def to_json(cfg: Settings, reg: Registry, row: Row) -> dict[str, Any]:
             )
             continue
         mapped = reg.codes.get(o.code)
+        # Contec "no value" = int16 max, scaled to the parameter: 32767 (NIBP/ABP after power-on,
+        # sensor off), 327.67 (ST). Not a reading and not an unknown code: drop it.
+        if o.value_type == "NM" and o.value.replace(".", "").lstrip("0") == "32767":
+            continue
         try:
             value = Decimal(o.value)
         except InvalidOperation:
@@ -389,28 +398,40 @@ class Gateway:
     # ---- deliver (B10-B11)
 
     def deliver_due(self) -> int:
-        """Post due queue rows; returns how many were tried. Backoff 2^n s, capped at 5 min."""
+        """Post due queue rows; returns how many were tried. Backoff 2^n s, capped at 5 min.
+        Up to `deliver_workers` rows are in flight at once. One at a time, an API needing 250 ms
+        per message caps delivery at ~4/s, about what a monitor sends: screens fall behind."""
         if self.reg is None:
             return 0
         rows = self.store.due(time.time(), 50)
-        for r in rows:
-            rid = str(uuid.uuid4())
-            try:
-                d = api_call(self.cfg, "POST", "/v1/ingest/monitor", to_json(self.cfg, self.reg, r), rid)
-                self.store.delivered(r.id)
-                event(logging.INFO, "DELIVERED", source_event_id=r.source_event_id,
-                      device_external_id=r.device_external_id, request_id=rid,
-                      duplicate=d["data"]["duplicate"])  # fmt: skip
-            except urllib.error.HTTPError as e:
-                if e.code == 422:  # the API refuses the content: retrying cannot help
-                    self.store.failed(r.id, _err(e))
-                    event(logging.ERROR, "DELIVERY_REJECTED", error=_err(e), **_api_error(e),
-                          source_event_id=r.source_event_id, request_id=rid)  # fmt: skip
-                else:  # 401 (wrong token: alert), 5xx: keep in the queue
-                    self._retry(r, e, rid)
-            except Exception as e:
-                self._retry(r, e, rid)
+        if len(rows) > 1 and self.cfg.deliver_workers > 1:
+            with ThreadPoolExecutor(self.cfg.deliver_workers) as pool:
+                list(pool.map(self._deliver_one, rows))
+        else:
+            for r in rows:
+                self._deliver_one(r)
         return len(rows)
+
+    def _deliver_one(self, r: Row) -> None:
+        if self.reg is None:
+            return
+        rid = str(uuid.uuid4())
+        try:
+            body = to_json(self.cfg, self.reg, r)
+            d = api_call(self.cfg, "POST", "/v1/ingest/monitor", body, rid)
+            self.store.delivered(r.id)
+            event(logging.INFO, "DELIVERED", source_event_id=r.source_event_id,
+                  device_external_id=r.device_external_id, request_id=rid,
+                  duplicate=d["data"]["duplicate"])  # fmt: skip
+        except urllib.error.HTTPError as e:
+            if e.code == 422:  # the API refuses the content: retrying cannot help
+                self.store.failed(r.id, _err(e))
+                event(logging.ERROR, "DELIVERY_REJECTED", error=_err(e), **_api_error(e),
+                      source_event_id=r.source_event_id, request_id=rid)  # fmt: skip
+            else:  # 401 (wrong token: alert), 5xx: keep in the queue
+                self._retry(r, e, rid)
+        except Exception as e:
+            self._retry(r, e, rid)
 
     def _retry(self, r: Row, e: Exception, rid: str) -> None:
         self.store.retry(r.id, _err(e), time.time() + min(2 ** (r.attempts + 1), 300))

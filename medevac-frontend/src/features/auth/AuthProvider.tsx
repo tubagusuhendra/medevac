@@ -16,6 +16,7 @@ type AuthValue = {
   session: SessionOut | null
   login: (username: string, password: string) => Promise<SessionOut>
   selectContext: (scopeId: string) => Promise<SessionOut>
+  changePassword: (oldPassword: string, newPassword: string) => Promise<SessionOut>
   logout: () => Promise<void>
 }
 
@@ -49,6 +50,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       async selectContext(scopeId) {
         const s = await unwrap(api.POST('/v1/auth/context', { body: { scope_id: scopeId } }))
+        apply(s)
+        return s
+      },
+      async changePassword(oldPassword, newPassword) {
+        const s = await unwrap(api.POST('/v1/auth/password', { body: { old_password: oldPassword, new_password: newPassword } }))
         apply(s)
         return s
       },

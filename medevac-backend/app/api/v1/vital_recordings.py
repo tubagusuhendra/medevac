@@ -340,6 +340,9 @@ class WaveformsOut(BaseModel):
         False, description="Laju sampel dan skala amplitudo belum diverifikasi vendor"
     )
     device_id: Uuid | None = Field(description="Monitor tertaut ke pasien; null = belum ada sesi")
+    last_received_at: datetime | None = Field(
+        description="Paket terbaru tiba di server; null = tidak ada paket baru"
+    )
     packets: list[WaveformPacketOut]
 
 
@@ -351,9 +354,10 @@ class WaveformsOut(BaseModel):
 def monitor_waveforms(
     case_id: Uuid, p: Reader, db: DbDep, seconds: Annotated[int, Query(ge=1, le=30)] = 10
 ) -> ApiResponse[WaveformsOut]:
-    device_id, packets = svc.monitor_waveforms(db, p, case_id, seconds)
+    device_id, last, packets = svc.monitor_waveforms(db, p, case_id, seconds)
     return ok(WaveformsOut(
         device_id=device_id,
+        last_received_at=last,
         packets=[
             WaveformPacketOut(channel=w.channel, label=w.label, measured_at=w.measured_at,
                               data=base64.b64encode(w.data).decode())

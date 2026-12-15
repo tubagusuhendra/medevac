@@ -211,6 +211,14 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `RECORDING_ACTIVE` | 409 | Pasien sudah punya perekaman berjalan |
 | `MONITOR_SESSION_ACTIVE` | 409 | Monitor atau pasien sudah punya sesi monitor aktif |
 | `DEVICE_UNKNOWN` | 422 | Ingest: monitor tidak terdaftar atau tidak terpasang di kapal pada waktu ukur |
+| `IMPORT_INVALID_FILE` | 422 | Impor master: bukan .xlsx, makro, rumus, kolom tak dikenal, terlalu besar |
+| `IMPORT_WRONG_MENU` | 422 | File impor dari menu lain (`_manifest.menu`) |
+| `IMPORT_SCHEMA_VERSION` | 422 | Versi template tidak didukung |
+| `IMPORT_HAS_ERRORS` | 422 | Terapkan impor yang pratinjaunya masih error |
+| `IMPORT_EXPIRED` | 422 | Pratinjau impor lewat 30 menit |
+| `IMPORT_CONFLICT` | 409 | Master berubah sejak validasi impor |
+| `PASSWORD_CHANGE_REQUIRED` | 403 | Akun impor belum mengganti password awal |
+| `PASSWORD_REUSED` | 422 | Password baru = password lama atau password awal impor |
 | `INTERNAL_ERROR` | 500 | Error tak terduga |
 
 ---
@@ -434,6 +442,17 @@ Aturan:
 - Penempatan perangkat: pindah = tutup penempatan lama di waktu `at` + buka yang baru; tidak boleh tumpang tindih (exclusion constraint `001`).
 
 Belum dibuat: formulir klinis (alur persetujuan PJ Klinik), aturan SLA dan GPS (menunggu keputusan SOP), daftar sesi aktif per pengguna.
+
+### Export / import master (`app/api/v1/data_transfer.py`, `services/data_transfer.py`, P1.14)
+
+Spec: `docs/specs/DATA_EXPORT_IMPORT.md`. Admin saja. `{menu}` = slug layar: `ref-codes`, `vessels`,
+`referral-facilities`, `asset-operators`, `transport-assets`, `devices`, `users`, `duty-shifts`,
+`gateway-vessels` (kapal + monitor gateway), `measure-codes`.
+`GET /v1/admin/data/{menu}/export|template` (.xlsx), `POST .../imports` (multipart, pratinjau + `import_id`),
+`POST .../imports/{id}/apply`, `GET .../history`. Validasi = simpan sungguhan di savepoint lalu rollback
+(aturan dan constraint sama persis dengan terapkan). Pratinjau di tabel `data_imports` (migrasi `022`),
+dihapus setelah terapkan/kedaluwarsa. Ganti password sendiri: `POST /v1/auth/password`; `users.must_change_password`
+(migrasi `021`). Env: `IMPORT_DEFAULT_PASSWORD` (wajib, min. 12), opsional `IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS`.
 
 ### Lampiran kasus (`app/api/v1/attachments.py`, P1.02)
 

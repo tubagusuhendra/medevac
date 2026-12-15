@@ -71,6 +71,8 @@ def current_principal(p: AuthenticatedDep) -> Principal:
     """Authenticated and a role/vessel context has been chosen."""
     if p.scope is None:
         raise AppError(403, "CONTEXT_REQUIRED", "Pilih konteks role dan kapal terlebih dahulu")
+    if p.user.must_change_password:  # only /v1/auth/{me,password,logout} work until changed
+        raise AppError(403, "PASSWORD_CHANGE_REQUIRED", "Ganti password terlebih dahulu")
     return p
 
 

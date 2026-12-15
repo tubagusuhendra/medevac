@@ -40,6 +40,9 @@ lingkungan). Urutan = urutan impor (induk dulu).
 | 12 | `duty_shifts` | `duty_shifts` | `username` + `starts_at` + `duty_type` | ends_at, vessel_code | Waktu ISO 8601 dengan zona (`2027-01-05T08:00+07:00`), disimpan UTC |
 | 13 | `devices` | `devices` | `vendor` + `external_id` | model, type | |
 | 14 | `device_assignments` | `device_assignments` | `vendor` + `external_id` + `installed_at` | vessel_code, removed_at | `verified_at` **tidak** diimpor (hanya dari konfirmasi Site Medic, BP-01). Tumpang tindih ditolak DB |
+| 15 | `gateway_vessels` | `gateway_vessels` + `gateway_vessel_ips` | `vessel_code` | status (`ACTIVE`/`INACTIVE`), public_ips (dipisah `;`) | Kapal harus ada. IP divalidasi IPv4/IPv6; satu IP hanya untuk satu kapal (PK DB). Daftar IP di file **menggantikan** daftar IP kapal itu (IMP-07 tidak berlaku untuk IP: IP adalah allowlist, bukan riwayat) |
+| 16 | `gateway_devices` | `gateway_devices` | `vendor` + `external_id` | max_msg_per_min, status | Perangkat harus ada (menu Perangkat) |
+| 17 | `measure_codes` | `measure_code_map` | `source` + `source_code` | measure_code, unit | `measure_code` dicek ke `ref_codes` grup `MEASURE`. Hapus pemetaan tetap lewat layar (impor tidak menghapus) |
 
 Menyusul saat tabelnya ada: `form_templates` (P1.08, berversi, impor selalu sebagai `DRAFT`), `sla_rules` (P1.04),
 ambang GPS (P1.07). Kolom audit (`updated_at`, `updated_by`) tidak diimpor; diisi server.
@@ -59,9 +62,15 @@ induknya karena di layar juga diedit bersama.
 | Perangkat | `devices` | `devices`, `device_assignments` | Kapal |
 | Pengguna | `users` | `users`, `user_scopes`, `doctor_profiles` | Kapal |
 | Jadwal dokter | `duty-shifts` | `duty_shifts` | Pengguna (dokter), Kapal |
+| Integrasi perangkat → Kapal & monitor | `gateway-vessels` | `gateway_vessels`, `gateway_devices` | Kapal, Perangkat |
+| Integrasi perangkat → Kode parameter | `measure-codes` | `measure_codes` | Kode operasional (`MEASURE`) |
 
 Urutan isi master produksi saat go-live: Kode operasional → Kapal → RS rujukan → Operator aset → Aset evakuasi →
-Perangkat → Pengguna → Jadwal dokter.
+Perangkat → Pengguna → Jadwal dokter → Integrasi perangkat (Kapal & monitor, Kode parameter).
+
+Tidak ada export/import untuk "Tinjauan data perangkat" (data operasional, bukan master) dan kartu Admin
+yang belum punya API. Perubahan IP kapal lewat impor tercatat audit seperti lewat layar, karena IP adalah
+kontrol akses gateway (GATEWAY_CONTEC B2).
 
 ## 3. Requirement fungsional
 
@@ -124,7 +133,7 @@ Perangkat → Pengguna → Jadwal dokter.
 - Library: `openpyxl` (baca/tulis `.xlsx`, mode `read_only`, tanpa evaluasi formula). Dependency baru (Q10).
   Kolom telepon dan kode ditulis sebagai teks (format `@`) agar Excel tidak mengubah `+62…` jadi angka.
 - API per menu (`{menu}` = slug layar yang sudah ada: `vessels`, `devices`, `duty-shifts`, `referral-facilities`,
-  `asset-operators`, `transport-assets`, `ref-codes`, `users`):
+  `asset-operators`, `transport-assets`, `ref-codes`, `users`, `gateway-vessels`, `measure-codes`):
   `GET /v1/admin/data/{menu}/export`, `GET /v1/admin/data/{menu}/template`,
   `POST /v1/admin/data/{menu}/imports` (multipart → pratinjau + `import_id`),
   `POST /v1/admin/data/{menu}/imports/{import_id}/apply`, `GET /v1/admin/data/{menu}/imports` (riwayat).

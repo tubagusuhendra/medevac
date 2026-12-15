@@ -75,7 +75,7 @@ const initials = (name: string) =>
 const roleCaption = (role: string) => (role === 'DOCTOR' ? 'Dokter MEDSA' : roleLabel(role))
 
 /** User chip top right (§6.8): opens a menu with the role and "Keluar". Escape or outside click closes it. */
-function ProfileMenu({ name, initial, caption, onSwitch, onLogout }: { name: string; initial: string; caption: string; onSwitch?: () => void; onLogout: () => void }) {
+function ProfileMenu({ name, initial, caption, onSwitch, onPassword, onLogout }: { name: string; initial: string; caption: string; onSwitch?: () => void; onPassword: () => void; onLogout: () => void }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -118,6 +118,9 @@ function ProfileMenu({ name, initial, caption, onSwitch, onLogout }: { name: str
               Ganti peran
             </button>
           )}
+          <button type="button" role="menuitem" onClick={() => (setOpen(false), onPassword())} className={item}>
+            Ganti password
+          </button>
           <button type="button" role="menuitem" onClick={() => (setOpen(false), onLogout())} className={`${item} text-red-text`}>
             Keluar
           </button>
@@ -282,7 +285,9 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
           <p className={`border-t border-line-soft px-3.5 py-3 text-[11px] text-label ${collapsed ? 'md:px-0 md:text-center' : ''}`}>v0.1 · MEDSA</p>
         </nav>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+        {/* relative: absolute children (sr-only file inputs, labels) stay inside this scroller; without it
+            they are placed against the window and stretch the page below the footer. */}
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
           {/* Frozen while the page scrolls (web reference). Sticky panels below use top-24 to clear it. */}
           {/* One row, fixed h-18 = logo block height, so both bottom borders are one line at every width. */}
           <header className="sticky top-0 z-20 flex h-18 shrink-0 items-center gap-3 border-b border-line-soft bg-white px-4 md:gap-4.5 md:px-5">
@@ -321,6 +326,7 @@ export function AppShell({ children, title }: { children?: ReactNode; title?: st
               initial={initial}
               caption={`${roleCaption(ctx.role_code)} · ${ctx.vessel_name ?? 'semua kapal'}`}
               onSwitch={canSwitch ? () => navigate('/select-context') : undefined}
+              onPassword={() => navigate('/change-password')}
               onLogout={() => logout().then(() => navigate('/login', { replace: true }))}
             />
           </header>

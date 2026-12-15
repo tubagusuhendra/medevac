@@ -225,6 +225,11 @@ def test_waveforms_only_for_the_linked_monitor_and_purged_after_retention(
     wave(client, world, "W-2", same, bytes([10, 11]), rx=1)
     d = client.get(url, headers=world["alarm"]).json()["data"]
     assert [list(base64.b64decode(p["data"])) for p in d["packets"][-2:]] == [[10, 11], [12, 13]]
+    # monitor clock off by an hour (Contec +0800 on a WIB vessel): still drawn, it just arrived
+    wave(client, world, "W-4", datetime.now(UTC) - timedelta(hours=1), bytes([7, 7]), rx=3600)
+    d = client.get(url, headers=world["alarm"]).json()["data"]
+    assert [7, 7] in [list(base64.b64decode(p["data"])) for p in d["packets"]]
+    assert d["last_received_at"] is not None
     for role in ("VIEWER", "ADMIN"):
         assert err(client.get(url, headers=auth(db, role, world["vessel"])))[0] == 403
     db.execute(text("UPDATE monitor_waveforms SET received_at = now() - interval '25 hours'"))
@@ -255,3 +260,26 @@ def test_live_trend_needs_no_recording_and_writes_nothing(
     assert obs == 0  # live trend is not the medical record
     for role in ("VIEWER", "ADMIN"):
         assert err(client.get(url, headers=auth(db, role, world["vessel"])))[0] == 403
+
+
+def test_waveforms_delivered_late_still_draw_and_report_the_delay(
+    client: TestClient, db: Session, world: dict[str, Any]
+) -> None:
+    """A queue or a slow API can put the newest packet ~15 s behind the clock. The window ends at
+    that packet, so the strip still has the last seconds, and the answer says when it arrived."""
+    url = f"/v1/cases/{world['case']}/monitor-waveforms"
+    confirm(client, world)
+    for i in range(3):
+        at = datetime.now(UTC) + timedelta(seconds=1)
+        wave(client, world, f"L-{i}", at, bytes([i]), rx=0)
+    db.execute(text("UPDATE monitor_sessions SET started_at = now() - interval '1 minute'"))
+    # the same three packets as if they had reached the server 15, 14 and 13 s ago
+    db.execute(text("UPDATE monitor_waveforms SET received_at = now() - (interval '15 seconds' "
+                    "- (right(source_event_id, 1)::int * interval '1 second'))"))  # fmt: skip
+    d = client.get(url, headers=world["alarm"]).json()["data"]
+    assert len(d["packets"]) == 3
+    lag = (datetime.now(UTC) - datetime.fromisoformat(d["last_received_at"])).total_seconds()
+    assert 12 < lag < 20
+    db.execute(text("UPDATE monitor_waveforms SET received_at = now() - interval '1 hour'"))
+    d = client.get(url, headers=world["alarm"]).json()["data"]
+    assert (d["packets"], d["last_received_at"]) == ([], None)  # older than the stale limit

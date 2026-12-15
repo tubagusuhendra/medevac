@@ -5,7 +5,7 @@ from ipaddress import IPv4Address, IPv6Address, ip_address
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Header, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from app.auth.deps import AuthenticatedDep, DbDep
 from app.core.config import settings
@@ -26,6 +26,11 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=200, examples=["********"])
 
 
+class PasswordIn(BaseModel):
+    old_password: SecretStr = Field(min_length=1, max_length=200)
+    new_password: SecretStr = Field(min_length=10, max_length=128)  # same rule as admin reset
+
+
 class ContextIn(BaseModel):
     scope_id: uuid.UUID
 
@@ -41,6 +46,7 @@ class UserOut(BaseModel):
     id: uuid.UUID
     username: str
     full_name: str
+    must_change_password: bool = Field(description="true = hanya ganti password yang boleh")
 
 
 class SessionOut(BaseModel):
@@ -65,7 +71,12 @@ def _out(s: AuthSession) -> SessionOut:
     return SessionOut(
         access_token=s.access_token,
         expires_in=s.expires_in,
-        user=UserOut(id=s.user.id, username=s.user.username, full_name=s.user.full_name),
+        user=UserOut(
+            id=s.user.id,
+            username=s.user.username,
+            full_name=s.user.full_name,
+            must_change_password=s.user.must_change_password,
+        ),
         context=_ctx(s.ctx) if s.ctx else None,
         contexts=[_ctx(x) for x in s.scopes],
     )
@@ -119,6 +130,15 @@ def select_context(
     )
 
 
+@router.post("/password", summary="Ganti password sendiri; sesi lain berakhir")
+def change_password(
+    body: PasswordIn, p: AuthenticatedDep, request: Request, db: DbDep
+) -> ApiResponse[SessionOut]:
+    old, new = body.old_password.get_secret_value(), body.new_password.get_secret_value()
+    s = auth_service.change_password(db, p.user, p.session_id, p.scope, old, new, _ip(request))
+    return ok(_out(s))
+
+
 @router.post(
     "/refresh",
     summary="Rotasi refresh token (cookie) dan terbitkan access token baru",
@@ -149,7 +169,12 @@ def me(p: AuthenticatedDep, db: DbDep) -> ApiResponse[SessionOut]:
         SessionOut(
             access_token=None,
             expires_in=None,
-            user=UserOut(id=p.user.id, username=p.user.username, full_name=p.user.full_name),
+            user=UserOut(
+                id=p.user.id,
+                username=p.user.username,
+                full_name=p.user.full_name,
+                must_change_password=p.user.must_change_password,
+            ),
             context=_ctx(p.scope) if p.scope else None,
             contexts=[_ctx(x) for x in scopes],
         )

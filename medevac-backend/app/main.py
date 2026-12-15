@@ -9,6 +9,7 @@ from app.api.v1 import (
     attachments,
     auth,
     cases,
+    data_transfer,
     gateway,
     gateway_admin,
     master,
@@ -33,7 +34,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Request-ID"],
+        expose_headers=["X-Request-ID", "Content-Disposition"],  # file names of exports
     )
     # Added last = outermost, so request_id is set before CORS/handlers and stays on every response.
     app.add_middleware(RequestIdMiddleware)
@@ -56,6 +57,7 @@ def create_app() -> FastAPI:
     app.include_router(vital_recordings.router)
     app.include_router(gateway.router)
     app.include_router(gateway_admin.router)
+    app.include_router(data_transfer.router)
 
     return app
 

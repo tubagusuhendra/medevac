@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -43,6 +44,11 @@ class Settings(BaseSettings):
     # Monitor gateway (Contec HL7 -> JSON) authenticates with X-Api-Key; only its SHA-256 is stored.
     # shortcut: one key for all gateways; per-gateway keys managed by Admin = ADM-13.
     gateway_api_key_sha256: str
+    # Password of users created by a master-data import; they must replace it at first login
+    # (DATA_EXPORT_IMPORT IMP-12). Never logged, never in a file or API response.
+    import_default_password: str = Field(min_length=12)
+    import_max_bytes: int = 5_000_000  # IE-10
+    import_max_rows: int = 20_000
 
 
 settings = Settings()

@@ -51,8 +51,11 @@ export type Workflow = (typeof STAGES)[number]
 export type SlaKey = 'Response' | 'Review' | 'Decision' | 'Evac' | 'Handover'
 export type SlaValue = { key: SlaKey; minutesLeft: number; done: boolean }
 
+/** "45m", or "457h 19m" from 60 minutes on. */
+const hm = (min: number) => (min < 60 ? `${min}m` : `${Math.floor(min / 60)}h ${min % 60}m`)
+
 /** prototype-logic.js slaChips: "Review: 15m left" / "Breached 7m" / "Selesai". */
 export function slaText(v: SlaValue): string {
   if (v.done) return `${v.key}: Selesai`
-  return v.minutesLeft < 0 ? `${v.key}: Breached ${-v.minutesLeft}m` : `${v.key}: ${v.minutesLeft}m left`
+  return v.minutesLeft < 0 ? `${v.key}: Breached ${hm(-v.minutesLeft)}` : `${v.key}: ${hm(v.minutesLeft)} left`
 }
