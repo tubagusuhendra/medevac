@@ -8,6 +8,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str
+    # Per process (GO_LIVE.md §3): 2 API processes x (10 + 10) stay under max_connections.
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
     cors_origins: list[str]
     log_level: str
 

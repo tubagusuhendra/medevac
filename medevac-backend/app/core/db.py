@@ -21,7 +21,15 @@ class Base(DeclarativeBase):
 
 # Session time zone UTC so timestamptz values leave the API as UTC (CLAUDE.md rule 9).
 UTC_SESSION = {"options": "-c timezone=UTC"}
-engine = create_engine(settings.database_url, pool_pre_ping=True, connect_args=UTC_SESSION)
+engine = create_engine(
+    settings.database_url,
+    pool_pre_ping=True,
+    pool_size=settings.db_pool_size,
+    max_overflow=settings.db_max_overflow,
+    pool_timeout=10,  # fail fast (503-ish error) instead of piling requests up for 30 s
+    pool_recycle=1800,
+    connect_args=UTC_SESSION,
+)
 SessionLocal = sessionmaker(engine, autoflush=False, expire_on_commit=False)
 
 

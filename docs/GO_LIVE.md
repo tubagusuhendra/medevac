@@ -18,8 +18,8 @@ Go-live hanya bila semua **Wajib** selesai. Kolom "Status" diisi saat checklist 
 | B2 | **Retensi data monitor (MON-22)**: angka hari dari PJ Klinik + Pertamina, lalu job retensi. Tanpa ini disk penuh (§5.3) | Wajib | PJ Klinik, Pertamina, dev | |
 | B3 | **Backup lengkap (P1.15)**: DB + file lampiran MinIO + salinan di luar server + uji restore (§4) | Wajib | Dev + TI | |
 | B4 | Skrip pembuatan **Admin pertama produksi** (sekarang hanya lewat seed sintetis, dilarang di produksi) | Wajib | Dev | |
-| B5 | Pooling DB dan worker uvicorn dapat diatur dari `.env` (§3, perubahan kode kecil) | Wajib | Dev | |
-| B6 | TTL token dari `.env`, bukan angka tetap di `docker-compose.yml` (§6.2) | Wajib | Dev | |
+| B5 | Pooling DB dan worker uvicorn dapat diatur dari `.env` (§3) | Wajib | Dev | selesai di kode |
+| B6 | TTL token dari `.env`, bukan angka tetap di `docker-compose.yml` (§6.2) | Wajib | Dev | selesai di kode |
 | B7 | Hardening keamanan §6 (HSTS, user MinIO aplikasi, SSH key, log parameter DB) | Wajib | Dev + TI | |
 | B8 | Persetujuan keamanan Pertamina untuk HL7/MLLP tanpa enkripsi + IP publik statis 5 kapal (GATEWAY_CONTEC pertanyaan terbuka) | Wajib | Pertamina | |
 | B9 | Keputusan RPO/RTO (berapa lama data boleh hilang / sistem boleh mati) | Wajib | Pertamina | |
@@ -155,11 +155,10 @@ umumkan ke Alarm Center. `migrate` jalan otomatis sebelum `api`.
 PgBouncer **tidak** diperlukan di skala ini; dan LISTEN (SSE) butuh mode session, jadi PgBouncer mode transaction tidak bisa dipakai untuk stream.
 Naikkan ke PgBouncer (session untuk SSE, transaction untuk API) bila `numbackends` mendekati 80 secara rutin.
 
-Perubahan kode (B5), kecil:
-- `config.py`: `db_pool_size: int = 10`, `db_max_overflow: int = 10`.
-- `db.py`: `create_engine(..., pool_size=..., max_overflow=..., pool_timeout=10, pool_recycle=1800)`.
-- `Dockerfile`/compose: `--workers ${API_WORKERS:-2}`. Aman: state di proses hanya cache kunci JWT dan klien MinIO (`@cache`); pembatas login di DB.
-- `docker-compose.yml`: teruskan `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `API_WORKERS`.
+Sudah di kode (B5): `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` (default 10/10) di `config.py` → `create_engine(pool_size, max_overflow,
+pool_timeout=10, pool_recycle=1800)`; `API_WORKERS` (default 2) → `WEB_CONCURRENCY` yang dibaca uvicorn sebagai `--workers`
+(service `worker` tidak memakainya). Aman multi-proses: state di proses hanya cache kunci JWT dan klien MinIO (`@cache`);
+pembatas login di DB.
 
 ### 3.3 Setelan PostgreSQL (server 8 GB)
 
@@ -310,7 +309,7 @@ Di server produksi, sebelum data nyata masuk (DB sintetis terpisah, lalu dihapus
 | --- | --- | --- |
 | HSTS | cegah downgrade ke HTTP | Caddyfile: `header Strict-Transport-Security "max-age=31536000"` (mulai `max-age=86400` seminggu pertama) |
 | User MinIO khusus aplikasi | API sekarang memakai **root** MinIO (`MINIO_ROOT_*` = `S3_ACCESS_KEY`) | buat user + policy baca/tulis hanya bucket `medevac-attachments`, isi `S3_ACCESS_KEY/SECRET_KEY` terpisah |
-| TTL token dari `.env` | `docker-compose.yml` menulis 15/7/12 tetap; `.env` tidak berpengaruh | `${ACCESS_TOKEN_TTL_MIN:-15}` dst. (6 baris) |
+| TTL token dari `.env` | dulu `docker-compose.yml` menulis 15/7/12 tetap | **selesai**: `${ACCESS_TOKEN_TTL_MIN:-15}` dst., contoh di `deploy/.env.example` |
 | Log parameter DB | query lambat bisa mencatat nilai pasien | §3.3 `log_parameter_max_length=0` |
 | Pin image MinIO | `:latest` berubah diam-diam | pin digest (`docker images --digests`) |
 | Rotasi rahasia staging | password/key staging pernah ada di file teks dan chat | produksi memakai rahasia baru dari `setup.sh`, tidak disalin dari staging |
