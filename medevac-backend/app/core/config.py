@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     import_default_password: str = Field(min_length=12)
     import_max_bytes: int = 5_000_000  # IE-10
     import_max_rows: int = 20_000
+    report_export_max_rows: int = 50_000  # RX-02: above this the export asks to narrow the period
 
 
 settings = Settings()
