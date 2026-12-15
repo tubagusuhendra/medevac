@@ -1,5 +1,11 @@
 # Jeda waveform di layar: dari mana asalnya, dan apa yang bisa dilakukan
 
+> **Koreksi 15 Des 2026:** pola "monitor mengirim bergelombang" di bawah ternyata **bukan** sifat
+> monitor. Penyebabnya query antrean gateway yang memindai seluruh arsip SQLite (12 detik per panggilan,
+> lock dipegang), sehingga ACK ke monitor tertahan. Setelah diperbaiki monitor mengirim tiap 1 detik dan
+> jeda di layar median 1,8 detik. Rincian: `docs/HOWTO_GATEWAY_QUEUE.md` §3. Pertanyaan vendor nomor 11
+> (interval kirim) tidak perlu dikirim.
+
 Diukur di server dev, 14 Des 2026, monitor Contec `CONTEC1` (kapal VSL-001, kasus MED-2026-000028).
 Singkatnya: **jeda ~5-10 detik di strip waveform berasal dari cara monitor mengirim data**, bukan dari
 gateway, database, atau browser. Jalur lewat database hanya menambah < 1 detik.

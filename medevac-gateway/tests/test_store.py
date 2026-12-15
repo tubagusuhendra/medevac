@@ -1,7 +1,11 @@
 """Queue store: the delivery query must stay on the partial index, whatever the archive size."""
 
+import re
+import sqlite3
 import time
 from pathlib import Path
+
+import pytest
 
 from gateway.store import DUE_SQL, Row, Store
 
@@ -28,3 +32,24 @@ def test_due_uses_the_pending_index_not_a_scan_of_the_archive(tmp_path: Path) ->
     assert [r.source_event_id for r in s.due(time.time(), 50)] == [
         f"E{i}" for i in range(2995, 3000)
     ]
+
+
+def test_inspect_queue_reads_without_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The how-to tool opens the queue read-only: a summary works, a write would fail."""
+    from gateway import inspect_queue
+
+    path = tmp_path / "queue.sqlite3"
+    s = Store(str(path))
+    s.add(
+        Row(0, "2026-12-15T03:00:00+00:00", "ip", "V", "CONTEC1", "E1", "MSH|x", "a" * 64, 0),
+        "PENDING",
+    )
+    monkeypatch.setattr(inspect_queue, "PATH", str(path))
+    assert inspect_queue.main([]) == 0
+    assert re.search(r"^PENDING +1 *$", capsys.readouterr().out, re.M)
+    assert inspect_queue.main(["plan"]) == 0
+    assert "ix_messages_due" in capsys.readouterr().out
+    with pytest.raises(sqlite3.OperationalError):
+        inspect_queue.connect().execute("DELETE FROM messages")
