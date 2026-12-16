@@ -22,6 +22,7 @@ from app.main import create_app
 from app.models.access import SYSTEM_USER_ID, AuditEvent, User, UserRoleScope
 from app.models.cases import CaseEvent, OutboxEvent
 from app.services import vital_recording_service
+from app.services.case_service import EventTime
 from tests.api.helpers import H, auth, doctor, err, make_case, scope_row, vessel_row
 
 
@@ -500,7 +501,7 @@ def test_two_opposite_moves_at_once_do_not_deadlock(engine: Engine) -> None:
     def go(op: tuple[uuid.UUID, uuid.UUID], target: uuid.UUID, dev: uuid.UUID) -> None:
         with Session(engine) as s:
             p = Principal(s.get_one(User, op[0]), uuid.uuid4(), s.get_one(UserRoleScope, op[1]))
-            when = vital_recording_service.EventTime(datetime.now().astimezone(), "SYSTEM")
+            when = EventTime(datetime.now().astimezone(), "SYSTEM")
             barrier.wait()
             try:
                 vital_recording_service.start_session(s, p, target, dev, when)
