@@ -2,7 +2,6 @@ import { useEffect, useId, useState } from 'react'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { age, useMonitorFeed } from './VitalRecordingPanel'
 import { formatTime } from './labels'
-import { VitalTrend } from './VitalTrend'
 import { WaveformStrip } from './WaveformStrip'
 import { byCode, display, NORMAL, tileState, type TileState } from './vitals'
 
@@ -39,9 +38,8 @@ function useClock(): number {
  * Live Patient Monitor (SPEC A) for Alarm Center and Doctor: the confirmed monitor's latest values as
  * state tiles. Only the linked monitor is shown (no preview outside Site Medic, AS-04); the API
  * refuses Admin and Viewer. Waveform = real Pleth/RESP/ABP packets, uncalibrated (WaveformStrip). Not built: secondary tiles, ECG leads, monitor alarms.
- * `trend` false hides the 15-minute trend charts and keeps tiles and waveform (Alarm Center).
  */
-export function LivePatientMonitor({ caseId, trend = true }: { caseId: string; trend?: boolean }) {
+export function LivePatientMonitor({ caseId }: { caseId: string }) {
   const id = useId()
   const q = useMonitorFeed(caseId)
   const now = useClock()
@@ -123,7 +121,6 @@ export function LivePatientMonitor({ caseId, trend = true }: { caseId: string; t
               )
             })}
           </ul>
-          {linked && trend && <VitalTrend caseId={caseId} values={linked.values} now={now} />}
           {linked && <WaveformStrip caseId={caseId} />}
         </>
       )}

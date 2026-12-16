@@ -126,7 +126,7 @@ export function AssessmentView({ detail: d, vitals = true }: { detail: CaseDetai
       {vitals && (
         <>
           {d.operational_status !== 'CLOSED' && <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} />}
-          <LivePatientMonitor caseId={d.id} trend={false} />
+          <LivePatientMonitor caseId={d.id} />
         </>
       )}
       <Grid>

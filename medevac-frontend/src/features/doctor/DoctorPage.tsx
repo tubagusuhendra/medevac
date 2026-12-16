@@ -16,7 +16,6 @@ import { fromApi, SEVERITY_WEB, STATUS_WEB } from '../cases/adapter'
 import { useCase, useCaseAction, useRefCodes, useUpdateCase, type CaseDetail, type CaseUpdateIn } from '../cases/api'
 import { displayStatus } from '../cases/domain'
 import { HistoryTab } from '../cases/HistoryTab'
-import { VitalChart } from '../cases/VitalChart'
 import { LivePatientMonitor } from '../cases/LivePatientMonitor'
 import { VitalRecordingPanel } from '../cases/VitalRecordingPanel'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
@@ -138,7 +137,6 @@ function VitalSnapshot({ detail: d }: { detail: CaseDetail }) {
     <div className="flex flex-col gap-4">
       {d.operational_status !== 'CLOSED' && <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} />}
       <LivePatientMonitor caseId={d.id} />
-      <VitalChart caseId={d.id} openedAt={d.created_at} />
       <KvCard
         title="Snapshot vital sign"
         rows={[
