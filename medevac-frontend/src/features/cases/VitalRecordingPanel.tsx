@@ -89,39 +89,56 @@ function StartForm({ caseId, panel }: { caseId: string; panel: Panel }) {
       }}
     >
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-semibold">Durasi (menit)</legend>
-        <div className="flex flex-wrap items-center gap-2">
-          {quick.map((q) => (
-            <button key={q} type="button" aria-pressed={n === q} onClick={() => setMinutes(String(q))} className={`h-10 min-w-12 rounded-lg border px-3 text-sm font-semibold ${n === q ? 'border-primary bg-chip text-primary' : 'border-input-line bg-white'}`}>
-              {q}
-            </button>
-          ))}
+        <legend className="mb-1 text-sm font-semibold">Durasi</legend>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex overflow-hidden rounded-lg border border-input-line">
+            {quick.map((q) => (
+              <button
+                key={q}
+                type="button"
+                aria-pressed={n === q}
+                onClick={() => setMinutes(String(q))}
+                className={`h-10 min-w-12 border-l border-input-line px-3 text-sm font-semibold tabular-nums first:border-l-0 ${n === q ? 'bg-primary text-white' : 'bg-white text-text hover:bg-chip/50'}`}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
           <label htmlFor={`${id}-min`} className="sr-only">
             Durasi bebas (menit)
           </label>
-          <input
-            id={`${id}-min`}
-            type="number"
-            inputMode="numeric"
-            min={lo}
-            max={hi}
-            placeholder={`${lo}–${hi}`}
-            value={minutes}
-            onChange={(e) => setMinutes(e.target.value)}
-            aria-describedby={`${id}-hint`}
-            className="h-10 w-28 rounded-lg border border-input-line px-3 text-sm"
-          />
+          <span className="flex items-center gap-2 text-sm text-label">
+            <input
+              id={`${id}-min`}
+              type="number"
+              inputMode="numeric"
+              min={lo}
+              max={hi}
+              placeholder={`${lo}–${hi}`}
+              value={minutes}
+              onChange={(e) => setMinutes(e.target.value)}
+              aria-describedby={`${id}-hint`}
+              className="h-10 w-24 rounded-lg border border-input-line px-3 text-sm tabular-nums text-text"
+            />
+            menit
+          </span>
         </div>
         <p id={`${id}-hint`} className="text-xs text-label">
           {lo}–{hi} menit. Direkam tiap {every >= 60 ? `${every / 60} menit` : `${every} detik`}.
         </p>
       </fieldset>
-      <label className="flex flex-col gap-1 text-sm">
-        <span className="font-semibold">Catatan (opsional)</span>
-        <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} className="h-10 rounded-lg border border-input-line px-3" />
-      </label>
-      <div>
-        <button type="submit" disabled={!valid || start.isPending} className={btnPrimary}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="flex flex-1 flex-col gap-1 text-sm">
+          <span className="font-semibold">Catatan (opsional)</span>
+          <input
+            value={note}
+            maxLength={500}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Misalnya: pantau setelah pemberian obat"
+            className="h-10 rounded-lg border border-input-line px-3"
+          />
+        </label>
+        <button type="submit" disabled={!valid || start.isPending} className={`${btnPrimary} shrink-0`}>
           Mulai rekam
         </button>
       </div>
@@ -170,9 +187,10 @@ function StopForm({ recording, onDone }: { recording: Recording; onDone: () => v
 /**
  * Perekaman vital (docs/specs/VITAL_RECORDING.md, Detail Kasus panel). Everyone with access sees the
  * status; Alarm Center and an accepted doctor see Mulai rekam / Hentikan. Alarm Center picks or moves
- * the monitor right here (MonitorSection); Site Medic does it in MonitorSessionCard.
+ * the monitor right here (MonitorSection); Site Medic does it in MonitorSessionCard. Callers skip it
+ * on a closed case (nothing left to start, stop or confirm).
  */
-export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: string; doctorStatus?: string | null; closed: boolean }) {
+export function VitalRecordingPanel({ caseId, doctorStatus }: { caseId: string; doctorStatus?: string | null }) {
   const { session } = useAuth()
   const role = session?.context?.role_code
   const q = useVitalPanel(caseId)
@@ -180,38 +198,43 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
   const running = panel?.recordings.find((r) => r.status === 'RUNNING')
   const now = useNow(running != null)
   const [stopping, setStopping] = useState(false)
-  const recorder = canRecord(role, doctorStatus) && !closed
+  const recorder = canRecord(role, doctorStatus)
+  const last = panel?.recordings.find((r) => r.status !== 'RUNNING') // newest first (API)
+  const state = !panel ? null : running ? STATE.running : panel.session ? STATE.ready : STATE.idle
 
   return (
     <section className={card} aria-labelledby="vr-title">
-      <h3 id="vr-title" className="mb-3 font-semibold">
-        Perekaman vital
-      </h3>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h3 id="vr-title" className="font-semibold">
+          Perekaman vital
+        </h3>
+        {state && <span className={`rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${state.cls}`}>{state.label}</span>}
+      </div>
       <ErrorNotice error={q.error} />
       {!panel ? (
         q.isPending && <p className="text-sm text-label">Memuat…</p>
       ) : (
         <div className="flex flex-col gap-4">
-          {canConfirm(role) ? (
-            <MonitorSection caseId={caseId} panel={panel} disabled={closed} />
-          ) : (
-            <SessionLine panel={panel} />
-          )}
+          {canConfirm(role) ? <MonitorSection caseId={caseId} panel={panel} disabled={false} /> : <SessionLine panel={panel} />}
 
           {running ? (
-            <div className="rounded-lg border border-green-text/30 bg-green-bg/40 p-3">
-              <p className="text-sm font-semibold text-green-text" role="status">
-                Sedang merekam · sisa {minutesLeft(running, now)} menit
-              </p>
-              <p className="text-xs text-label">
-                Mulai {formatTime(running.started_at)} oleh {running.starter.full_name} ({ROLE[running.started_role]}) · selesai {formatTime(running.planned_end_at)} · {running.points_recorded} titik · {running.gap_intervals} celah
-              </p>
+            <div className="border-t border-soft-line pt-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <p role="status" className="text-sm text-label">
+                  <span className="text-3xl font-semibold text-text tabular-nums">{minutesLeft(running, now)}</span> menit lagi
+                  <span className="sr-only">, sedang merekam</span>
+                </p>
+                <p className="text-sm text-label">Selesai {formatTime(running.planned_end_at)}</p>
+              </div>
               <progress
-                className="mt-2 h-2 w-full accent-primary"
+                className="mt-2 h-2 w-full appearance-none overflow-hidden rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-soft-line [&::-webkit-progress-value]:bg-primary"
                 aria-label="Progres perekaman"
                 max={running.duration_minutes * 60_000}
                 value={Math.min(running.duration_minutes * 60_000, now - Date.parse(running.started_at))}
               />
+              <p className="mt-2 text-xs text-label">
+                Dimulai {formatTime(running.started_at)} oleh {running.starter.full_name} ({ROLE[running.started_role]}). {running.points_recorded} titik terekam, {running.gap_intervals} celah.
+              </p>
               {recorder && (
                 <div className="mt-3">
                   {stopping ? (
@@ -225,14 +248,36 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
               )}
             </div>
           ) : (
-            recorder && panel.session && <StartForm caseId={caseId} panel={panel} />
+            recorder &&
+            panel.session && (
+              <div className="border-t border-soft-line pt-4">
+                <StartForm caseId={caseId} panel={panel} />
+              </div>
+            )
           )}
-          {!recorder && role === 'DOCTOR' && !closed && (
-            <p className="text-xs text-label">Terima penugasan untuk dapat memulai atau menghentikan perekaman.</p>
-          )}
+          {last && <LastRecording r={last} />}
+          {!recorder && role === 'DOCTOR' && <p className="text-xs text-label">Terima penugasan untuk dapat memulai atau menghentikan perekaman.</p>}
         </div>
       )}
     </section>
+  )
+}
+
+const STATE = {
+  running: { label: 'Merekam', cls: 'bg-green-bg text-green-text' },
+  ready: { label: 'Siap merekam', cls: 'bg-chip text-primary' },
+  idle: { label: 'Belum ada monitor', cls: 'bg-slate-bg text-slate-text' },
+}
+
+/** Spec "Selesai atau dihentikan": the newest finished recording, one line. */
+function LastRecording({ r }: { r: Recording }) {
+  const stopped = r.status === 'STOPPED'
+  return (
+    <p className="border-t border-soft-line pt-3 text-xs text-label">
+      <span className="font-semibold text-body">{stopped ? 'Terakhir dihentikan' : 'Terakhir selesai'}</span> {formatTime(r.started_at)} sampai {formatTime(r.ended_at ?? r.planned_end_at)} (rencana{' '}
+      {r.duration_minutes} menit), {r.points_recorded} titik, {r.gap_intervals} celah. Dimulai {r.starter.full_name}
+      {stopped && r.stopper ? `, dihentikan ${r.stopper.full_name}${r.stop_reason ? `: ${r.stop_reason}` : ''}` : ''}.
+    </p>
   )
 }
 

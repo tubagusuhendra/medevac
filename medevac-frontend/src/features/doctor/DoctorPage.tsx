@@ -136,7 +136,7 @@ function VitalSnapshot({ detail: d }: { detail: CaseDetail }) {
   const v = d.vital ?? {}
   return (
     <div className="flex flex-col gap-4">
-      <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
+      {d.operational_status !== 'CLOSED' && <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} />}
       <LivePatientMonitor caseId={d.id} />
       <VitalChart caseId={d.id} openedAt={d.created_at} />
       <KvCard

@@ -172,7 +172,8 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     current = { ...current, doctor: doc('ASSIGNED') } as CaseDetail
     routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [running], monitors: [], config })
     await openVitals()
-    expect(await screen.findByText(/Sedang merekam · sisa 30 menit/)).toBeInTheDocument()
+    expect(await screen.findByText('Merekam')).toBeInTheDocument()
+    expect(screen.getByText((_, el) => el?.textContent === '30 menit lagi, sedang merekam')).toBeInTheDocument()
     expect(screen.getByText(/oleh \[Operator AC\] \(Alarm Center\)/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Hentikan' })).not.toBeInTheDocument()
     expect(screen.getByText('Terima penugasan untuk dapat memulai atau menghentikan perekaman.')).toBeInTheDocument()
@@ -203,6 +204,16 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     await userEvent.type(screen.getByLabelText('Alasan menghentikan (wajib)'), 'Pasien dipindah')
     await userEvent.click(confirmStop)
     await waitFor(() => expect(sent('POST', '/v1/vital-recordings/r1/stop').map((c) => c.body)).toEqual([{ reason: 'Pasien dipindah' }]))
+  })
+
+  it('shows the newest finished recording with who stopped it and why', async () => {
+    current = { ...current, doctor: doc('ACCEPTED') } as CaseDetail
+    const stopped = { ...running, id: 'r0', status: 'STOPPED', ended_at: new Date().toISOString(), stopper: { id: 'd1', full_name: 'Dr. Andi Pratama' }, stop_reason: 'Pasien dipindah' }
+    routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [stopped], monitors: [], config })
+    await openVitals()
+    expect(await screen.findByText('Terakhir dihentikan')).toBeInTheDocument()
+    expect(screen.getByText(/dihentikan Dr\. Andi Pratama: Pasien dipindah/)).toBeInTheDocument()
+    expect(screen.getByText('Siap merekam')).toBeInTheDocument()
   })
 
   it('without a confirmed monitor there is no start form', async () => {
