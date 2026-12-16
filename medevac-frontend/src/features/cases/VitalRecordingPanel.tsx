@@ -254,7 +254,9 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
   const [device, setDevice] = useState('')
   const done = () => qc.invalidateQueries({ queryKey: ['cases'] })
   const startSession = useMutation({
-    mutationFn: (deviceId: string) => unwrap(api.POST('/v1/cases/{case_id}/monitor-sessions', { params: { path: { case_id: caseId } }, body: { device_id: deviceId } })),
+    // `move` only after the user confirmed; otherwise the API refuses (MONITOR_IN_USE) instead of moving on a stale screen.
+    mutationFn: ({ deviceId, move }: { deviceId: string; move: boolean }) =>
+      unwrap(api.POST('/v1/cases/{case_id}/monitor-sessions', { params: { path: { case_id: caseId } }, body: { device_id: deviceId, move } })),
     onSuccess: () => pushToast('Monitor dikonfirmasi terpasang.'),
     onSettled: done,
   })
@@ -274,11 +276,13 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
       !m ||
       (await confirm({
         title: 'Pindahkan monitor ke kasus ini?',
-        message: `Monitor ${m.external_id} masih terpasang di ${where(m)}. Sesi di sana diakhiri; perekaman vital yang berjalan di sana ikut berhenti.`,
-        confirmLabel: 'Pindahkan',
-        danger: true,
+        message: m.recording_running
+          ? `Perekaman vital sedang berjalan di ${where(m)}. Yakin pindah monitor ${m.external_id}? Perekaman di sana dihentikan dan sesinya diakhiri.`
+          : `Monitor ${m.external_id} masih terpasang di ${where(m)}. Sesi di sana diakhiri.`,
+        confirmLabel: m.recording_running ? 'Hentikan rekam & pindahkan' : 'Pindahkan',
+        danger: m.recording_running,
       }))
-    if (ok) startSession.mutate(deviceId)
+    if (ok) startSession.mutate({ deviceId, move: m != null })
   }
 
   async function end(sessionId: string) {

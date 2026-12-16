@@ -125,17 +125,25 @@ def monitors_on_vessel(db: Session, vessel_id: uuid.UUID | None, now: datetime) 
     )
 
 
-def active_cases_of(db: Session, device_ids: list[uuid.UUID]) -> dict[uuid.UUID, Case]:
-    """Monitor -> case it is confirmed on now (active session), for the "terpasang di" banner."""
+def active_cases_of(db: Session, device_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[Case, bool]]:
+    """Monitor -> (case it is confirmed on now, recording running there), for the banner."""
     if not device_ids:
         return {}
+    running = (
+        select(VitalRecording.id)
+        .where(
+            VitalRecording.monitor_session_id == MonitorSession.id,
+            VitalRecording.status == "RUNNING",
+        )
+        .exists()
+    )
     rows = db.execute(
-        select(MonitorSession.device_id, Case)
+        select(MonitorSession.device_id, Case, running)
         .join(Encounter, Encounter.id == MonitorSession.encounter_id)
         .join(Case, Case.id == Encounter.case_id)
         .where(MonitorSession.device_id.in_(device_ids), MonitorSession.ended_at.is_(None))
     )
-    return {d: c for d, c in rows}
+    return {d: (c, r) for d, c, r in rows}
 
 
 # ---------------------------------------------------------------- monitor session (SM / AC)
@@ -143,32 +151,53 @@ def active_cases_of(db: Session, device_ids: list[uuid.UUID]) -> dict[uuid.UUID,
 MOVED_REASON = "Monitor dipindah ke kasus {case_no}"
 
 
+def _device_session(db: Session, device_id: uuid.UUID) -> tuple[MonitorSession, uuid.UUID] | None:
+    """Active session of a monitor and the case it is on."""
+    row = db.execute(
+        select(MonitorSession, Encounter.case_id)
+        .join(Encounter, Encounter.id == MonitorSession.encounter_id)
+        .where(MonitorSession.device_id == device_id, MonitorSession.ended_at.is_(None))
+        .execution_options(populate_existing=True)
+    ).first()
+    return (row[0], row[1]) if row else None
+
+
+def _lock_old_case(db: Session, p: Principal, case_id: uuid.UUID) -> None:
+    try:
+        visible_case(db, p, case_id, lock=True)
+    except AppError as e:  # outside the caller's scope: refuse, do not leak it
+        raise AppError(409, "MONITOR_IN_USE", "Monitor masih terpasang di kasus lain") from e
+
+
 def start_session(
-    db: Session, p: Principal, case_id: uuid.UUID, device_id: uuid.UUID, when: EventTime
-) -> MonitorSession:
-    """Confirm monitor on this patient. If the monitor is still active on another case, that
-    session ends first in the same transaction (moved; its running recording auto-stops, VR-08)."""
+    db: Session, p: Principal, case_id: uuid.UUID, device_id: uuid.UUID, when: EventTime,
+    *, move: bool = False,
+) -> MonitorSession:  # fmt: skip
+    """Confirm monitor on this patient. A monitor still active on another case is moved only with
+    `move` (user confirmed): that session ends in the same transaction, its running recording
+    auto-stops (VR-08). Without `move`: 409 MONITOR_IN_USE (a stale screen never moves silently).
+    Patient already on another monitor: 409 MONITOR_SESSION_ACTIVE before anything is ended."""
+    peek = _device_session(db, device_id)
+    other = peek[1] if peek and peek[1] != case_id else None
+    if other is not None and not move:
+        raise AppError(409, "MONITOR_IN_USE", "Monitor masih terpasang di kasus lain")
+    # Lock both cases in id order: two opposite moves at once wait instead of deadlocking.
+    if other is not None and other < case_id:
+        _lock_old_case(db, p, other)
     case = _open_case(db, p, case_id)
+    if other is not None and other > case_id:
+        _lock_old_case(db, p, other)
     if device_id not in {d.id for d in monitors_on_vessel(db, case.vessel_id, when.at)}:
         raise AppError(422, "VALIDATION_ERROR", "Monitor tidak terpasang di kapal kasus ini")
-    old = db.scalar(
-        select(MonitorSession).where(
-            MonitorSession.device_id == device_id, MonitorSession.ended_at.is_(None)
-        )
-    )
-    old_enc = db.get(Encounter, old.encounter_id) if old else None
-    if old is not None and old_enc is not None and old_enc.case_id != case.id:
-        # ponytail: locks new case then old case; two opposite moves at once may deadlock and
-        # PostgreSQL aborts one (user retries). Upgrade: lock both cases ordered by id.
-        try:
-            _end(db, p, old.id, MOVED_REASON.format(case_no=case.case_no), when, commit=False)
-        except AppError as e:
-            if e.status != 404:
-                raise
-            # old case outside caller's scope: refuse, do not leak it
-            raise AppError(
-                409, "MONITOR_SESSION_ACTIVE", "Monitor masih aktif di kasus lain"
-            ) from e
+    enc_now = encounter_of(db, case.id)
+    mine = active_session(db, enc_now.id) if enc_now else None
+    if mine is not None:  # same monitor again or another monitor: end that one first
+        raise AppError(409, "MONITOR_SESSION_ACTIVE", "Pasien sudah punya sesi monitor aktif")
+    now = _device_session(db, device_id)  # re-read under the locks
+    if now and now[1] != case_id:
+        if now[1] != other:  # moved again between the peek and the lock
+            raise AppError(409, "MONITOR_IN_USE", "Monitor baru saja berpindah; muat ulang")
+        _end(db, p, now[0].id, MOVED_REASON.format(case_no=case.case_no), when, commit=False)
     enc = _ensure_encounter(db, p, case)
     s = MonitorSession(encounter_id=enc.id, device_id=device_id, started_at=when.at,
                        time_source=when.source, confirmed_by=p.user.id)  # fmt: skip
@@ -177,7 +206,7 @@ def start_session(
             db.add(s)
     except IntegrityError as e:  # uq_monitor_sessions_active_device / _encounter
         raise AppError(
-            409, "MONITOR_SESSION_ACTIVE", "Pasien sudah punya sesi monitor aktif"
+            409, "MONITOR_SESSION_ACTIVE", "Monitor atau pasien sudah punya sesi monitor aktif"
         ) from e
     _event(db, p, case, "MONITOR_SESSION_STARTED", when, None,
            {"monitor_session_id": str(s.id), "device_id": str(device_id)})  # fmt: skip

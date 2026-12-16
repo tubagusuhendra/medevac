@@ -427,7 +427,7 @@ describe('patient monitor session (VITAL_RECORDING.md VR-01, VR-08)', () => {
     routes['POST /v1/cases/c1/monitor-sessions'] = () => ((s = session), ok(session, 201))
     open()
     await userEvent.click(await screen.findByRole('button', { name: 'Konfirmasi monitor terpasang pada pasien' }))
-    await waitFor(() => expect(sent('POST', '/v1/cases/c1/monitor-sessions').map((c) => c.body)).toEqual([{ device_id: 'm1' }]))
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/monitor-sessions').map((c) => c.body)).toEqual([{ device_id: 'm1', move: false }]))
     expect(await screen.findByRole('button', { name: 'Akhiri sesi monitor' })).toBeInTheDocument()
   })
 

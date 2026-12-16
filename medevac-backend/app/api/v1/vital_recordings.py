@@ -38,7 +38,7 @@ Recorder = Annotated[Principal, Depends(require_role("ALARM_CENTER", "DOCTOR"))]
 ERRORS: dict[int | str, dict[str, Any]] = {
     403: {"description": "FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan)"},
     404: {"description": "NOT_FOUND (kasus di luar cakupan juga 404)"},
-    409: {"description": "RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE"},
+    409: {"description": "RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE"},
     422: {"description": "MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED"},
 }
 
@@ -99,6 +99,7 @@ class PanelMonitorOut(MonitorOut):
     in_use: bool = Field(False, description="Monitor sedang dikonfirmasi pada sebuah kasus")
     active_case_id: Uuid | None = Field(None, description="null bila tidak dipakai/di luar cakupan")
     active_case_no: str | None = Field(None, examples=["MDV-2026-0001"])
+    recording_running: bool = Field(False, description="Perekaman vital berjalan di kasus itu")
 
 
 class VitalPanelOut(BaseModel):
@@ -114,6 +115,10 @@ class SessionIn(BaseModel):
     device_id: Uuid
     started_at: AwareDatetime | None = Field(None, description="null = sekarang (SYSTEM)")
     time_source: Literal["REPORTED", "ESTIMATED"] | None = None
+    move: bool = Field(
+        False,
+        description="true = user sudah konfirmasi pindah monitor yang masih aktif di kasus lain",
+    )
 
 
 class SessionEndIn(BaseModel):
@@ -134,10 +139,13 @@ class StopIn(BaseModel):
 QUICK_OPTIONS = (15, 30, 60, 120)  # VR-02 quick picks; filtered to the configured bounds
 
 
-def _panel_monitor(m: Any, case: Any, p: Principal) -> PanelMonitorOut:
+def _panel_monitor(m: Any, held: tuple[Any, bool] | None, p: Principal) -> PanelMonitorOut:
     """Which case holds the monitor. Case id/no only for readers who see that vessel (not doctors,
     who are scoped by assignment)."""
-    out = PanelMonitorOut.model_validate(m).model_copy(update={"in_use": case is not None})
+    case, running = held if held else (None, False)
+    out = PanelMonitorOut.model_validate(m).model_copy(
+        update={"in_use": case is not None, "recording_running": running}
+    )
     assert p.scope is not None
     if case is not None and p.scope.role_code != "DOCTOR" and p.can_see_vessel(case.vessel_id):
         out.active_case_id, out.active_case_no = case.id, case.case_no
@@ -183,7 +191,9 @@ def start_session(
 ) -> ApiResponse[MonitorSessionOut]:
     when = EventTime.resolve(body.started_at, body.time_source, "started_at")
     return ok(
-        MonitorSessionOut.model_validate(svc.start_session(db, p, case_id, body.device_id, when))
+        MonitorSessionOut.model_validate(
+            svc.start_session(db, p, case_id, body.device_id, when, move=body.move)
+        )
     )
 
 

@@ -72,10 +72,9 @@ def case_id(client: TestClient, alarm: H, vessel: uuid.UUID) -> str:
     return str(make_case(client, alarm, vessel, vessel_id=str(vessel), claim=True)["id"])
 
 
-def _session(client: TestClient, h: H, cid: str, device: uuid.UUID) -> Any:
-    return client.post(
-        f"/v1/cases/{cid}/monitor-sessions", json={"device_id": str(device)}, headers=h
-    )
+def _session(client: TestClient, h: H, cid: str, device: uuid.UUID, move: bool = False) -> Any:
+    body = {"device_id": str(device), **({"move": True} if move else {})}
+    return client.post(f"/v1/cases/{cid}/monitor-sessions", json=body, headers=h)
 
 
 def _start(client: TestClient, h: H, cid: str, minutes: int = 60, **extra: Any) -> Any:
@@ -156,9 +155,12 @@ def test_alarm_center_moves_active_monitor_to_another_case(
     other = make_case(client, alarm, vessel, vessel_id=str(vessel), claim=True)
     # Panel of the other case says where the monitor is in use (banner).
     m = _panel(client, alarm, other["id"])["monitors"][0]
-    assert m["in_use"] and m["active_case_id"] == case_id
+    assert m["in_use"] and m["active_case_id"] == case_id and m["recording_running"]
+    # Not confirmed by the user: refused, nothing ended.
+    assert err(_session(client, alarm, other["id"], monitor)) == (409, "MONITOR_IN_USE")
+    assert _panel(client, alarm, case_id)["session"] is not None
 
-    r = _session(client, alarm, other["id"], monitor)
+    r = _session(client, alarm, other["id"], monitor, move=True)
     assert r.status_code == 201, r.json()
     assert _panel(client, alarm, other["id"])["session"]["device"]["id"] == str(monitor)
     old = _panel(client, alarm, case_id)
@@ -168,6 +170,25 @@ def test_alarm_center_moves_active_monitor_to_another_case(
     events = client.get(f"/v1/cases/{case_id}/events", headers=alarm).json()["data"]
     ended = [e for e in events if e["event_type"] == "MONITOR_SESSION_ENDED"]
     assert ended and other["case_no"] in (ended[-1]["reason"] or "")
+
+
+def test_move_refused_when_patient_already_has_a_monitor(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, case_id: str, monitor: uuid.UUID
+) -> None:
+    """Patient B on monitor 2; moving monitor 1 onto B must not end A's session first."""
+    dev2 = db.execute(
+        text("INSERT INTO devices (vendor, model, type, external_id) "
+             "VALUES ('Contec', 'X', 'MONITOR', :x) RETURNING id"), {"x": uuid.uuid4().hex},
+    ).scalar_one()  # fmt: skip
+    db.execute(
+        text("INSERT INTO device_assignments (device_id, vessel_id, installed_at) "
+             "VALUES (:d, :v, now() - interval '1 day')"), {"d": dev2, "v": vessel},
+    )  # fmt: skip
+    b = make_case(client, alarm, vessel, vessel_id=str(vessel), claim=True)["id"]
+    assert _session(client, alarm, case_id, monitor).status_code == 201
+    assert _session(client, alarm, b, dev2).status_code == 201
+    assert err(_session(client, alarm, b, monitor, move=True)) == (409, "MONITOR_SESSION_ACTIVE")
+    assert _panel(client, alarm, case_id)["session"]["device"]["id"] == str(monitor)
 
 
 # ---------------------------------------------------------------- who may record
@@ -417,3 +438,73 @@ def test_two_users_pressing_start_at_once_leave_one_recording(engine: Engine) ->
                  "AND event_type = 'VITAL_RECORDING_STARTED'"), {"c": cid},
         ).scalar_one()  # fmt: skip
     assert n == 1 and ev == 1  # the loser wrote no event either
+
+
+def test_two_opposite_moves_at_once_do_not_deadlock(engine: Engine) -> None:
+    """A has monitor 1, B has monitor 2; one user moves 1 to B while another moves 2 to A.
+    Cases are locked in id order, so one waits for the other instead of a deadlock abort."""
+    with engine.begin() as c:
+        v = vessel_row(c)
+        ops = [scope_row(c, "ALARM_CENTER", v) for _ in range(2)]
+        devs, cases = [], []
+        for _ in range(2):
+            d = c.execute(
+                text("INSERT INTO devices (vendor, model, type, external_id) "
+                     "VALUES ('Contec', 'X', 'MONITOR', :x) RETURNING id"), {"x": uuid.uuid4().hex},
+            ).scalar_one()  # fmt: skip
+            c.execute(
+                text("INSERT INTO device_assignments (device_id, vessel_id, installed_at) "
+                     "VALUES (:d, :v, now() - interval '1 day')"), {"d": d, "v": v},
+            )  # fmt: skip
+            cid = c.execute(
+                text("INSERT INTO cases (vessel_id, operational_status, workflow, pic_user_id, "
+                     "created_by, submitted_at) VALUES (:v, 'ASSIGNED', 'ALARM_REVIEW', :u, :u, "
+                     "now()) RETURNING id"), {"v": v, "u": ops[0][0]},
+            ).scalar_one()  # fmt: skip
+            pid = c.execute(
+                text(
+                    "INSERT INTO patients (full_name, created_by) VALUES ('[P]', :u) RETURNING id"
+                ),
+                {"u": ops[0][0]},
+            ).scalar_one()
+            enc = c.execute(
+                text("INSERT INTO encounters (case_id, patient_id) VALUES (:c, :p) RETURNING id"),
+                {"c": cid, "p": pid},
+            ).scalar_one()
+            c.execute(
+                text("INSERT INTO monitor_sessions (encounter_id, device_id, started_at, "
+                     "time_source, confirmed_by) VALUES (:e, :d, now(), 'SYSTEM', :u)"),
+                {"e": enc, "d": d, "u": ops[0][0]},
+            )  # fmt: skip
+            devs.append(d)
+            cases.append(cid)
+
+    barrier = threading.Barrier(2)
+    results: list[str] = []
+
+    def go(op: tuple[uuid.UUID, uuid.UUID], target: uuid.UUID, dev: uuid.UUID) -> None:
+        with Session(engine) as s:
+            p = Principal(s.get_one(User, op[0]), uuid.uuid4(), s.get_one(UserRoleScope, op[1]))
+            when = vital_recording_service.EventTime(datetime.now().astimezone(), "SYSTEM")
+            barrier.wait()
+            try:
+                vital_recording_service.start_session(s, p, target, dev, when, move=True)
+                results.append("ok")
+            except AppError as e:
+                results.append(e.code)
+
+    jobs = [(ops[0], cases[1], devs[0]), (ops[1], cases[0], devs[1])]
+    threads = [threading.Thread(target=go, args=j) for j in jobs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    # Both target patients still had a monitor, so each move is refused cleanly (no deadlock
+    # error, nothing ended): the user ends one session first.
+    assert results == ["MONITOR_SESSION_ACTIVE", "MONITOR_SESSION_ACTIVE"]
+    with engine.connect() as c:
+        active = c.execute(
+            text("SELECT count(*) FROM monitor_sessions WHERE ended_at IS NULL "
+                 "AND device_id = ANY(:d)"), {"d": devs},
+        ).scalar_one()  # fmt: skip
+    assert active == 2
