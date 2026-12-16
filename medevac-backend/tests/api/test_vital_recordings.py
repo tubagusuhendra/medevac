@@ -72,9 +72,10 @@ def case_id(client: TestClient, alarm: H, vessel: uuid.UUID) -> str:
     return str(make_case(client, alarm, vessel, vessel_id=str(vessel), claim=True)["id"])
 
 
-def _session(client: TestClient, h: H, cid: str, device: uuid.UUID, move: bool = False) -> Any:
-    body = {"device_id": str(device), **({"move": True} if move else {})}
-    return client.post(f"/v1/cases/{cid}/monitor-sessions", json=body, headers=h)
+def _session(client: TestClient, h: H, cid: str, device: uuid.UUID) -> Any:
+    return client.post(
+        f"/v1/cases/{cid}/monitor-sessions", json={"device_id": str(device)}, headers=h
+    )
 
 
 def _start(client: TestClient, h: H, cid: str, minutes: int = 60, **extra: Any) -> Any:
@@ -125,8 +126,9 @@ def test_site_medic_confirms_monitor_creates_encounter_and_event(
         for e in client.get(f"/v1/cases/{case_id}/events", headers=alarm).json()["data"]
     ]
     assert "MONITOR_SESSION_STARTED" in events
-    # Second confirmation on the same patient (or same monitor elsewhere): 409, DB index backs it.
-    assert err(_session(client, medic, case_id, monitor)) == (409, "MONITOR_SESSION_ACTIVE")
+    # Confirming the same monitor again is harmless: same session back, no second event.
+    again = _session(client, medic, case_id, monitor)
+    assert again.status_code == 201 and again.json()["data"]["id"] == r.json()["data"]["id"]
 
 
 def test_monitor_must_be_on_the_case_vessel(
@@ -156,11 +158,8 @@ def test_alarm_center_moves_active_monitor_to_another_case(
     # Panel of the other case says where the monitor is in use (banner).
     m = _panel(client, alarm, other["id"])["monitors"][0]
     assert m["in_use"] and m["active_case_id"] == case_id and m["recording_running"]
-    # Not confirmed by the user: refused, nothing ended.
-    assert err(_session(client, alarm, other["id"], monitor)) == (409, "MONITOR_IN_USE")
-    assert _panel(client, alarm, case_id)["session"] is not None
-
-    r = _session(client, alarm, other["id"], monitor, move=True)
+    # No blocker: the system finds the old case and ends it there.
+    r = _session(client, alarm, other["id"], monitor)
     assert r.status_code == 201, r.json()
     assert _panel(client, alarm, other["id"])["session"]["device"]["id"] == str(monitor)
     old = _panel(client, alarm, case_id)
@@ -172,10 +171,10 @@ def test_alarm_center_moves_active_monitor_to_another_case(
     assert ended and other["case_no"] in (ended[-1]["reason"] or "")
 
 
-def test_move_refused_when_patient_already_has_a_monitor(
+def test_patient_on_another_monitor_gets_the_new_one(
     client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, case_id: str, monitor: uuid.UUID
 ) -> None:
-    """Patient B on monitor 2; moving monitor 1 onto B must not end A's session first."""
+    """B on monitor 2; AC puts monitor 1 (on A) onto B: A and B's old session both end."""
     dev2 = db.execute(
         text("INSERT INTO devices (vendor, model, type, external_id) "
              "VALUES ('Contec', 'X', 'MONITOR', :x) RETURNING id"), {"x": uuid.uuid4().hex},
@@ -187,8 +186,24 @@ def test_move_refused_when_patient_already_has_a_monitor(
     b = make_case(client, alarm, vessel, vessel_id=str(vessel), claim=True)["id"]
     assert _session(client, alarm, case_id, monitor).status_code == 201
     assert _session(client, alarm, b, dev2).status_code == 201
-    assert err(_session(client, alarm, b, monitor, move=True)) == (409, "MONITOR_SESSION_ACTIVE")
-    assert _panel(client, alarm, case_id)["session"]["device"]["id"] == str(monitor)
+    r = _session(client, alarm, b, monitor)
+    assert r.status_code == 201, r.json()
+    assert _panel(client, alarm, b)["session"]["device"]["id"] == str(monitor)
+    assert _panel(client, alarm, case_id)["session"] is None
+    free = next(m for m in _panel(client, alarm, b)["monitors"] if m["id"] == str(dev2))
+    assert free["in_use"] is False
+
+
+def test_monitor_left_on_a_closed_case_is_released(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, case_id: str, monitor: uuid.UUID
+) -> None:
+    assert _session(client, alarm, case_id, monitor).status_code == 201
+    db.execute(
+        text("UPDATE cases SET operational_status = 'CLOSED', workflow = 'CLOSED' WHERE id = :c"),
+        {"c": case_id},
+    )
+    other = make_case(client, alarm, vessel, vessel_id=str(vessel), claim=True)["id"]
+    assert _session(client, alarm, other, monitor).status_code == 201
 
 
 # ---------------------------------------------------------------- who may record
@@ -488,7 +503,7 @@ def test_two_opposite_moves_at_once_do_not_deadlock(engine: Engine) -> None:
             when = vital_recording_service.EventTime(datetime.now().astimezone(), "SYSTEM")
             barrier.wait()
             try:
-                vital_recording_service.start_session(s, p, target, dev, when, move=True)
+                vital_recording_service.start_session(s, p, target, dev, when)
                 results.append("ok")
             except AppError as e:
                 results.append(e.code)
@@ -499,12 +514,10 @@ def test_two_opposite_moves_at_once_do_not_deadlock(engine: Engine) -> None:
         t.start()
     for t in threads:
         t.join()
-    # Both target patients still had a monitor, so each move is refused cleanly (no deadlock
-    # error, nothing ended): the user ends one session first.
-    assert results == ["MONITOR_SESSION_ACTIVE", "MONITOR_SESSION_ACTIVE"]
+    assert results == ["ok", "ok"]  # one waited for the other, no deadlock abort
     with engine.connect() as c:
         active = c.execute(
             text("SELECT count(*) FROM monitor_sessions WHERE ended_at IS NULL "
                  "AND device_id = ANY(:d)"), {"d": devs},
         ).scalar_one()  # fmt: skip
-    assert active == 2
+    assert active == 2  # monitor 1 on B, monitor 2 on A

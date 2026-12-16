@@ -4993,12 +4993,6 @@ export interface components {
             started_at?: string | null;
             /** Time Source */
             time_source?: ("REPORTED" | "ESTIMATED") | null;
-            /**
-             * Move
-             * @description true = user sudah konfirmasi pindah monitor yang masih aktif di kasus lain
-             * @default false
-             */
-            move: boolean;
         };
         /** SessionOut */
         SessionOut: {
@@ -8484,7 +8478,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8538,7 +8532,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8592,7 +8586,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8646,7 +8640,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8700,7 +8694,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8790,7 +8784,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8842,7 +8836,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8896,7 +8890,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8950,7 +8944,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9006,7 +9000,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9061,7 +9055,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9117,7 +9111,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE */
+            /** @description RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE */
             409: {
                 headers: {
                     [name: string]: unknown;

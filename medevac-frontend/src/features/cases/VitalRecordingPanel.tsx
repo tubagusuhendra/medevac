@@ -13,6 +13,20 @@ type Panel = components['schemas']['VitalPanelOut']
 type Recording = components['schemas']['RecordingOut']
 type Monitor = components['schemas']['PanelMonitorOut']
 
+const where = (m: Monitor) => (m.active_case_no ? `kasus ${m.active_case_no}` : 'kasus lain')
+/** Monitors on the vessel that are confirmed on another case right now. */
+const inUseElsewhere = (panel: Panel | undefined) => (panel?.monitors ?? []).filter((m) => m.in_use && m.id !== panel?.session?.device.id)
+
+/** "Monitor X sedang terpasang di kasus Y": confirming it here moves it (old session ends). */
+function InUseNotes({ monitors }: { monitors: Monitor[] }) {
+  return monitors.map((m) => (
+    <p key={m.id} role="status" className="mb-3 rounded-lg bg-chip px-3 py-2 text-sm text-primary">
+      Monitor <b>{m.external_id}</b> sedang terpasang di <b>{where(m)}</b>
+      {m.recording_running && ' · perekaman berjalan'}
+    </p>
+  ))
+}
+
 const POLL_MS = 7_000 // status, countdown and points change while the recording runs
 const LIVE_POLL_MS = 60_000 // while the SSE stream is up
 const card = 'rounded-[14px] border border-card-line bg-white p-4'
@@ -187,6 +201,7 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
         Perekaman vital
       </h3>
       <ErrorNotice error={q.error} />
+      {!panel?.session && <InUseNotes monitors={inUseElsewhere(panel)} />}
       {!panel ? (
         q.isPending && <p className="text-sm text-label">Memuat…</p>
       ) : (
@@ -241,10 +256,12 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
 
 /**
  * Site Medic / Alarm Center: confirm "monitor X is on this patient" and end the session (VR-01, VR-08).
- * A monitor still active on another case is moved: the API ends that session first. Banners: where each
- * monitor is in use, and while a recording runs (so the monitor is not removed).
+ * A monitor still active on another case is moved: the API finds that case and ends the session there
+ * (confirm only when a recording runs there). Banners: where each monitor is in use, and while a
+ * recording runs here (so the monitor is not removed).
  */
-export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disabled: boolean }) {
+/** `notes` false: the Perekaman vital panel next to it already shows where monitors are in use. */
+export function MonitorSessionCard({ caseId, disabled, notes = true }: { caseId: string; disabled: boolean; notes?: boolean }) {
   const qc = useQueryClient()
   const id = useId()
   const q = useVitalPanel(caseId)
@@ -254,9 +271,7 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
   const [device, setDevice] = useState('')
   const done = () => qc.invalidateQueries({ queryKey: ['cases'] })
   const startSession = useMutation({
-    // `move` only after the user confirmed; otherwise the API refuses (MONITOR_IN_USE) instead of moving on a stale screen.
-    mutationFn: ({ deviceId, move }: { deviceId: string; move: boolean }) =>
-      unwrap(api.POST('/v1/cases/{case_id}/monitor-sessions', { params: { path: { case_id: caseId } }, body: { device_id: deviceId, move } })),
+    mutationFn: (deviceId: string) => unwrap(api.POST('/v1/cases/{case_id}/monitor-sessions', { params: { path: { case_id: caseId } }, body: { device_id: deviceId } })),
     onSuccess: () => pushToast('Monitor dikonfirmasi terpasang.'),
     onSettled: done,
   })
@@ -267,22 +282,20 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
   })
   const monitors = panel?.monitors ?? []
   const chosen = device || (monitors.length === 1 ? monitors[0].id : '')
-  const where = (m: Monitor) => (m.active_case_no ? `kasus ${m.active_case_no}` : 'kasus lain')
-  const elsewhere = monitors.filter((m) => m.in_use && m.id !== panel?.session?.device.id)
+  const elsewhere = inUseElsewhere(panel)
 
   async function confirmStart(deviceId: string) {
     const m = elsewhere.find((x) => x.id === deviceId)
+    // The API releases the monitor from its old case by itself; ask only when that stops a recording.
     const ok =
-      !m ||
+      !m?.recording_running ||
       (await confirm({
-        title: 'Pindahkan monitor ke kasus ini?',
-        message: m.recording_running
-          ? `Perekaman vital sedang berjalan di ${where(m)}. Yakin pindah monitor ${m.external_id}? Perekaman di sana dihentikan dan sesinya diakhiri.`
-          : `Monitor ${m.external_id} masih terpasang di ${where(m)}. Sesi di sana diakhiri.`,
-        confirmLabel: m.recording_running ? 'Hentikan rekam & pindahkan' : 'Pindahkan',
-        danger: m.recording_running,
+        title: 'Perekaman sedang berlangsung',
+        message: `Perekaman vital sedang berjalan di ${where(m)}. Yakin pindah monitor ${m.external_id} ke kasus ini? Perekaman di sana dihentikan.`,
+        confirmLabel: 'Ya, pindahkan',
+        danger: true,
       }))
-    if (ok) startSession.mutate({ deviceId, move: m != null })
+    if (ok) startSession.mutate(deviceId)
   }
 
   async function end(sessionId: string) {
@@ -306,11 +319,7 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
           Perekaman vital berjalan · sisa {minutesLeft(running, now)} menit · jangan lepas monitor
         </p>
       )}
-      {elsewhere.map((m) => (
-        <p key={m.id} role="status" className="mb-3 rounded-lg bg-chip px-3 py-2 text-sm text-primary">
-          Monitor <b>{m.external_id}</b> sedang terpasang di <b>{where(m)}</b>
-        </p>
-      ))}
+      {notes && <InUseNotes monitors={elsewhere} />}
       {!panel ? (
         q.isPending && <p className="text-sm text-label">Memuat…</p>
       ) : panel.session ? (

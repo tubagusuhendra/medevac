@@ -184,11 +184,31 @@ describe('Alarm Center console (§6.3)', () => {
     expect(screen.queryByRole('tab', { name: 'Timeline' })).toBeNull()
     expect(screen.queryByRole('tab', { name: 'Executive View' })).toBeNull()
     await userEvent.click(await screen.findByRole('tab', { name: 'Assessment' }))
-    expect(await screen.findByText(/sedang terpasang di/)).toHaveTextContent('Monitor KPL-1-MON sedang terpasang di kasus MDV-9')
+    // One notice, inside Perekaman vital (not repeated in the Patient monitor card).
+    expect(await screen.findByText(/sedang terpasang di/)).toHaveTextContent('Monitor KPL-1-MON sedang terpasang di kasus MDV-9 · perekaman berjalan')
     await userEvent.click(screen.getByRole('button', { name: 'Konfirmasi monitor terpasang pada pasien' }))
     expect(await screen.findByText(/Perekaman vital sedang berjalan di kasus MDV-9/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Hentikan rekam & pindahkan' }))
-    await waitFor(() => expect(sent('POST', '/v1/cases/c1/monitor-sessions').map((c) => c.body)).toEqual([{ device_id: 'm1', move: true }]))
+    await userEvent.click(screen.getByRole('button', { name: 'Ya, pindahkan' }))
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/monitor-sessions').map((c) => c.body)).toEqual([{ device_id: 'm1' }]))
+  })
+
+  it('moves a monitor without a dialog when nothing is recording on the old case', async () => {
+    current = submitted({ operational_status: 'ASSIGNED', doctor: null })
+    routes['GET /v1/cases/c1/attachments'] = () => ok([])
+    routes['GET /v1/cases/c1/vital-panel'] = () =>
+      ok({
+        session: null,
+        recordings: [],
+        monitors: [{ id: 'm1', vendor: 'Contec', model: 'CMS8000', external_id: 'KPL-1-MON', in_use: true, active_case_id: 'c9', active_case_no: 'MDV-9', recording_running: false }],
+        config: { min_minutes: 5, max_minutes: 240, interval_seconds: 60, quick_options: [15] },
+      })
+    routes['POST /v1/cases/c1/monitor-sessions'] = () => ok({})
+    render(<App />)
+    await openCase()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Assessment' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Konfirmasi monitor terpasang pada pasien' }))
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/monitor-sessions').map((c) => c.body)).toEqual([{ device_id: 'm1' }]))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('escalate needs a doctor, then saves the review and sends ESCALATE with doctor_id', async () => {

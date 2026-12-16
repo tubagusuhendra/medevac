@@ -125,7 +125,7 @@ export function AssessmentView({ detail: d, vitals = true }: { detail: CaseDetai
     <div className="flex flex-col gap-4">
       {vitals && (
         <>
-          {session?.context?.role_code === 'ALARM_CENTER' && <MonitorSessionCard caseId={d.id} disabled={d.operational_status === 'CLOSED'} />}
+          {session?.context?.role_code === 'ALARM_CENTER' && <MonitorSessionCard caseId={d.id} disabled={d.operational_status === 'CLOSED'} notes={false} />}
           <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
           <LivePatientMonitor caseId={d.id} trend={false} />
         </>

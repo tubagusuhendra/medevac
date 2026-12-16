@@ -38,7 +38,7 @@ Recorder = Annotated[Principal, Depends(require_role("ALARM_CENTER", "DOCTOR"))]
 ERRORS: dict[int | str, dict[str, Any]] = {
     403: {"description": "FORBIDDEN_ROLE / NOT_ASSIGNED (dokter belum menerima penugasan)"},
     404: {"description": "NOT_FOUND (kasus di luar cakupan juga 404)"},
-    409: {"description": "RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE / MONITOR_IN_USE"},
+    409: {"description": "RECORDING_ACTIVE / MONITOR_SESSION_ACTIVE"},
     422: {"description": "MONITOR_SESSION_REQUIRED / DURATION_OUT_OF_RANGE / REASON_REQUIRED"},
 }
 
@@ -115,10 +115,6 @@ class SessionIn(BaseModel):
     device_id: Uuid
     started_at: AwareDatetime | None = Field(None, description="null = sekarang (SYSTEM)")
     time_source: Literal["REPORTED", "ESTIMATED"] | None = None
-    move: bool = Field(
-        False,
-        description="true = user sudah konfirmasi pindah monitor yang masih aktif di kasus lain",
-    )
 
 
 class SessionEndIn(BaseModel):
@@ -191,9 +187,7 @@ def start_session(
 ) -> ApiResponse[MonitorSessionOut]:
     when = EventTime.resolve(body.started_at, body.time_source, "started_at")
     return ok(
-        MonitorSessionOut.model_validate(
-            svc.start_session(db, p, case_id, body.device_id, when, move=body.move)
-        )
+        MonitorSessionOut.model_validate(svc.start_session(db, p, case_id, body.device_id, when))
     )
 
 
