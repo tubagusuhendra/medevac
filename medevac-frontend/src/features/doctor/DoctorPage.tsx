@@ -24,6 +24,8 @@ import { useMyCases, type MyCase } from './api'
 
 const TABS = ['Patient Summary', 'Assessment', 'Vital Sign & EKG', 'Riwayat', 'Telemedicine', 'Clinical Decision', 'Medical Work Log'] as const
 type Tab = (typeof TABS)[number]
+// ponytail: Telemedicine (video session) hidden until it exists; remove from this list to show again.
+const VISIBLE_TABS = TABS.filter((t) => t !== 'Telemedicine')
 
 const card = 'rounded-[14px] border border-card-line bg-white p-4'
 const btn = 'h-10 rounded-lg border px-4 text-sm font-semibold disabled:opacity-50'
@@ -321,7 +323,7 @@ export function DoctorPage() {
               }
             />
             <div role="tablist" aria-label="Workspace dokter" className="flex gap-1 overflow-x-auto border-b border-soft-line">
-              {TABS.map((t) => (
+              {VISIBLE_TABS.map((t) => (
                 <button
                   key={t}
                   type="button"

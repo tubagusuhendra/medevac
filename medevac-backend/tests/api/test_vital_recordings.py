@@ -140,10 +140,34 @@ def test_monitor_must_be_on_the_case_vessel(
     assert err(_session(client, medic, case_id, other)) == (422, "VALIDATION_ERROR")
 
 
-def test_only_site_medic_confirms_monitor(
-    client: TestClient, alarm: H, case_id: str, monitor: uuid.UUID
+def test_other_roles_cannot_confirm_monitor(
+    client: TestClient, db: Session, vessel: uuid.UUID, case_id: str, monitor: uuid.UUID
 ) -> None:
-    assert err(_session(client, alarm, case_id, monitor)) == (403, "FORBIDDEN_ROLE")
+    for role in ("PJ_KLINIK", "ADMIN", "VIEWER"):
+        h = auth(db, role, vessel)
+        assert err(_session(client, h, case_id, monitor)) == (403, "FORBIDDEN_ROLE")
+
+
+def test_alarm_center_moves_active_monitor_to_another_case(
+    client: TestClient, medic: H, alarm: H, vessel: uuid.UUID, case_id: str, monitor: uuid.UUID
+) -> None:
+    assert _session(client, medic, case_id, monitor).status_code == 201
+    rid = _start(client, alarm, case_id).json()["data"]["id"]
+    other = make_case(client, alarm, vessel, vessel_id=str(vessel), claim=True)
+    # Panel of the other case says where the monitor is in use (banner).
+    m = _panel(client, alarm, other["id"])["monitors"][0]
+    assert m["in_use"] and m["active_case_id"] == case_id
+
+    r = _session(client, alarm, other["id"], monitor)
+    assert r.status_code == 201, r.json()
+    assert _panel(client, alarm, other["id"])["session"]["device"]["id"] == str(monitor)
+    old = _panel(client, alarm, case_id)
+    assert old["session"] is None
+    rec = next(x for x in old["recordings"] if x["id"] == rid)
+    assert rec["status"] == "STOPPED"  # VR-08: recording stops with the moved session
+    events = client.get(f"/v1/cases/{case_id}/events", headers=alarm).json()["data"]
+    ended = [e for e in events if e["event_type"] == "MONITOR_SESSION_ENDED"]
+    assert ended and other["case_no"] in (ended[-1]["reason"] or "")
 
 
 # ---------------------------------------------------------------- who may record

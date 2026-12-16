@@ -11,6 +11,7 @@ import { useVitalsStream } from './useVitalsStream'
 
 type Panel = components['schemas']['VitalPanelOut']
 type Recording = components['schemas']['RecordingOut']
+type Monitor = components['schemas']['PanelMonitorOut']
 
 const POLL_MS = 7_000 // status, countdown and points change while the recording runs
 const LIVE_POLL_MS = 60_000 // while the SSE stream is up
@@ -167,8 +168,8 @@ function StopForm({ recording, onDone }: { recording: Recording; onDone: () => v
 
 /**
  * Perekaman vital (docs/specs/VITAL_RECORDING.md, Detail Kasus panel). Everyone with access sees the
- * status; Alarm Center and an accepted doctor see Mulai rekam / Hentikan. Site Medic confirms the
- * monitor on its own screen (MonitorSessionCard).
+ * status; Alarm Center and an accepted doctor see Mulai rekam / Hentikan. Site Medic or Alarm Center
+ * confirms the monitor (MonitorSessionCard).
  */
 export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: string; doctorStatus?: string | null; closed: boolean }) {
   const { session } = useAuth()
@@ -192,7 +193,7 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
         <div className="flex flex-col gap-4">
           {!panel.session ? (
             <p role="note" className="rounded-lg bg-amber-bg px-3 py-2 text-sm text-amber-text">
-              Monitor belum dikonfirmasi Site Medic. Perekaman bisa dimulai setelah Site Medic mengonfirmasi monitor terpasang pada pasien.
+              Monitor belum dikonfirmasi. Perekaman bisa dimulai setelah Site Medic atau Alarm Center mengonfirmasi monitor terpasang pada pasien.
             </p>
           ) : (
             <p className="text-sm">
@@ -239,8 +240,9 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
 }
 
 /**
- * Site Medic: confirm "monitor X is on this patient" and end the session (VR-01, VR-08). Banner while a
- * recording runs, so the monitor is not removed.
+ * Site Medic / Alarm Center: confirm "monitor X is on this patient" and end the session (VR-01, VR-08).
+ * A monitor still active on another case is moved: the API ends that session first. Banners: where each
+ * monitor is in use, and while a recording runs (so the monitor is not removed).
  */
 export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disabled: boolean }) {
   const qc = useQueryClient()
@@ -263,6 +265,21 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
   })
   const monitors = panel?.monitors ?? []
   const chosen = device || (monitors.length === 1 ? monitors[0].id : '')
+  const where = (m: Monitor) => (m.active_case_no ? `kasus ${m.active_case_no}` : 'kasus lain')
+  const elsewhere = monitors.filter((m) => m.in_use && m.id !== panel?.session?.device.id)
+
+  async function confirmStart(deviceId: string) {
+    const m = elsewhere.find((x) => x.id === deviceId)
+    const ok =
+      !m ||
+      (await confirm({
+        title: 'Pindahkan monitor ke kasus ini?',
+        message: `Monitor ${m.external_id} masih terpasang di ${where(m)}. Sesi di sana diakhiri; perekaman vital yang berjalan di sana ikut berhenti.`,
+        confirmLabel: 'Pindahkan',
+        danger: true,
+      }))
+    if (ok) startSession.mutate(deviceId)
+  }
 
   async function end(sessionId: string) {
     const ok = await confirm({
@@ -285,6 +302,11 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
           Perekaman vital berjalan · sisa {minutesLeft(running, now)} menit · jangan lepas monitor
         </p>
       )}
+      {elsewhere.map((m) => (
+        <p key={m.id} role="status" className="mb-3 rounded-lg bg-chip px-3 py-2 text-sm text-primary">
+          Monitor <b>{m.external_id}</b> sedang terpasang di <b>{where(m)}</b>
+        </p>
+      ))}
       {!panel ? (
         q.isPending && <p className="text-sm text-label">Memuat…</p>
       ) : panel.session ? (
@@ -307,7 +329,7 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault()
-            if (chosen) startSession.mutate(chosen)
+            if (chosen) void confirmStart(chosen)
           }}
         >
           <label htmlFor={`${id}-dev`} className="text-sm font-semibold">
@@ -317,7 +339,7 @@ export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disab
             <option value="">Pilih monitor…</option>
             {monitors.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.external_id} ({m.vendor} {m.model})
+                {m.external_id} ({m.vendor} {m.model}){m.in_use ? ` · terpasang di ${where(m)}` : ''}
               </option>
             ))}
           </select>

@@ -125,15 +125,50 @@ def monitors_on_vessel(db: Session, vessel_id: uuid.UUID | None, now: datetime) 
     )
 
 
-# ---------------------------------------------------------------- monitor session (Site Medic)
+def active_cases_of(db: Session, device_ids: list[uuid.UUID]) -> dict[uuid.UUID, Case]:
+    """Monitor -> case it is confirmed on now (active session), for the "terpasang di" banner."""
+    if not device_ids:
+        return {}
+    rows = db.execute(
+        select(MonitorSession.device_id, Case)
+        .join(Encounter, Encounter.id == MonitorSession.encounter_id)
+        .join(Case, Case.id == Encounter.case_id)
+        .where(MonitorSession.device_id.in_(device_ids), MonitorSession.ended_at.is_(None))
+    )
+    return {d: c for d, c in rows}
+
+
+# ---------------------------------------------------------------- monitor session (SM / AC)
+
+MOVED_REASON = "Monitor dipindah ke kasus {case_no}"
 
 
 def start_session(
     db: Session, p: Principal, case_id: uuid.UUID, device_id: uuid.UUID, when: EventTime
 ) -> MonitorSession:
+    """Confirm monitor on this patient. If the monitor is still active on another case, that
+    session ends first in the same transaction (moved; its running recording auto-stops, VR-08)."""
     case = _open_case(db, p, case_id)
     if device_id not in {d.id for d in monitors_on_vessel(db, case.vessel_id, when.at)}:
         raise AppError(422, "VALIDATION_ERROR", "Monitor tidak terpasang di kapal kasus ini")
+    old = db.scalar(
+        select(MonitorSession).where(
+            MonitorSession.device_id == device_id, MonitorSession.ended_at.is_(None)
+        )
+    )
+    old_enc = db.get(Encounter, old.encounter_id) if old else None
+    if old is not None and old_enc is not None and old_enc.case_id != case.id:
+        # ponytail: locks new case then old case; two opposite moves at once may deadlock and
+        # PostgreSQL aborts one (user retries). Upgrade: lock both cases ordered by id.
+        try:
+            _end(db, p, old.id, MOVED_REASON.format(case_no=case.case_no), when, commit=False)
+        except AppError as e:
+            if e.status != 404:
+                raise
+            # old case outside caller's scope: refuse, do not leak it
+            raise AppError(
+                409, "MONITOR_SESSION_ACTIVE", "Monitor masih aktif di kasus lain"
+            ) from e
     enc = _ensure_encounter(db, p, case)
     s = MonitorSession(encounter_id=enc.id, device_id=device_id, started_at=when.at,
                        time_source=when.source, confirmed_by=p.user.id)  # fmt: skip
@@ -142,7 +177,7 @@ def start_session(
             db.add(s)
     except IntegrityError as e:  # uq_monitor_sessions_active_device / _encounter
         raise AppError(
-            409, "MONITOR_SESSION_ACTIVE", "Monitor atau pasien sudah punya sesi monitor aktif"
+            409, "MONITOR_SESSION_ACTIVE", "Pasien sudah punya sesi monitor aktif"
         ) from e
     _event(db, p, case, "MONITOR_SESSION_STARTED", when, None,
            {"monitor_session_id": str(s.id), "device_id": str(device_id)})  # fmt: skip
@@ -155,6 +190,13 @@ def start_session(
 def end_session(
     db: Session, p: Principal, session_id: uuid.UUID, reason: str | None, when: EventTime
 ) -> MonitorSession:
+    return _end(db, p, session_id, reason, when, commit=True)
+
+
+def _end(
+    db: Session, p: Principal, session_id: uuid.UUID, reason: str | None, when: EventTime,
+    *, commit: bool,
+) -> MonitorSession:  # fmt: skip
     probe = db.get(MonitorSession, session_id)
     enc = db.get(Encounter, probe.encounter_id) if probe else None
     if probe is None or enc is None:
@@ -177,7 +219,8 @@ def end_session(
     )
     _audit(db, p, "MONITOR_SESSION_ENDED", "monitor_session", s.id, case)
     _outbox(db, "monitor_session.ended", "monitor_session", s.id, case)
-    db.commit()
+    if commit:
+        db.commit()
     return s
 
 

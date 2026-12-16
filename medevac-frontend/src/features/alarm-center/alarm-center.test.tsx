@@ -168,6 +168,28 @@ describe('Alarm Center console (§6.3)', () => {
     expect(await screen.findByText('Durasi harus 5–240 menit')).toBeInTheDocument() // API error shown
   })
 
+  it('Alarm Center moves a monitor active on another case, after a banner and a confirm', async () => {
+    current = submitted({ operational_status: 'ASSIGNED', doctor: null })
+    routes['GET /v1/cases/c1/attachments'] = () => ok([])
+    routes['GET /v1/cases/c1/vital-panel'] = () =>
+      ok({
+        session: null,
+        recordings: [],
+        monitors: [{ id: 'm1', vendor: 'Contec', model: 'CMS8000', external_id: 'KPL-1-MON', in_use: true, active_case_id: 'c9', active_case_no: 'MDV-9' }],
+        config: { min_minutes: 5, max_minutes: 240, interval_seconds: 60, quick_options: [15] },
+      })
+    routes['POST /v1/cases/c1/monitor-sessions'] = () => ok({})
+    render(<App />)
+    await openCase()
+    expect(screen.queryByRole('tab', { name: 'Timeline' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Executive View' })).toBeNull()
+    await userEvent.click(await screen.findByRole('tab', { name: 'Assessment' }))
+    expect(await screen.findByText(/sedang terpasang di/)).toHaveTextContent('Monitor KPL-1-MON sedang terpasang di kasus MDV-9')
+    await userEvent.click(screen.getByRole('button', { name: 'Konfirmasi monitor terpasang pada pasien' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Pindahkan' }))
+    await waitFor(() => expect(sent('POST', '/v1/cases/c1/monitor-sessions').map((c) => c.body)).toEqual([{ device_id: 'm1' }]))
+  })
+
   it('escalate needs a doctor, then saves the review and sends ESCALATE with doctor_id', async () => {
     current = submitted({ operational_status: 'ASSIGNED' })
     render(<App />)

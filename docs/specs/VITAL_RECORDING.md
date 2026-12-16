@@ -80,7 +80,7 @@ Estimasi PDF (22 hari) tidak memasukkan G-1, G-2(b), G-3, dan worker (C-8).
 
 | Kode | Aturan |
 | --- | --- |
-| VR-01 | Perekaman hanya bisa dimulai bila ada sesi monitor aktif yang sudah dikonfirmasi Site Medic untuk pasien kasus ini (monitor dan pasien terverifikasi). |
+| VR-01 | Perekaman hanya bisa dimulai bila ada sesi monitor aktif yang sudah dikonfirmasi Site Medic atau Alarm Center untuk pasien kasus ini (monitor dan pasien terverifikasi). |
 | VR-02 | User wajib mengisi durasi dalam menit sebelum Mulai rekam. Pilihan cepat 15, 30, 60, 120 menit, atau isian bebas. Batas min/maks di konfigurasi (usulan 5–240 menit). |
 | VR-03 | Waktu mulai = waktu server saat permintaan diterima; waktu selesai rencana = mulai + durasi. |
 | VR-04 | Selama perekaman, sistem menyalin hasil ukur monitor ke `observations` pada interval tetap (usulan 1 menit, diatur PJ Klinik). Setiap salinan mencatat sumber `DEVICE`, waktu ukur, satuan, ID perekaman, dan perangkat. |
@@ -294,8 +294,8 @@ erDiagram
 
 | Method dan path | Siapa | Request | Respons dan error |
 | --- | --- | --- | --- |
-| `POST /v1/encounters/{id}/monitor-sessions` | Site Medic | `device_id`, `started_at` | 201; 409 bila monitor atau pasien sudah punya sesi aktif |
-| `POST /v1/monitor-sessions/{id}/end` | Site Medic | `ended_at`, `reason` | 200; ikut menghentikan perekaman berjalan (VR-08) |
+| `POST /v1/cases/{id}/monitor-sessions` | Site Medic, Alarm Center | `device_id`, `started_at` | 201; monitor yang masih aktif di kasus lain dipindah (sesi lama diakhiri, alasan "Monitor dipindah ke kasus …", perekaman di sana berhenti, VR-08); 409 bila pasien sudah punya sesi aktif atau kasus lama di luar cakupan |
+| `POST /v1/monitor-sessions/{id}/end` | Site Medic, Alarm Center | `ended_at`, `reason` | 200; ikut menghentikan perekaman berjalan (VR-08) |
 | `POST /v1/encounters/{id}/vital-recordings` | Dokter (penugasan aktif), Alarm Center | `duration_minutes`, `note` | 201 dengan `id`, `planned_end_at`, `interval_seconds`; 403 role; 409 ada perekaman aktif; 422 tanpa sesi monitor atau durasi di luar batas |
 | `POST /v1/vital-recordings/{id}/stop` | Dokter, Alarm Center | `reason` | 200; 422 tanpa alasan atau status bukan RUNNING |
 | `GET /v1/encounters/{id}/vital-recordings` | Role klinis dan Alarm Center | — | Daftar perekaman dengan status dan ringkasan |

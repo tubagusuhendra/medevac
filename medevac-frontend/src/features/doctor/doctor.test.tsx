@@ -209,7 +209,7 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     current = { ...current, doctor: doc('ACCEPTED') } as CaseDetail
     routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: null, recordings: [], monitors: [], config })
     await openVitals()
-    expect(await screen.findByText(/Monitor belum dikonfirmasi Site Medic/)).toBeInTheDocument()
+    expect(await screen.findByText(/Monitor belum dikonfirmasi\./)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mulai rekam' })).not.toBeInTheDocument()
   })
 
@@ -251,7 +251,7 @@ describe('Perekaman vital (VITAL_RECORDING.md K-7)', () => {
     routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: null, recordings: [], monitors: [], config })
     routes['GET /v1/cases/c1/monitor-feed'] = () => ok({ state: 'NO_DATA', stale_after_seconds: 300, session_id: null, session_started_at: null, monitors: [] })
     await openVitals()
-    expect(await screen.findByText(/Monitor belum dikonfirmasi Site Medic/)).toBeInTheDocument()
+    expect(await screen.findByText(/Monitor belum dikonfirmasi\./)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Monitor (langsung)' })).not.toBeInTheDocument()
   })
 })
