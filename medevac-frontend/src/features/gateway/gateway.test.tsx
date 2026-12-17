@@ -84,7 +84,7 @@ describe('integrasi perangkat (GATEWAY_CONTEC.md A3, A6)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'VSL-003' }))
     const sw = await screen.findByRole('switch', { name: /CMS-7Q2281/ })
     expect(screen.queryByRole('switch', { name: /CMS-OTHER/ })).not.toBeInTheDocument()
-    expect(within(screen.getByRole('navigation', { name: 'Integrasi perangkat' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['Kapal & monitor', 'Kode parameter', 'Tinjauan data perangkat'])
+    expect(within(screen.getByRole('navigation', { name: 'Integrasi perangkat' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['Kapal & monitor', 'Kode parameter', 'Log kiriman monitor'])
     await userEvent.click(sw)
     await waitFor(() => expect(calls.find((c) => c.path === '/v1/gateway/devices/d1')?.body).toEqual({ status: 'ACTIVE', max_msg_per_min: 120 }))
     await waitFor(() => expect(screen.getByRole('switch', { name: /CMS-7Q2281/ })).toBeChecked())

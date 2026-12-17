@@ -11,7 +11,9 @@ import { useVitalsStream } from './useVitalsStream'
 
 type Panel = components['schemas']['VitalPanelOut']
 type Recording = components['schemas']['RecordingOut']
+type Monitor = components['schemas']['PanelMonitorOut']
 
+const caseLabel = (m: Monitor) => (m.active_case_no ? `kasus ${m.active_case_no}` : 'kasus lain')
 const POLL_MS = 7_000 // status, countdown and points change while the recording runs
 const LIVE_POLL_MS = 60_000 // while the SSE stream is up
 const card = 'rounded-[14px] border border-card-line bg-white p-4'
@@ -87,39 +89,56 @@ function StartForm({ caseId, panel }: { caseId: string; panel: Panel }) {
       }}
     >
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-semibold">Durasi (menit)</legend>
-        <div className="flex flex-wrap items-center gap-2">
-          {quick.map((q) => (
-            <button key={q} type="button" aria-pressed={n === q} onClick={() => setMinutes(String(q))} className={`h-10 min-w-12 rounded-lg border px-3 text-sm font-semibold ${n === q ? 'border-primary bg-chip text-primary' : 'border-input-line bg-white'}`}>
-              {q}
-            </button>
-          ))}
+        <legend className="mb-1 text-sm font-semibold">Durasi</legend>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex overflow-hidden rounded-lg border border-input-line">
+            {quick.map((q) => (
+              <button
+                key={q}
+                type="button"
+                aria-pressed={n === q}
+                onClick={() => setMinutes(String(q))}
+                className={`h-10 min-w-12 border-l border-input-line px-3 text-sm font-semibold tabular-nums first:border-l-0 ${n === q ? 'bg-primary text-white' : 'bg-white text-text hover:bg-chip/50'}`}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
           <label htmlFor={`${id}-min`} className="sr-only">
             Durasi bebas (menit)
           </label>
-          <input
-            id={`${id}-min`}
-            type="number"
-            inputMode="numeric"
-            min={lo}
-            max={hi}
-            placeholder={`${lo}–${hi}`}
-            value={minutes}
-            onChange={(e) => setMinutes(e.target.value)}
-            aria-describedby={`${id}-hint`}
-            className="h-10 w-28 rounded-lg border border-input-line px-3 text-sm"
-          />
+          <span className="flex items-center gap-2 text-sm text-label">
+            <input
+              id={`${id}-min`}
+              type="number"
+              inputMode="numeric"
+              min={lo}
+              max={hi}
+              placeholder={`${lo}–${hi}`}
+              value={minutes}
+              onChange={(e) => setMinutes(e.target.value)}
+              aria-describedby={`${id}-hint`}
+              className="h-10 w-24 rounded-lg border border-input-line px-3 text-sm tabular-nums text-text"
+            />
+            menit
+          </span>
         </div>
         <p id={`${id}-hint`} className="text-xs text-label">
           {lo}–{hi} menit. Direkam tiap {every >= 60 ? `${every / 60} menit` : `${every} detik`}.
         </p>
       </fieldset>
-      <label className="flex flex-col gap-1 text-sm">
-        <span className="font-semibold">Catatan (opsional)</span>
-        <input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} className="h-10 rounded-lg border border-input-line px-3" />
-      </label>
-      <div>
-        <button type="submit" disabled={!valid || start.isPending} className={btnPrimary}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="flex flex-1 flex-col gap-1 text-sm">
+          <span className="font-semibold">Catatan (opsional)</span>
+          <input
+            value={note}
+            maxLength={500}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Misalnya: pantau setelah pemberian obat"
+            className="h-10 rounded-lg border border-input-line px-3"
+          />
+        </label>
+        <button type="submit" disabled={!valid || start.isPending} className={`${btnPrimary} shrink-0`}>
           Mulai rekam
         </button>
       </div>
@@ -167,10 +186,11 @@ function StopForm({ recording, onDone }: { recording: Recording; onDone: () => v
 
 /**
  * Perekaman vital (docs/specs/VITAL_RECORDING.md, Detail Kasus panel). Everyone with access sees the
- * status; Alarm Center and an accepted doctor see Mulai rekam / Hentikan. Site Medic confirms the
- * monitor on its own screen (MonitorSessionCard).
+ * status; Alarm Center and an accepted doctor see Mulai rekam / Hentikan. Alarm Center picks or moves
+ * the monitor right here (MonitorSection); Site Medic does it in MonitorSessionCard. Callers skip it
+ * on a closed case (nothing left to start, stop or confirm).
  */
-export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: string; doctorStatus?: string | null; closed: boolean }) {
+export function VitalRecordingPanel({ caseId, doctorStatus }: { caseId: string; doctorStatus?: string | null }) {
   const { session } = useAuth()
   const role = session?.context?.role_code
   const q = useVitalPanel(caseId)
@@ -178,42 +198,43 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
   const running = panel?.recordings.find((r) => r.status === 'RUNNING')
   const now = useNow(running != null)
   const [stopping, setStopping] = useState(false)
-  const recorder = canRecord(role, doctorStatus) && !closed
+  const recorder = canRecord(role, doctorStatus)
+  const last = panel?.recordings.find((r) => r.status !== 'RUNNING') // newest first (API)
+  const state = !panel ? null : running ? STATE.running : panel.session ? STATE.ready : STATE.idle
 
   return (
     <section className={card} aria-labelledby="vr-title">
-      <h3 id="vr-title" className="mb-3 font-semibold">
-        Perekaman vital
-      </h3>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h3 id="vr-title" className="font-semibold">
+          Perekaman vital
+        </h3>
+        {state && <span className={`rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${state.cls}`}>{state.label}</span>}
+      </div>
       <ErrorNotice error={q.error} />
       {!panel ? (
         q.isPending && <p className="text-sm text-label">Memuat…</p>
       ) : (
         <div className="flex flex-col gap-4">
-          {!panel.session ? (
-            <p role="note" className="rounded-lg bg-amber-bg px-3 py-2 text-sm text-amber-text">
-              Monitor belum dikonfirmasi Site Medic. Perekaman bisa dimulai setelah Site Medic mengonfirmasi monitor terpasang pada pasien.
-            </p>
-          ) : (
-            <p className="text-sm">
-              Monitor <b>{panel.session.device.external_id}</b> ({panel.session.device.vendor} {panel.session.device.model}) terpasang sejak {formatTime(panel.session.started_at)}, dikonfirmasi {panel.session.confirmer.full_name}.
-            </p>
-          )}
+          {canConfirm(role) ? <MonitorSection caseId={caseId} panel={panel} disabled={false} /> : <SessionLine panel={panel} />}
 
           {running ? (
-            <div className="rounded-lg border border-green-text/30 bg-green-bg/40 p-3">
-              <p className="text-sm font-semibold text-green-text" role="status">
-                Sedang merekam · sisa {minutesLeft(running, now)} menit
-              </p>
-              <p className="text-xs text-label">
-                Mulai {formatTime(running.started_at)} oleh {running.starter.full_name} ({ROLE[running.started_role]}) · selesai {formatTime(running.planned_end_at)} · {running.points_recorded} titik · {running.gap_intervals} celah
-              </p>
+            <div className="border-t border-soft-line pt-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <p role="status" className="text-sm text-label">
+                  <span className="text-3xl font-semibold text-text tabular-nums">{minutesLeft(running, now)}</span> menit lagi
+                  <span className="sr-only">, sedang merekam</span>
+                </p>
+                <p className="text-sm text-label">Selesai {formatTime(running.planned_end_at)}</p>
+              </div>
               <progress
-                className="mt-2 h-2 w-full accent-primary"
+                className="mt-2 h-2 w-full appearance-none overflow-hidden rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-soft-line [&::-webkit-progress-value]:bg-primary"
                 aria-label="Progres perekaman"
                 max={running.duration_minutes * 60_000}
                 value={Math.min(running.duration_minutes * 60_000, now - Date.parse(running.started_at))}
               />
+              <p className="mt-2 text-xs text-label">
+                Dimulai {formatTime(running.started_at)} oleh {running.starter.full_name} ({ROLE[running.started_role]}). {running.points_recorded} titik terekam, {running.gap_intervals} celah.
+              </p>
               {recorder && (
                 <div className="mt-3">
                   {stopping ? (
@@ -227,107 +248,185 @@ export function VitalRecordingPanel({ caseId, doctorStatus, closed }: { caseId: 
               )}
             </div>
           ) : (
-            recorder && panel.session && <StartForm caseId={caseId} panel={panel} />
+            recorder &&
+            panel.session && (
+              <div className="border-t border-soft-line pt-4">
+                <StartForm caseId={caseId} panel={panel} />
+              </div>
+            )
           )}
-          {!recorder && role === 'DOCTOR' && !closed && (
-            <p className="text-xs text-label">Terima penugasan untuk dapat memulai atau menghentikan perekaman.</p>
-          )}
+          {last && <LastRecording r={last} />}
+          {!recorder && role === 'DOCTOR' && <p className="text-xs text-label">Terima penugasan untuk dapat memulai atau menghentikan perekaman.</p>}
         </div>
       )}
     </section>
   )
 }
 
+const STATE = {
+  running: { label: 'Merekam', cls: 'bg-green-bg text-green-text' },
+  ready: { label: 'Siap merekam', cls: 'bg-chip text-primary' },
+  idle: { label: 'Belum ada monitor', cls: 'bg-slate-bg text-slate-text' },
+}
+
+/** Spec "Selesai atau dihentikan": the newest finished recording, one line. */
+function LastRecording({ r }: { r: Recording }) {
+  const stopped = r.status === 'STOPPED'
+  return (
+    <p className="border-t border-soft-line pt-3 text-xs text-label">
+      <span className="font-semibold text-body">{stopped ? 'Terakhir dihentikan' : 'Terakhir selesai'}</span> {formatTime(r.started_at)} sampai {formatTime(r.ended_at ?? r.planned_end_at)} (rencana{' '}
+      {r.duration_minutes} menit), {r.points_recorded} titik, {r.gap_intervals} celah. Dimulai {r.starter.full_name}
+      {stopped && r.stopper ? `, dihentikan ${r.stopper.full_name}${r.stop_reason ? `: ${r.stop_reason}` : ''}` : ''}.
+    </p>
+  )
+}
+
+/** Who may put a monitor on the patient (API: SITE_MEDIC, ALARM_CENTER). */
+const canConfirm = (role: string | undefined) => role === 'ALARM_CENTER' || role === 'SITE_MEDIC'
+
+/** Read-only status for roles that cannot confirm a monitor. */
+function SessionLine({ panel }: { panel: Panel }) {
+  const s = panel.session
+  if (!s) return <p className="text-sm text-label">Belum ada monitor terpasang pada pasien ini. Perekaman bisa dimulai setelah monitor dikonfirmasi.</p>
+  return (
+    <p className="text-sm">
+      Monitor <b>{s.device.external_id}</b> ({s.device.vendor} {s.device.model}) terpasang sejak {formatTime(s.started_at)}, dikonfirmasi {s.confirmer.full_name}.
+    </p>
+  )
+}
+
 /**
- * Site Medic: confirm "monitor X is on this patient" and end the session (VR-01, VR-08). Banner while a
- * recording runs, so the monitor is not removed.
+ * Put a monitor on this patient, move it here, or take it off (VR-01, VR-08). Alarm Center and Site
+ * Medic choose freely: a monitor still on another case is listed with that case, and confirming it here
+ * makes the API end the session there (no need to open that case first). A dialog only when that
+ * stops a recording. No banners: each monitor's state sits on its own row.
  */
-export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disabled: boolean }) {
+function MonitorSection({ caseId, panel, disabled }: { caseId: string; panel: Panel; disabled: boolean }) {
   const qc = useQueryClient()
+  const id = useId()
+  const [picked, setPicked] = useState('')
+  const done = () => qc.invalidateQueries({ queryKey: ['cases'] })
+  const put = useMutation({
+    mutationFn: (deviceId: string) => unwrap(api.POST('/v1/cases/{case_id}/monitor-sessions', { params: { path: { case_id: caseId } }, body: { device_id: deviceId } })),
+    onSuccess: (s) => {
+      pushToast(`Monitor ${s.device.external_id} terpasang pada pasien ini.`)
+      setPicked('')
+    },
+    onSettled: done,
+  })
+  const takeOff = useMutation({
+    mutationFn: (sessionId: string) => unwrap(api.POST('/v1/monitor-sessions/{session_id}/end', { params: { path: { session_id: sessionId } }, body: {} })),
+    onSuccess: () => pushToast('Monitor dilepas dari pasien ini.'),
+    onSettled: done,
+  })
+  const session = panel.session
+  const recordingHere = panel.recordings.some((r) => r.status === 'RUNNING')
+  const others = panel.monitors.filter((m) => m.id !== session?.device.id)
+  const chosen = panel.monitors.find((m) => m.id === (picked || (others.length === 1 ? others[0].id : '')))
+  const moving = chosen?.in_use === true
+
+  async function submit() {
+    if (!chosen) return
+    const ok =
+      !chosen.recording_running ||
+      (await confirm({
+        title: 'Perekaman sedang berlangsung',
+        message: `Monitor ${chosen.external_id} sedang merekam di ${caseLabel(chosen)}. Yakin pindahkan ke pasien ini? Perekaman di sana dihentikan.`,
+        confirmLabel: 'Ya, pindahkan',
+        danger: true,
+      }))
+    if (ok) put.mutate(chosen.id)
+  }
+
+  async function remove(sessionId: string) {
+    const ok = await confirm({
+      title: 'Lepas monitor dari pasien ini?',
+      message: recordingHere ? 'Perekaman vital yang sedang berjalan ikut berhenti.' : 'Data monitor tidak lagi masuk ke kasus ini.',
+      confirmLabel: 'Lepas monitor',
+      danger: recordingHere,
+    })
+    if (ok) takeOff.mutate(sessionId)
+  }
+
+  if (panel.monitors.length === 0 && !session) {
+    return <p className="text-sm text-label">Belum ada monitor pasien di kapal ini. Admin menambahkannya di Integrasi perangkat.</p>
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {session && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-soft-line px-3 py-2.5">
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-ok-dot" />
+          <div className="min-w-0 flex-1 text-sm">
+            <p>
+              <b>{session.device.external_id}</b> terpasang pada pasien ini
+            </p>
+            <p className="text-xs text-label">
+              Sejak {formatTime(session.started_at)}, dikonfirmasi {session.confirmer.full_name}
+            </p>
+          </div>
+          {!disabled && (
+            <button type="button" onClick={() => void remove(session.id)} disabled={takeOff.isPending} className={`${btnGhost} h-9 shrink-0`}>
+              Lepas monitor
+            </button>
+          )}
+        </div>
+      )}
+      {!disabled && others.length > 0 && (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+        >
+          <fieldset className="flex flex-col gap-1">
+            <legend className="mb-1 text-sm font-semibold">{session ? 'Ganti dengan monitor lain' : 'Pilih monitor yang terpasang pada pasien'}</legend>
+            {others.map((m) => (
+              <label key={m.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-sm ${chosen?.id === m.id ? 'border-primary bg-chip/40' : 'border-soft-line'}`}>
+                <input type="radio" name={`${id}-dev`} value={m.id} checked={chosen?.id === m.id} onChange={() => setPicked(m.id)} className="accent-primary" />
+                <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="break-words">
+                    <b>{m.external_id}</b> <span className="text-label">{m.vendor} {m.model}</span>
+                  </span>
+                  <span className={`text-xs ${m.in_use ? 'font-semibold text-amber-text' : 'text-label'}`}>
+                    {m.in_use ? `Dipakai ${m.active_case_no ?? 'kasus lain'}${m.recording_running ? ' · sedang merekam' : ''}` : 'Tersedia'}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {moving && <p className="text-xs text-label">Sesi di {caseLabel(chosen)} diakhiri otomatis saat monitor dipindahkan.</p>}
+          <div>
+            <button type="submit" disabled={!chosen || put.isPending} className={btnPrimary}>
+              {moving ? 'Pindahkan ke pasien ini' : 'Pasang pada pasien ini'}
+            </button>
+          </div>
+        </form>
+      )}
+      <ErrorNotice error={put.error ?? takeOff.error} />
+    </div>
+  )
+}
+
+/** Site Medic card: the same monitor section, plus "do not remove" while a recording runs here. */
+export function MonitorSessionCard({ caseId, disabled }: { caseId: string; disabled: boolean }) {
   const id = useId()
   const q = useVitalPanel(caseId)
   const panel = q.data
   const running = panel?.recordings.find((r) => r.status === 'RUNNING')
   const now = useNow(running != null)
-  const [device, setDevice] = useState('')
-  const done = () => qc.invalidateQueries({ queryKey: ['cases'] })
-  const startSession = useMutation({
-    mutationFn: (deviceId: string) => unwrap(api.POST('/v1/cases/{case_id}/monitor-sessions', { params: { path: { case_id: caseId } }, body: { device_id: deviceId } })),
-    onSuccess: () => pushToast('Monitor dikonfirmasi terpasang.'),
-    onSettled: done,
-  })
-  const endSession = useMutation({
-    mutationFn: (sessionId: string) => unwrap(api.POST('/v1/monitor-sessions/{session_id}/end', { params: { path: { session_id: sessionId } }, body: {} })),
-    onSuccess: () => pushToast('Sesi monitor diakhiri.'),
-    onSettled: done,
-  })
-  const monitors = panel?.monitors ?? []
-  const chosen = device || (monitors.length === 1 ? monitors[0].id : '')
-
-  async function end(sessionId: string) {
-    const ok = await confirm({
-      title: 'Akhiri sesi monitor?',
-      message: running ? 'Perekaman vital yang sedang berjalan ikut berhenti.' : 'Monitor dianggap sudah dilepas dari pasien.',
-      confirmLabel: 'Akhiri sesi',
-      danger: running != null,
-    })
-    if (ok) endSession.mutate(sessionId)
-  }
-
   return (
     <section className={card} aria-labelledby={`${id}-title`}>
       <h3 id={`${id}-title`} className="mb-3 font-semibold">
         Patient monitor
       </h3>
-      <ErrorNotice error={q.error ?? startSession.error ?? endSession.error} />
+      <ErrorNotice error={q.error} />
       {running && (
-        <p role="status" className="mb-3 rounded-lg bg-amber-bg px-3 py-2 text-sm font-semibold text-amber-text">
-          Perekaman vital berjalan · sisa {minutesLeft(running, now)} menit · jangan lepas monitor
+        <p role="status" className="mb-3 text-sm font-semibold text-amber-text">
+          Perekaman vital berjalan, sisa {minutesLeft(running, now)} menit. Jangan lepas monitor.
         </p>
       )}
-      {!panel ? (
-        q.isPending && <p className="text-sm text-label">Memuat…</p>
-      ) : panel.session ? (
-        <div className="flex flex-col gap-3 text-sm">
-          <p>
-            Monitor <b>{panel.session.device.external_id}</b> terpasang sejak {formatTime(panel.session.started_at)}.
-          </p>
-          {!disabled && (
-            <div>
-              <button type="button" onClick={() => void end(panel.session!.id)} disabled={endSession.isPending} className={btnGhost}>
-                Akhiri sesi monitor
-              </button>
-            </div>
-          )}
-        </div>
-      ) : monitors.length === 0 ? (
-        <p className="text-sm text-label">Belum ada monitor pasien terpasang di kapal ini (Admin: Integrasi perangkat).</p>
-      ) : (
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (chosen) startSession.mutate(chosen)
-          }}
-        >
-          <label htmlFor={`${id}-dev`} className="text-sm font-semibold">
-            Monitor
-          </label>
-          <select id={`${id}-dev`} value={chosen} disabled={disabled} onChange={(e) => setDevice(e.target.value)} className="h-10 rounded-lg border border-input-line px-3 text-sm">
-            <option value="">Pilih monitor…</option>
-            {monitors.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.external_id} ({m.vendor} {m.model})
-              </option>
-            ))}
-          </select>
-          <div>
-            <button type="submit" disabled={disabled || !chosen || startSession.isPending} className={btnPrimary}>
-              Konfirmasi monitor terpasang pada pasien
-            </button>
-          </div>
-        </form>
-      )}
+      {panel ? <MonitorSection caseId={caseId} panel={panel} disabled={disabled} /> : q.isPending && <p className="text-sm text-label">Memuat…</p>}
     </section>
   )
 }

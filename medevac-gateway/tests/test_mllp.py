@@ -75,6 +75,12 @@ CONTEC = (
 )
 
 
+def test_unreadable_unit_is_empty() -> None:  # MON-27: Contec sends °C as `?`
+    raw = CONTEC.replace("OBX||NM|1^HR|2|80|16^bpm|", "OBX||NM|21^T1|2|36.5|13^?|")
+    m = parse(raw.replace("9^mV", "\ufffd"))
+    assert m is not None
+    assert [o.unit for o in m.obx][:2] == ["", ""]
+
 def test_parse_contec_capture() -> None:
     m = parse(CONTEC)
     assert m is not None and problem(m) is None
@@ -160,6 +166,26 @@ def test_ignore_device_offset_reads_wall_clock_as_vessel_time() -> None:
     )  # trusts +0800: 1 h early
     assert hl7_time(ts, wib, ignore_offset=True) == datetime(2026, 12, 13, 7, 19, 22, tzinfo=UTC)
 
+
+def test_contec_no_value_sentinel_is_dropped() -> None:
+    from types import SimpleNamespace as N
+
+    from gateway.listener import Registry, to_json
+    from gateway.store import Row
+
+    raw = (
+        "MSH|^~\\&|||||20261213141922+0800||ORU^R01^ORU_R01|CONTEC1-9999|P|2.4\r"
+        "OBR|||||||20261213141922\r"
+        "OBX||NM|24^NIBP_S|2|32767|3^mmHg|160\\S\\90||||F\r"  # after power-on: no NIBP yet
+        "OBX||NM|4^ST-1|2|327.67|9^mV|0.2\\S\\-0.2||||F\r"
+        "OBX||NM|26^NIBP_D|2|80|3^mmHg|90\\S\\50||||F\r"
+    )
+    row = Row(1, "2026-12-13T07:19:24+00:00", "1.2.3.4", "VSL-1", "CONTEC1", "x", raw, "0" * 64, 0)
+    cfg: Any = N(gateway_id="GW", ignore_device_offset=True)
+    codes = {"24": ("BP_SYS", "mmHg"), "26": ("BP_DIA", "mmHg")}
+    j = to_json(cfg, Registry({}, {"VSL-1": "Asia/Jakarta"}, {}, codes), row)
+    assert [(r["measure_code"], r["value"]) for r in j["readings"]] == [("BP_DIA", "80")]
+    assert j["unmapped_codes"] == []
 
 def test_waveform_obx_goes_to_waveforms_not_unmapped() -> None:
     from types import SimpleNamespace as N

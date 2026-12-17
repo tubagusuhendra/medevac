@@ -33,6 +33,16 @@ CREATE INDEX IF NOT EXISTS ix_messages_received ON messages (received_at);  -- r
 """
 
 
+# ORDER BY next_at keeps the query on the partial index ix_messages_due. With ORDER BY id SQLite
+# (no ANALYZE stats) scanned the whole archive: 13 s on 140k rows / 1 GB on server dev, holding the
+# lock, so ACKs waited and the monitor sent in 10-17 s bursts (live waveform 15-36 s behind).
+DUE_SQL = (
+    "SELECT id, received_at, sender_ip, vessel_code, device_external_id, source_event_id, raw,"
+    " sha256, attempts FROM messages"
+    " WHERE status = 'PENDING' AND next_at <= ? ORDER BY next_at, id LIMIT ?"
+)
+
+
 @dataclass(frozen=True)
 class Row:
     id: int
@@ -66,12 +76,7 @@ class Store:
 
     def due(self, now: float, limit: int) -> list[Row]:
         with self.lock:
-            rows = self.db.execute(
-                "SELECT id, received_at, sender_ip, vessel_code, device_external_id,"
-                " source_event_id, raw, sha256, attempts FROM messages"
-                " WHERE status = 'PENDING' AND next_at <= ? ORDER BY id LIMIT ?",
-                (now, limit),
-            ).fetchall()
+            rows = self.db.execute(DUE_SQL, (now, limit)).fetchall()
         return [Row(*r) for r in rows]
 
     def delivered(self, id_: int) -> None:

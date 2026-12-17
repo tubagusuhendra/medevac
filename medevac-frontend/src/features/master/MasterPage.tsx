@@ -5,6 +5,7 @@ import { RowMenu } from '../../components/RowMenu'
 import { ResizableAside } from '../../components/ResizableAside'
 import { listPanelLayout, onRowClick, selectedRow, LIST_MIN, SIDE_PANEL_WIDTH, sidePanel, sidePanelFrame } from '../../lib/listPanel'
 import { useMasterList, useMasterWrites } from './api'
+import { DataTransfer } from './DataTransfer'
 import { ResourceForm } from './ResourceForm'
 import { assets, facilities, operators, refCodes, vessels } from './resources'
 import { devices, shifts } from './people'
@@ -130,11 +131,12 @@ export function ResourceScreen<Row>({ def, title, intro, tabs }: { def: Resource
       <div className={`${listPanelLayout} min-w-0`}>
         <section aria-labelledby="master-title" className="min-w-0 flex-1 rounded-[14px] border border-card-line bg-white">
           <div className="flex flex-col gap-3 border-b border-soft-line px-5 py-4">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <h2 id="master-title" className="text-lg font-semibold">
                 {def.menu}
               </h2>
               <span className="mr-auto rounded-full bg-chip px-2 text-xs font-semibold text-primary">{rows.length}</span>
+              <DataTransfer menu={def.slug} title={def.menu} />
               {def.canCreate !== false && (
                 <button
                   type="button"

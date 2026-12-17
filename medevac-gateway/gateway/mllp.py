@@ -71,7 +71,9 @@ def parse(raw: str) -> Message | None:
 
     def unit(value: str) -> str:  # Contec sends OBX-6 as `16^bpm`: numeric id, then the text
         c = [x.strip() for x in value.split(cs)]
-        return c[1] if len(c) > 1 and c[0].isdigit() else c[0]
+        u = c[1] if len(c) > 1 and c[0].isdigit() else c[0]
+        # Contec sends °C as `?` (lost in its encoding): unreadable = no unit, mapping's unit used
+        return "" if u.strip("?\ufffd") == "" else u
 
     msh = fields(segs[0], 12)  # msh[n-1] = MSH-n, because MSH-1 is the separator itself
     obr = next((fields(s, 8) for s in segs if s.startswith("OBR" + fs)), [""] * 8)

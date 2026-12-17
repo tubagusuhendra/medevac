@@ -54,6 +54,8 @@ describe('SLA chips', () => {
     expect(slaText({ key: 'Review', minutesLeft: 15, done: false })).toBe('Review: 15m left')
     expect(slaText({ key: 'Response', minutesLeft: -7, done: false })).toBe('Response: Breached 7m')
     expect(slaText({ key: 'Handover', minutesLeft: -3, done: true })).toBe('Handover: Selesai')
+    expect(slaText({ key: 'Response', minutesLeft: -27439, done: false })).toBe('Response: Breached 457h 19m')
+    expect(slaText({ key: 'Review', minutesLeft: 60, done: false })).toBe('Review: 1h 0m left')
     render(<SlaChips items={[{ key: 'Response', minutesLeft: -7, done: false }, { key: 'Review', minutesLeft: 5, done: false }]} />)
     expect(screen.getByText('Response: Breached 7m')).toHaveClass('bg-red-bg')
     expect(screen.getByText('Review: 5m left')).toHaveClass('bg-sky-bg')

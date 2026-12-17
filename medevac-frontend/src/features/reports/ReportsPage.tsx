@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
-import { api, unwrap, unwrapPage, type Page } from '../../api/client'
+import { ApiError, api, unwrap, unwrapPage, type Page } from '../../api/client'
+import type { components } from '../../api/schema'
 import { DataTable } from '../../components/DataTable'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { PRIORITY, STATUS, type DisplayStatus, type Priority } from '../../components/tokens'
@@ -40,13 +41,16 @@ function useReportPages<T>(path: string, params: Record<string, string | undefin
 type Pages = { rows: unknown[]; total: number | undefined; hasNextPage: boolean; isFetchingNextPage: boolean; fetchNextPage: () => unknown }
 
 /** Section title with "shown of total" and the load-more button under the table. */
-function ReportSection({ title, q, data, children }: { title: string; q: string; data: Pages; children: ReactNode }) {
+function ReportSection({ title, q, data, onExport, children }: { title: string; q: string; data: Pages; onExport: () => void; children: ReactNode }) {
   return (
     <section className={card}>
       <h2 className="mb-3 flex items-center gap-2 font-semibold">
         {title}
         <span className="rounded-full bg-chip px-2 text-xs">{data.total ?? '…'}</span>
         {q && <span className="text-xs font-normal text-label">hasil cari "{q}"</span>}
+        <button type="button" onClick={onExport} aria-label={`Export Excel ${title}`} className={`${btn} ml-auto h-8 px-3 text-xs`}>
+          Excel
+        </button>
       </h2>
       {children}
       {data.hasNextPage && (
@@ -66,12 +70,31 @@ type RefRow = { case_no: string; patient_name: string | null; hospital: string |
 const card = 'rounded-[14px] border border-card-line bg-white p-4'
 const btn = 'h-10 rounded-lg border border-input-line bg-white px-4 text-sm font-semibold hover:border-primary'
 
-function exportReport(report: string, format: 'PDF' | 'EXCEL' | 'PRINT') {
-  void api.POST('/v1/reports/export', { body: { report: report as 'cases', format } })
-  if (format === 'PRINT' || format === 'PDF') window.print()
+function printReport(format: 'PDF' | 'PRINT') {
+  void api.POST('/v1/reports/export', { body: { report: 'cases', format } })
+  window.print()
 }
 
-/** `/reports` (HANDOFF §6.6): KPI + tables, filters, exports recorded as audit (RPT-01/09).
+type XlsxReport = 'summary' | 'cases' | 'evacuations' | 'referrals'
+
+/** RX-01: the server builds the file from the same filter + search (all rows) and audits it. */
+async function downloadXlsx(report: XlsxReport, query: Record<string, string | undefined>) {
+  const { data, error, response } = await api.GET('/v1/reports/export/{report}', {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- query values are the screen's own filter strings
+    params: { path: { report }, query: query as any },
+    parseAs: 'blob',
+  })
+  if (!response.ok || !data) {
+    const env = error as { error?: components['schemas']['ErrorBody']; request_id?: string } | undefined
+    throw new ApiError(response.status, env?.error, env?.request_id ?? response.headers.get('x-request-id') ?? '-')
+  }
+  const name = /filename\*=UTF-8''([^;]+)/.exec(response.headers.get('content-disposition') ?? '')?.[1]
+  const url = URL.createObjectURL(data as Blob)
+  Object.assign(document.createElement('a'), { href: url, download: decodeURIComponent(name ?? `${report}.xlsx`) }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** `/reports` (HANDOFF §6.6): KPI + tables, filters; Excel per table/KPI from the server (RX-01), PDF/Print = browser print.
  * shortcut: 8 of 14 KPI (no SLA Breach/Evacuations/averages) and no SLA Report table (RPT-05-07) —
  * those need per-stage timestamps `CaseReportRow` does not carry yet. Add when RPT-05..07 is built. */
 export function ReportsPage() {
@@ -87,6 +110,15 @@ export function ReportsPage() {
   const cases = useReportPages<CaseRow>('/v1/reports/cases', { ...tableParams, priority_code: priority || undefined })
   const evac = useReportPages<EvacRow>('/v1/reports/evacuations', tableParams)
   const refer = useReportPages<RefRow>('/v1/reports/referrals', tableParams)
+  const [exportError, setExportError] = useState<unknown>(null)
+  const [exporting, setExporting] = useState(false)
+  function exportXlsx(report: XlsxReport, query: Record<string, string | undefined>) {
+    setExporting(true)
+    setExportError(null)
+    downloadXlsx(report, query)
+      .catch(setExportError)
+      .finally(() => setExporting(false))
+  }
 
   const kpi: [string, number | undefined][] = [
     ['Total', summary.data?.total],
@@ -107,13 +139,13 @@ export function ReportsPage() {
           <p className="text-xs text-label">Reporting</p>
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={() => exportReport('cases', 'PDF')} className={btn}>
+          <button type="button" onClick={() => printReport('PDF')} className={btn}>
             Export PDF
           </button>
-          <button type="button" onClick={() => exportReport('cases', 'EXCEL')} className={btn}>
-            Export Excel
+          <button type="button" onClick={() => exportXlsx('summary', params)} disabled={exporting} className={btn}>
+            {exporting ? 'Menyiapkan…' : 'Export Excel KPI'}
           </button>
-          <button type="button" onClick={() => exportReport('cases', 'PRINT')} className={btn}>
+          <button type="button" onClick={() => printReport('PRINT')} className={btn}>
             Print
           </button>
         </div>
@@ -146,7 +178,7 @@ export function ReportsPage() {
           className="h-10 min-w-60 flex-1 rounded-lg border border-input-line bg-white px-3 text-sm"
         />
       </div>
-      <ErrorNotice error={summary.error ?? cases.error ?? evac.error ?? refer.error} />
+      <ErrorNotice error={exportError ?? summary.error ?? cases.error ?? evac.error ?? refer.error} />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {kpi.map(([k, v]) => (
@@ -157,7 +189,7 @@ export function ReportsPage() {
         ))}
       </div>
 
-      <ReportSection title="Case Report" q={q} data={cases}>
+      <ReportSection title="Case Report" q={q} data={cases} onExport={() => exportXlsx('cases', { ...tableParams, priority_code: priority || undefined })}>
         <DataTable
           caption="Case Report"
           rows={cases.rows}
@@ -181,7 +213,7 @@ export function ReportsPage() {
         />
       </ReportSection>
 
-      <ReportSection title="Evacuation Report" q={q} data={evac}>
+      <ReportSection title="Evacuation Report" q={q} data={evac} onExport={() => exportXlsx('evacuations', tableParams)}>
         <DataTable
           caption="Evacuation Report"
           rows={evac.rows}
@@ -198,7 +230,7 @@ export function ReportsPage() {
         />
       </ReportSection>
 
-      <ReportSection title="Hospital Referral" q={q} data={refer}>
+      <ReportSection title="Hospital Referral" q={q} data={refer} onExport={() => exportXlsx('referrals', tableParams)}>
         <DataTable
           caption="Hospital Referral"
           rows={refer.rows}

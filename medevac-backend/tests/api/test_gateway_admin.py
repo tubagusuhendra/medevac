@@ -1,4 +1,4 @@
-"""Admin "Integrasi perangkat" / "Tinjauan data perangkat" (GATEWAY_CONTEC.md A3, A4, A6) and the
+"""Admin "Integrasi perangkat" / "Log kiriman monitor" (GATEWAY_CONTEC.md A3, A4, A6) and the
 gateway rejection report, on real PostgreSQL. Synthetic data."""
 
 import uuid

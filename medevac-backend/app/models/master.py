@@ -3,9 +3,10 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import ForeignKey, text
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import Text
 
@@ -104,3 +105,18 @@ class TransportAsset(Base):
     updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
 
     operator: Mapped[AssetOperator] = relationship(lazy="joined")
+
+
+class DataImport(Base):
+    """Validated import waiting for "Terapkan" (DATA_EXPORT_IMPORT IE-12); deleted after use."""
+
+    __tablename__ = "data_imports"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    menu: Mapped[str]
+    file_sha256: Mapped[str]
+    fingerprint: Mapped[str]
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    expires_at: Mapped[datetime]

@@ -206,7 +206,7 @@ class Accepted(BaseModel):
     status: Literal["accepted"] = "accepted"
 
 
-@router.post("/rejections", summary="Gateway: laporan pesan yang ditolak (Tinjauan data perangkat)",
+@router.post("/rejections", summary="Gateway: laporan pesan yang ditolak (Log kiriman monitor)",
              responses=UNAUTH)  # fmt: skip
 def report_rejection(body: RejectionIn, db: DbDep) -> ApiResponse[Accepted]:
     admin_svc.add_rejection(db, body.gateway_id, body.reason, body.device_external_id,

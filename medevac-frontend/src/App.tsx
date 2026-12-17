@@ -5,6 +5,7 @@ import { ApiError } from './api/client'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { Toaster } from './components/Toaster'
 import { AuthProvider, useAuth } from './features/auth/AuthProvider'
+import { ChangePasswordPage } from './features/auth/ChangePasswordPage'
 import { ContextPage } from './features/auth/ContextPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { DoctorPage } from './features/doctor/DoctorPage'
@@ -37,9 +38,19 @@ function Guard({ stage, roles, children }: { stage: 'session' | 'context'; roles
     )
   }
   if (status === 'anonymous') return <Navigate to="/login" replace />
+  // IMP-12a: an imported account changes its default password before anything else (API returns 403 too).
+  if (session?.user.must_change_password) return <Navigate to="/change-password" replace />
   if (stage === 'context' && !session?.context) return <Navigate to="/select-context" replace />
   if (roles && !roles.includes(session?.context?.role_code ?? '')) return <Navigate to="/" replace />
   return children
+}
+
+/** Change-password screen: any signed-in user (it is also where a forced change lands). */
+function PasswordGuard() {
+  const { status } = useAuth()
+  if (status === 'loading') return null
+  if (status === 'anonymous') return <Navigate to="/login" replace />
+  return <ChangePasswordPage />
 }
 
 /** Each role lands on its workspace; roles without one (PJ Klinik) land on Roles (HANDOFF §6.1). */
@@ -59,6 +70,7 @@ export default function App() {
           <ConfirmDialog />
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/change-password" element={<PasswordGuard />} />
             <Route
               path="/select-context"
               element={

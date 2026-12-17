@@ -1,5 +1,5 @@
-"""Admin side of the Contec gateway (docs/specs/GATEWAY_CONTEC.md A3, A4, A6, "Tinjauan data
-perangkat"): vessel IPs, monitor status, code map, and a metadata-only review of what came in.
+"""Admin side of the Contec gateway (docs/specs/GATEWAY_CONTEC.md A3, A4, A6, "Log kiriman
+monitor"): vessel IPs, monitor status, code map, and a metadata-only review of what came in.
 One transaction per write with an audit row (rule 7). Admin never sees vital values (rule 3)."""
 
 import uuid
@@ -66,13 +66,8 @@ def list_vessels(db: Session) -> list[VesselRow]:
     return out
 
 
-def set_vessel(
-    db: Session, p: Principal, vessel_id: uuid.UUID, status: str, ips: list[str]
-) -> VesselRow:
-    """Register or update a vessel at the gateway; `ips` replaces the list (static public IPs)."""
-    vessel = db.get(Vessel, vessel_id)
-    if vessel is None:
-        raise AppError(404, "NOT_FOUND", "Kapal tidak ditemukan")
+def parse_ips(ips: list[str], status: str) -> list[IPv4Address | IPv6Address]:
+    """Static public IPs of a gateway vessel; raises VALIDATION_ERROR on the first bad one."""
     parsed: list[IPv4Address | IPv6Address] = []
     for i, raw in enumerate(ips):
         try:
@@ -87,6 +82,27 @@ def set_vessel(
         raise _invalid("ips", "IP ganda")
     if status == "ACTIVE" and not parsed:
         raise _invalid("ips", "Kapal aktif butuh minimal satu IP publik")
+    return parsed
+
+
+def set_vessel(
+    db: Session, p: Principal, vessel_id: uuid.UUID, status: str, ips: list[str]
+) -> VesselRow:
+    """Register or update a vessel at the gateway; `ips` replaces the list (static public IPs)."""
+    save_vessel(db, p, vessel_id, status, ips)
+    db.commit()
+    db.expire_all()
+    return next(r for r in list_vessels(db) if r.vessel.id == vessel_id)
+
+
+def save_vessel(
+    db: Session, p: Principal, vessel_id: uuid.UUID, status: str, ips: list[str]
+) -> None:
+    """set_vessel without the commit (also used by the master-data import)."""
+    vessel = db.get(Vessel, vessel_id)
+    if vessel is None:
+        raise AppError(404, "NOT_FOUND", "Kapal tidak ditemukan")
+    parsed = parse_ips(ips, status)
     db.execute(
         pg_insert(GatewayVessel).values(vessel_id=vessel_id, status=status, updated_by=p.user.id)
         .on_conflict_do_update(index_elements=["vessel_id"], set_={
@@ -107,9 +123,6 @@ def set_vessel(
         status=status,
         ips=[str(a) for a in parsed],
     )
-    db.commit()
-    db.expire_all()
-    return next(r for r in list_vessels(db) if r.vessel.id == vessel_id)
 
 
 # ---------------------------------------------------------------- monitors
@@ -123,6 +136,15 @@ def device_gateway(db: Session, device_ids: list[uuid.UUID]) -> dict[uuid.UUID, 
 def set_device(
     db: Session, p: Principal, device_id: uuid.UUID, status: str, max_per_min: int
 ) -> Device:
+    device = save_device(db, p, device_id, status, max_per_min)
+    db.commit()
+    return device
+
+
+def save_device(
+    db: Session, p: Principal, device_id: uuid.UUID, status: str, max_per_min: int
+) -> Device:
+    """set_device without the commit (also used by the master-data import)."""
     device = db.get(Device, device_id)
     if device is None:
         raise AppError(404, "NOT_FOUND", "Perangkat tidak ditemukan")
@@ -139,7 +161,6 @@ def set_device(
     _audit(
         db, p, "GATEWAY_DEVICE_SET", "device", device_id, status=status, max_msg_per_min=max_per_min
     )
-    db.commit()
     return device
 
 
@@ -157,6 +178,15 @@ def list_codes(db: Session) -> list[MeasureCodeMap]:
 def set_code(
     db: Session, p: Principal, source_code: str, measure_code: str, unit: str
 ) -> MeasureCodeMap:
+    save_code(db, p, source_code, measure_code, unit)
+    db.commit()
+    row = db.get(MeasureCodeMap, ("CONTEC_HL7", source_code), populate_existing=True)
+    assert row is not None
+    return row
+
+
+def save_code(db: Session, p: Principal, source_code: str, measure_code: str, unit: str) -> None:
+    """set_code without the commit (also used by the master-data import)."""
     known = db.scalar(
         select(RefCode.code).where(
             RefCode.code_group == "MEASURE", RefCode.code == measure_code, RefCode.active
@@ -191,10 +221,6 @@ def set_code(
         measure_code=measure_code,
         unit=unit,
     )
-    db.commit()
-    row = db.get(MeasureCodeMap, ("CONTEC_HL7", source_code), populate_existing=True)
-    assert row is not None
-    return row
 
 
 def delete_code(db: Session, p: Principal, source_code: str) -> None:

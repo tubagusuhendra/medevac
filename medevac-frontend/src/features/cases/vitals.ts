@@ -55,20 +55,3 @@ export const byCode = (values: (Reading & { measure_code: string })[]): Record<s
 /** "118/76" for NIBP, the single value otherwise; null when the first measure is missing. */
 export const display = (codes: string[], v: Record<string, Reading | undefined>): string | null =>
   v[codes[0]] ? codes.map((c) => v[c]?.value ?? '—').join('/') : null
-
-export type TrendPoint = { t: number; v: number }
-export type TrendBuffer = Record<string, TrendPoint[]>
-
-/** Appends readings newer than the last stored point of their measure (idempotent: a refetch of the same
- * feed adds nothing) and drops points older than `keepMs` before `now`. Mutates and returns `buf`. */
-export function addReadings(buf: TrendBuffer, values: { measure_code: string; value: string; measured_at: string }[], now: number, keepMs: number): TrendBuffer {
-  for (const r of values) {
-    const t = Date.parse(r.measured_at)
-    const v = Number(r.value)
-    if (!Number.isFinite(t) || !Number.isFinite(v)) continue
-    const a = (buf[r.measure_code] ??= [])
-    if (!a.length || t > a[a.length - 1].t) a.push({ t, v })
-  }
-  for (const k of Object.keys(buf)) buf[k] = buf[k].filter((p) => p.t >= now - keepMs)
-  return buf
-}

@@ -19,7 +19,7 @@ Modular monolith: satu API FastAPI, satu worker outbox, satu PostgreSQL 16, satu
 | --- | --- |
 | Runtime | Python 3.12, `uv` |
 | API | FastAPI + Pydantic v2 |
-| ORM / migrasi | SQLAlchemy 2 (sync) + psycopg 3 + Alembic |
+| ORM / migrasi | SQLAlchemy 2 (sync) + psycopg 3 + Alembic dan Hindari query N+1 |
 | Auth | PyJWT (RS256) + pwdlib[argon2] |
 | Validasi form klinis | `jsonschema` (Draft 2020-12) |
 | Worker | Proses Python, polling `outbox_events` dengan `FOR UPDATE SKIP LOCKED` |
@@ -211,6 +211,14 @@ def get_case(case_id: UUID, svc: CaseService = Depends()) -> ApiResponse[CaseOut
 | `RECORDING_ACTIVE` | 409 | Pasien sudah punya perekaman berjalan |
 | `MONITOR_SESSION_ACTIVE` | 409 | Monitor atau pasien sudah punya sesi monitor aktif |
 | `DEVICE_UNKNOWN` | 422 | Ingest: monitor tidak terdaftar atau tidak terpasang di kapal pada waktu ukur |
+| `IMPORT_INVALID_FILE` | 422 | Impor master: bukan .xlsx, makro, rumus, kolom tak dikenal, terlalu besar |
+| `IMPORT_WRONG_MENU` | 422 | File impor dari menu lain (`_manifest.menu`) |
+| `IMPORT_SCHEMA_VERSION` | 422 | Versi template tidak didukung |
+| `IMPORT_HAS_ERRORS` | 422 | Terapkan impor yang pratinjaunya masih error |
+| `IMPORT_EXPIRED` | 422 | Pratinjau impor lewat 30 menit |
+| `IMPORT_CONFLICT` | 409 | Master berubah sejak validasi impor |
+| `PASSWORD_CHANGE_REQUIRED` | 403 | Akun impor belum mengganti password awal |
+| `PASSWORD_REUSED` | 422 | Password baru = password lama atau password awal impor |
 | `INTERNAL_ERROR` | 500 | Error tak terduga |
 
 ---
@@ -435,6 +443,28 @@ Aturan:
 
 Belum dibuat: formulir klinis (alur persetujuan PJ Klinik), aturan SLA dan GPS (menunggu keputusan SOP), daftar sesi aktif per pengguna.
 
+### Export / import master (`app/api/v1/data_transfer.py`, `services/data_transfer.py`, P1.14)
+
+Spec: `docs/specs/DATA_EXPORT_IMPORT.md`. Admin saja. `{menu}` = slug layar: `ref-codes`, `vessels`,
+`referral-facilities`, `asset-operators`, `transport-assets`, `devices`, `users`, `duty-shifts`,
+`gateway-vessels` (kapal + monitor gateway), `measure-codes`.
+`GET /v1/admin/data/{menu}/export|template` (.xlsx), `POST .../imports` (multipart, pratinjau + `import_id`),
+`POST .../imports/{id}/apply`, `GET .../history`. Validasi = simpan sungguhan di savepoint lalu rollback
+(aturan dan constraint sama persis dengan terapkan). Pratinjau di tabel `data_imports` (migrasi `022`),
+dihapus setelah terapkan/kedaluwarsa. Ganti password sendiri: `POST /v1/auth/password`; `users.must_change_password`
+(migrasi `021`). Env: `IMPORT_DEFAULT_PASSWORD` (wajib, min. 12), opsional `IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS`.
+
+### Export laporan (`app/api/v1/reports.py`, `services/report_export.py`, P1.16)
+
+Spec: `docs/specs/DATA_EXPORT_IMPORT.md` §6 (RX-01..08). `GET /v1/reports/export/{report}` dengan `report` =
+`summary`, `cases`, `evacuations`, `referrals` dan query yang sama dengan tabel (`vessel_id`, `since`, `until`,
+`priority_code` hanya `cases`, `q`). Isi = semua baris filter (query dan redaksi sama dengan tabel JSON), sheet
+`_filter`, label UI, waktu WIB sebagai tanggal Excel, sel teks berawalan `=`/`+`/`-`/`@` tidak jadi formula.
+Viewer: kolom identitas tidak ada di file. Audit `EXPORT_REPORT` dicatat backend (filter, `search` ya/tidak tanpa
+teks cari, jumlah baris, SHA-256). Di atas `REPORT_EXPORT_MAX_ROWS` (opsional, default 50.000) → 422
+`EXPORT_TOO_LARGE`. PDF/Print tetap `window.print()` + `POST /v1/reports/export`.
+shortcut: file dibangun di memori (openpyxl biasa) — cukup untuk 50.000 baris; pakai `write_only` bila batas dinaikkan.
+
 ### Lampiran kasus (`app/api/v1/attachments.py`, P1.02)
 
 `GET/POST /cases/{id}/attachments`, `GET /cases/{id}/attachments/{att_id}/content` (file, bukan amplop), `DELETE /cases/{id}/attachments/{att_id}` (soft delete). File di MinIO/S3 (bucket privat, config `S3_*`), metadata + SHA-256 di `attachments` (migrasi `012`: `category`, `caption`, `event_at`). Jenis file dari isi (magic bytes). Admin dan Viewer tidak bisa membaca lampiran. Unggah = satu transaksi (baris + `case_events` + work log + audit + outbox); gagal di DB = objek dihapus. Unduhan diaudit. Panduan setup dan aturan lengkap: `docs/HOWTO_ATTACHMENTS.md`.
@@ -457,7 +487,7 @@ Gateway (project terpisah, tanpa DB, hanya `pydantic-settings`) menerima MLLP di
 
 API (`gateway_service.ingest`): dedup `(device_id, source_event_id)` → `duplicate: true`; penempatan alat pada **waktu ukur** harus di kapal pengirim (`DEVICE_VESSEL_MISMATCH`); simpan `ingest_events` + `monitor_readings` (`ingest_event_id`); balas sesi monitor aktif.
 
-Penyimpangan dari spec (disepakati 11 Des): kode status Inggris (`ACTIVE`/`INACTIVE`, `RECEIVED`, `UNKNOWN_DEVICE`); `BP_SYS`/`BP_DIA` dipertahankan (spec `NIBP_*`); zona waktu dan kapal saat ini dari `vessels`/`device_assignments`, bukan salinan; dedup per monitor; path tetap berbasis kasus; HTTP di network internal satu server. Admin (`/gateway`, `app/api/v1/gateway_admin.py`): IP publik kapal (satu IP satu kapal, bukan IP privat), monitor yang boleh mengirim + batas per menit, pemetaan kode Contec → `ref_codes MEASURE`, dan Tinjauan data perangkat (kiriman diterima: jumlah nilai, kode tak dikenal, selisih jam; penolakan `UNKNOWN_DEVICE`/`DEVICE_IP_MISMATCH` dari `POST /v1/ingest/rejections`, tanpa nilai vital). Semua perubahan diaudit. Assessment (`GET /cases/{id}/monitor-feed`, `POST /cases/{id}/import-monitor`, komponen `MonitorVitals`): keadaan `NO_DATA` / `UNLINKED` (pratinjau abu-abu, **hanya Site Medic**) / `LINKED` / `STALE` (> `MONITOR_STALE_AFTER_SECONDS`, default 300). "Simpan vital ke assessment" (Site Medic) menyalin nilai terbaru per parameter yang diukur sejak konfirmasi sesi (detik dibulatkan ke bawah: HL7 TS tanpa milidetik) ke `observations` (`source_type = DEVICE`, `monitor_reading_id`, `entered_by` = Site Medic), event `VITALS_IMPORTED`; unique parsial `(encounter_id, monitor_reading_id) WHERE recording_id IS NULL` mencegah simpan ganda (AS-03). Alarm Center dan dokter melihat nilai sesi terkonfirmasi langsung ("belum tersimpan"), tanpa tombol simpan. Pembaruan layar: SSE `GET /cases/{id}/vitals/stream` (akses sama dengan baca vital). Trigger `notify_vitals()` (migrasi `015`) mengirim `NOTIFY vitals` berisi id saja (`d:<device>` untuk `monitor_readings`, `c:<case>` untuk `observations`/`monitor_sessions`/`vital_recordings`) saat commit; endpoint `LISTEN` lalu mengirim event `vitals` (maks 1/detik, tanpa isi data; layar memuat ulang lewat endpoint biasa yang diaudit), keepalive tiap 15 detik, stream ditutup server tiap 5 menit agar token dan akses dicek ulang. Frontend (`useVitalsStream`, satu stream per kasus lewat client ter-generate karena `EventSource` tidak bisa mengirim header Authorization) menurunkan polling ke 60 detik saat stream hidup, kembali ke 7 detik saat putus. nginx tidak mem-buffer (`X-Accel-Buffering: no`). Satu koneksi PostgreSQL per stream terbuka (shortcut sampai puluhan penonton). Belum: proses ulang pesan monitor tak dikenal (mentah tetap di antrean gateway, status `UNKNOWN_DEVICE`).
+Penyimpangan dari spec (disepakati 11 Des): kode status Inggris (`ACTIVE`/`INACTIVE`, `RECEIVED`, `UNKNOWN_DEVICE`); `BP_SYS`/`BP_DIA` dipertahankan (spec `NIBP_*`); zona waktu dan kapal saat ini dari `vessels`/`device_assignments`, bukan salinan; dedup per monitor; path tetap berbasis kasus; HTTP di network internal satu server. Admin (`/gateway`, `app/api/v1/gateway_admin.py`): IP publik kapal (satu IP satu kapal, bukan IP privat), monitor yang boleh mengirim + batas per menit, pemetaan kode Contec → `ref_codes MEASURE`, dan Log kiriman monitor (kiriman diterima: jumlah nilai, kode tak dikenal, selisih jam; penolakan `UNKNOWN_DEVICE`/`DEVICE_IP_MISMATCH` dari `POST /v1/ingest/rejections`, tanpa nilai vital). Semua perubahan diaudit. Assessment (`GET /cases/{id}/monitor-feed`, `POST /cases/{id}/import-monitor`, komponen `MonitorVitals`): keadaan `NO_DATA` / `UNLINKED` (pratinjau abu-abu, **hanya Site Medic**) / `LINKED` / `STALE` (> `MONITOR_STALE_AFTER_SECONDS`, default 300). "Simpan vital ke assessment" (Site Medic) menyalin nilai terbaru per parameter yang diukur sejak konfirmasi sesi (detik dibulatkan ke bawah: HL7 TS tanpa milidetik) ke `observations` (`source_type = DEVICE`, `monitor_reading_id`, `entered_by` = Site Medic), event `VITALS_IMPORTED`; unique parsial `(encounter_id, monitor_reading_id) WHERE recording_id IS NULL` mencegah simpan ganda (AS-03). Alarm Center dan dokter melihat nilai sesi terkonfirmasi langsung ("belum tersimpan"), tanpa tombol simpan. Pembaruan layar: SSE `GET /cases/{id}/vitals/stream` (akses sama dengan baca vital). Trigger `notify_vitals()` (migrasi `015`) mengirim `NOTIFY vitals` berisi id saja (`d:<device>` untuk `monitor_readings`, `c:<case>` untuk `observations`/`monitor_sessions`/`vital_recordings`) saat commit; endpoint `LISTEN` lalu mengirim event `vitals` (maks 1/detik, tanpa isi data; layar memuat ulang lewat endpoint biasa yang diaudit), keepalive tiap 15 detik, stream ditutup server tiap 5 menit agar token dan akses dicek ulang. Frontend (`useVitalsStream`, satu stream per kasus lewat client ter-generate karena `EventSource` tidak bisa mengirim header Authorization) menurunkan polling ke 60 detik saat stream hidup, kembali ke 7 detik saat putus. nginx tidak mem-buffer (`X-Accel-Buffering: no`). Satu koneksi PostgreSQL per stream terbuka (shortcut sampai puluhan penonton). Belum: proses ulang pesan monitor tak dikenal (mentah tetap di antrean gateway, status `UNKNOWN_DEVICE`).
 
 **Data monitor dan job (VR-00, VR-06, migrasi `014`).** Gateway mengirim `POST /ingest/monitor-readings` (header `X-Api-Key`; server menyimpan hanya `GATEWAY_API_KEY_SHA256`) ke `monitor_readings` (staging, append-only, unik per alat + `source_event_id` + kode ukur). Worker `python -m app.worker` (`make worker`, service `worker` di compose, satu instance) tiap `VITAL_RECORDING_INTERVAL_SECONDS`: salin nilai terakhir per kode ukur per interval ke `observations` (`ON CONFLICT DO NOTHING` pada `(recording_id, measure_code, bucket_start)`), hitung `points_recorded`/`gap_intervals` (interval yang belum selesai tidak dihitung celah), tutup yang lewat `planned_end_at`, dan proses ulang perekaman yang berakhir < 30 menit lalu untuk kiriman terlambat. `observations` append-only (trigger). Simulator: `python simulate_monitor.py <external_id> --offline 3-5 --resend --late 30`.
 

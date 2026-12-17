@@ -426,20 +426,20 @@ describe('patient monitor session (VITAL_RECORDING.md VR-01, VR-08)', () => {
     routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session: s, recordings: [], monitors: [monitor], config })
     routes['POST /v1/cases/c1/monitor-sessions'] = () => ((s = session), ok(session, 201))
     open()
-    await userEvent.click(await screen.findByRole('button', { name: 'Konfirmasi monitor terpasang pada pasien' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Pasang pada pasien ini' }))
     await waitFor(() => expect(sent('POST', '/v1/cases/c1/monitor-sessions').map((c) => c.body)).toEqual([{ device_id: 'm1' }]))
-    expect(await screen.findByRole('button', { name: 'Akhiri sesi monitor' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Lepas monitor' })).toBeInTheDocument()
   })
 
   it('warns that ending the session stops the running recording', async () => {
     routes['GET /v1/cases/c1/vital-panel'] = () => ok({ session, recordings: [running], monitors: [monitor], config })
     routes['POST /v1/monitor-sessions/s1/end'] = () => ok({ ...session, ended_at: new Date().toISOString() })
     open()
-    expect(await screen.findByText(/Perekaman vital berjalan · sisa 34 menit · jangan lepas monitor/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Akhiri sesi monitor' }))
+    expect(await screen.findByText('Perekaman vital berjalan, sisa 34 menit. Jangan lepas monitor.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Lepas monitor' }))
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByText('Perekaman vital yang sedang berjalan ikut berhenti.')).toBeInTheDocument()
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Akhiri sesi' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lepas monitor' }))
     await waitFor(() => expect(sent('POST', '/v1/monitor-sessions/s1/end')).toHaveLength(1))
   })
 
@@ -468,7 +468,7 @@ describe('patient monitor session (VITAL_RECORDING.md VR-01, VR-08)', () => {
     expect(within(preview).getAllByText('Belum masuk rekam medis')).toHaveLength(2)
     expect(screen.queryByRole('button', { name: 'Simpan vital ke assessment' })).not.toBeInTheDocument()
     // state 3: confirmed
-    await userEvent.click(screen.getByRole('button', { name: 'Konfirmasi monitor terpasang pada pasien' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Pasang pada pasien ini' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Simpan vital ke assessment' }))
     await waitFor(() => expect(sent('POST', '/v1/cases/c1/import-monitor').map((c) => c.body)).toEqual([{ monitor_session_id: 's1', mode: 'LATEST_PER_MEASURE' }]))
     // state 4: saved value is marked, the button offers a new point in time

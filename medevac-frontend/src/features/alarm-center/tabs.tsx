@@ -27,7 +27,6 @@ import { formatTime } from '../cases/labels'
 import { WorkLogPanel } from '../cases/WorkLogPanel'
 import { Attachments } from '../cases/Attachments'
 import { HistoryTab } from '../cases/HistoryTab'
-import { VitalChart } from '../cases/VitalChart'
 import { LivePatientMonitor } from '../cases/LivePatientMonitor'
 import { VitalRecordingPanel } from '../cases/VitalRecordingPanel'
 import { useAuth } from '../auth/AuthProvider'
@@ -46,6 +45,9 @@ export const TABS = [
   'Executive View',
 ] as const
 export type Tab = (typeof TABS)[number]
+// ponytail: hidden until the content is ready; remove from this list to show again.
+const HIDDEN: readonly Tab[] = ['Timeline', 'Executive View']
+export const VISIBLE_TABS = TABS.filter((t) => !HIDDEN.includes(t))
 
 type Props = { detail: CaseDetail; state: CaseState; now: number }
 
@@ -123,9 +125,8 @@ export function AssessmentView({ detail: d, vitals = true }: { detail: CaseDetai
     <div className="flex flex-col gap-4">
       {vitals && (
         <>
-          <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} closed={d.operational_status === 'CLOSED'} />
+          {d.operational_status !== 'CLOSED' && <VitalRecordingPanel caseId={d.id} doctorStatus={d.doctor?.status} />}
           <LivePatientMonitor caseId={d.id} />
-          <VitalChart caseId={d.id} openedAt={d.created_at} />
         </>
       )}
       <Grid>
@@ -327,7 +328,7 @@ function Review({ detail: d, state: c }: Props) {
       <p className="mt-3 text-xs text-label">
         {c.status === 'New'
           ? 'Klik "Start review (claim)" untuk mengambil case sebelum review.'
-          : 'Pilih dokter di field Assigned Doctor sebelum Escalate. Serah terima RS ada di tab Evacuation. Telemedicine belum tersedia di versi ini.'}
+          : 'Pilih dokter di field Assigned Doctor sebelum Escalate. Serah terima RS ada di tab Evacuation.'}
       </p>
       <ErrorNotice error={update.error ?? act.error} />
     </section>

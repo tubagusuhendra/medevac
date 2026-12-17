@@ -23,6 +23,10 @@ if [ ! -f .env ]; then
   gw=$(openssl rand -hex 32)
   sed -i "s|^GATEWAY_API_KEY_SHA256=.*|GATEWAY_API_KEY_SHA256=$(printf %s "$gw" | sha256sum | cut -d' ' -f1)|" .env
   echo "gateway API key (store it in the monitor gateway, it is not saved here): ${gw}"
+  # Default password of users created by a master-data import; printed once, never stored elsewhere.
+  ip=$(openssl rand -base64 18 | tr -d '/+=')
+  sed -i "s|^IMPORT_DEFAULT_PASSWORD=.*|IMPORT_DEFAULT_PASSWORD=${ip}|" .env
+  echo "import default password (share it with new users out of band): ${ip}"
   chmod 600 .env
   echo "created .env  -> edit PUBLIC_URL and COOKIE_SECURE before the first start"
 else

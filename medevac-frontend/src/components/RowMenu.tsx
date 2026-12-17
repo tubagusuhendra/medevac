@@ -6,7 +6,8 @@ export type MenuItem = { label: string; onSelect: () => void; disabled?: boolean
  * Row actions "⋯" (list + panel pattern, TECHNICAL.md "Pola layar CRUD"). A disclosure button and a
  * list; Escape or a click elsewhere closes it. `name` labels the button for screen readers.
  */
-export function RowMenu({ name, items }: { name: string; items: MenuItem[] }) {
+/** `label`: a text button (e.g. "Import") instead of the small "⋯" row trigger. */
+export function RowMenu({ name, items, label }: { name: string; items: MenuItem[]; label?: string }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -28,12 +29,22 @@ export function RowMenu({ name, items }: { name: string; items: MenuItem[] }) {
         type="button"
         aria-haspopup="true"
         aria-expanded={open}
-        aria-label={`Aksi ${name}`}
-        title="Aksi"
+        aria-label={label ? undefined : `Aksi ${name}`}
+        title={label ? undefined : 'Aksi'}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-5 w-7 items-center justify-center rounded-md border border-line bg-gray-100 text-lg leading-none text-ink-soft shadow-sm hover:border-action hover:text-action aria-expanded:border-action aria-expanded:bg-info-bg aria-expanded:text-action"
+        className={
+          label
+            ? 'h-10 shrink-0 rounded-lg border border-input-line bg-white px-4 text-sm font-semibold hover:border-primary aria-expanded:border-primary'
+            : 'flex h-5 w-7 items-center justify-center rounded-md border border-line bg-gray-100 text-lg leading-none text-ink-soft shadow-sm hover:border-action hover:text-action aria-expanded:border-action aria-expanded:bg-info-bg aria-expanded:text-action'
+        }
       >
-        <span aria-hidden="true">⋯</span>
+        {label ? (
+          <>
+            {label} <span aria-hidden="true">▾</span>
+          </>
+        ) : (
+          <span aria-hidden="true">⋯</span>
+        )}
       </button>
       {open && (
         <ul role="menu" className="absolute right-0 z-20 mt-1 min-w-44 rounded-md border border-line-soft bg-white py-1 shadow-lg">

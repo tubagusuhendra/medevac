@@ -65,11 +65,32 @@ describe('Reports screen (§6.6)', () => {
     expect(within(row).getAllByText('—').length).toBeGreaterThan(0) // patient/hospital redacted
   })
 
-  it('export records an audit event via POST /v1/reports/export', async () => {
+  it('Print records an audit event; Excel downloads the server file with the active filter', async () => {
+    const urls: string[] = []
+    routes['GET /v1/reports/export/cases'] = (r) => {
+      urls.push(r.url)
+      return new Response('xlsx', { status: 200, headers: { 'content-disposition': "attachment; filename*=UTF-8''medevac-cases.xlsx" } })
+    }
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     render(<App />)
     await screen.findByRole('heading', { name: 'Laporan Medical Incident' })
-    await userEvent.click(screen.getByRole('button', { name: 'Export Excel' }))
-    await waitFor(() => expect(sent('POST', '/v1/reports/export')).toEqual([{ method: 'POST', path: '/v1/reports/export', body: { report: 'cases', format: 'EXCEL' } }]))
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }))
+    await waitFor(() => expect(sent('POST', '/v1/reports/export')).toEqual([{ method: 'POST', path: '/v1/reports/export', body: { report: 'cases', format: 'PRINT' } }]))
+    expect(print).toHaveBeenCalled()
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Prioritas' }), 'P1')
+    await userEvent.click(screen.getByRole('button', { name: 'Export Excel Case Report' }))
+    await waitFor(() => expect(urls).toHaveLength(1))
+    expect(new URL(urls[0]).searchParams.get('priority_code')).toBe('P1')
+    await waitFor(() => expect(click).toHaveBeenCalled())
+  })
+
+  it('Excel export error shows the request id', async () => {
+    routes['GET /v1/reports/export/evacuations'] = () => fail(422, 'EXPORT_TOO_LARGE', 'Lebih dari 50000 baris. Persempit periode atau filter.')
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Laporan Medical Incident' })
+    await userEvent.click(screen.getByRole('button', { name: 'Export Excel Evacuation Report' }))
+    expect(await screen.findByText(/Persempit periode/)).toBeInTheDocument()
   })
 
   it('tables show the server total, load more with the cursor, and search goes to the server', async () => {

@@ -1,13 +1,19 @@
 """Reports screen (HANDOFF §6.6, REQUIREMENTS §11): scope, Viewer redaction, export audit."""
 
+import hashlib
+import io
 import uuid
 from collections.abc import Iterator
+from datetime import datetime
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.db import get_db
 from app.main import create_app
 from app.models.access import AuditEvent
@@ -160,3 +166,71 @@ def test_viewer_report_search_matches_case_number_only(
     viewer = _auth(db, "VIEWER")
     assert client.get("/v1/reports/cases?q=Rahasia", headers=viewer).json()["meta"]["total"] == 0
     assert client.get("/v1/reports/cases?q=Rahasia", headers=alarm).json()["meta"]["total"] == 1
+
+
+def _patient(db: Session, case_id: str, name: str) -> None:
+    db.execute(
+        text(
+            "UPDATE cases SET patient = jsonb_build_object('name', CAST(:n AS text)) WHERE id = :c"
+        ),
+        {"n": name, "c": case_id},
+    )
+
+
+def _xlsx(r: Any) -> dict[str, list[tuple[Any, ...]]]:
+    wb = load_workbook(io.BytesIO(r.content))
+    return {ws.title: list(ws.iter_rows(values_only=True)) for ws in wb.worksheets}
+
+
+def test_export_xlsx_has_all_rows_labels_and_audit(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    made = [
+        _case(client, alarm, vessel, vessel_id=str(vessel), priority_code="P1") for _ in range(3)
+    ]
+    _patient(db, made[0]["id"], "=HYPERLINK(1)")
+    scoped = _auth(db, "ALARM_CENTER", vessel)
+    r = client.get("/v1/reports/export/cases?priority_code=P1", headers=scoped)
+    assert r.status_code == 200 and r.headers["cache-control"] == "private, no-store"
+    assert "medevac-cases-semua_semua-" in r.headers["content-disposition"]
+    sheets = _xlsx(r)
+    head, *rows = sheets["cases"]
+    assert head[:3] == ("Case #", "Patient", "NIP") and len(rows) == 3  # all rows, not one page
+    assert {row[6] for row in rows} == {"P1 Critical"} and {row[8] for row in rows} == {"New"}
+    assert isinstance(rows[0][12], datetime)  # Excel date, not text
+    assert dict(sheets["_filter"])["rows"] == "3"
+    wb = load_workbook(io.BytesIO(r.content))
+    cell = next(c for c in wb["cases"]["B"] if c.value == "=HYPERLINK(1)")
+    assert cell.data_type == "s" and cell.quotePrefix  # RX-06: text, never a formula
+    a = db.scalars(select(AuditEvent).where(AuditEvent.action == "EXPORT_REPORT")).all()[-1]
+    assert a.details["rows"] == 3 and a.details["format"] == "XLSX"
+    assert a.details["sha256"] == hashlib.sha256(r.content).hexdigest()
+
+
+def test_viewer_export_has_no_identity_columns(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID
+) -> None:
+    case = _case(client, alarm, vessel, vessel_id=str(vessel), claim=True)
+    client.patch(
+        f"/v1/cases/{case['id']}", json={"evacuation": {"hospital": "RS Uji"}}, headers=alarm
+    )
+    _patient(db, case["id"], "Sintetis")
+    viewer = _auth(db, "VIEWER")
+    for report, gone in (("cases", {"Patient", "NIP", "Assigned Doctor", "Hospital"}),
+                         ("referrals", {"Patient"})):  # fmt: skip
+        sheets = _xlsx(client.get(f"/v1/reports/export/{report}", headers=viewer))
+        head, *rows = sheets[report]
+        assert not gone & set(head) and rows
+        assert "Sintetis" not in str(sheets)
+
+
+def test_export_too_large_and_roles(
+    client: TestClient, db: Session, alarm: H, vessel: uuid.UUID, monkeypatch: Any
+) -> None:
+    for _ in range(2):
+        _case(client, alarm, vessel, vessel_id=str(vessel))
+    monkeypatch.setattr(settings, "report_export_max_rows", 1)
+    r = client.get("/v1/reports/export/cases", headers=alarm)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "EXPORT_TOO_LARGE"
+    assert client.get("/v1/reports/export/summary", headers=alarm).status_code == 200
+    assert client.get("/v1/reports/export/cases", headers=_auth(db, "ADMIN")).status_code == 403

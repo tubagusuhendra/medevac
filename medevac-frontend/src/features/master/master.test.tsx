@@ -54,7 +54,8 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (req: Request) => {
       const url = new URL(req.url)
-      const text = req.method === 'GET' ? '' : await req.clone().text()
+      const isJson = req.headers.get('content-type')?.includes('json')
+      const text = req.method === 'GET' || !isJson ? '' : await req.clone().text()
       const body = text ? (JSON.parse(text) as Record<string, unknown>) : null
       calls.push({ method: req.method, path: url.pathname, search: url.search, body })
       const generic = url.pathname.replace(/\/v1\/(referral-facilities|vessels)\/[^/]+/, '/v1/$1/:id').replace(/\/contacts\/[^/]+$/, '/contacts/:cid')
@@ -366,3 +367,71 @@ describe('users, role and vessel (ADM-05)', () => {
     expect(sent('POST', '/v1/users/u9/scopes')[0].body).toMatchObject({ role_code: 'ALARM_CENTER', vessel_id: null })
   })
 })
+
+describe('export / import', () => {
+  const report = (over: Record<string, unknown> = {}) => ({
+    sheet: 'referral_facilities',
+    new: 1,
+    changed: 1,
+    same: 3,
+    errors: [],
+    changes: [
+      { row: 2, key: 'RS-NEW', action: 'NEW', fields: {} },
+      { row: 3, key: 'RS-BPN-001', action: 'CHANGED', fields: { name: ['RS [A]', 'RS [A2]'] } },
+    ],
+    ...over,
+  })
+  const preview = (over: Record<string, unknown> = {}) => ({
+    import_id: 'i1', menu: 'referral-facilities', expires_at: '2026-12-14T08:00:00Z', has_errors: false, sheets: [report()], new_users: [], ...over,
+  })
+  const upload = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Unggah file…' }))
+    const file = new File(['x'], 'rs.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+    await userEvent.upload(screen.getByLabelText('File impor RS rujukan'), file)
+  }
+
+  it('uploads as multipart, shows old -> new, applies after confirmation and reloads the list', async () => {
+    routes['POST /v1/admin/data/referral-facilities/imports'] = () => ok(preview())
+    routes['POST /v1/admin/data/referral-facilities/imports/i1/apply'] = () => ok({ menu: 'referral-facilities', sheets: [report()], new_users: [] })
+    render(<App />)
+    await upload()
+    const dialog = await screen.findByRole('dialog', { name: 'Pratinjau impor RS rujukan' })
+    const up = vi.mocked(fetch).mock.calls.map((c) => c[0] as Request).find((r) => r.url.endsWith('/imports'))
+    expect(up?.headers.get('content-type')).toMatch(/^multipart\/form-data; boundary=/)
+    expect(within(dialog).getByText(/Baru 1 · Diubah 1 · Tetap 3 · Error 0/)).toBeInTheDocument()
+    expect(within(dialog).getByText('name: RS [A] → RS [A2]')).toBeInTheDocument()
+    const lists = sent('GET', '/v1/referral-facilities').length
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Terapkan' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Terapkan' }))
+    await waitFor(() => expect(sent('POST', '/v1/admin/data/referral-facilities/imports/i1/apply')).toHaveLength(1))
+    await waitFor(() => expect(sent('GET', '/v1/referral-facilities').length).toBeGreaterThan(lists))
+  })
+
+  it('a file with errors lists them by Excel row and cannot be applied', async () => {
+    routes['POST /v1/admin/data/referral-facilities/imports'] = () =>
+      ok(preview({ has_errors: true, sheets: [report({ errors: [{ row: 4, column: 'city', message: 'Field required' }], changes: [] })] }))
+    render(<App />)
+    await upload()
+    const dialog = await screen.findByRole('dialog', { name: 'Pratinjau impor RS rujukan' })
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Ada baris error')
+    expect(within(dialog).getByText('Baris 4, kolom city: Field required')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Terapkan' })).toBeDisabled()
+  })
+
+  it('Riwayat lists export and import runs of this menu from the audit', async () => {
+    routes['GET /v1/admin/data/referral-facilities/history'] = () =>
+      ok([
+        { action: 'IMPORT_MASTER', at: '2026-12-14T07:00:00Z', by: 'admin', sha256: 'abcdef1234567890', rows: { referral_facilities: { new: 2, changed: 1, same: 3 } } },
+        { action: 'EXPORT_MASTER', at: '2026-12-14T06:00:00Z', by: 'admin', sha256: '0123456789abcdef', rows: { referral_facilities: 5 } },
+      ])
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Riwayat' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Riwayat export/import RS rujukan' })
+    expect(await within(dialog).findByText('referral_facilities: baru 2, diubah 1')).toBeInTheDocument()
+    expect(within(dialog).getByText('referral_facilities 5')).toBeInTheDocument()
+    expect(within(dialog).getByText('abcdef123456')).toBeInTheDocument()
+  })
+})
+

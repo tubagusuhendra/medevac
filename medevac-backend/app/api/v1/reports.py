@@ -1,22 +1,28 @@
 """Reports screen (HANDOFF_FRONTEND §6.6, REQUIREMENTS §11). Read-only, scoped by vessel.
 
-Every export (PDF/Excel/Print) is recorded by the caller as an audit event (`POST /reports/export`),
-RPT-01. Viewer never gets patient identity or clinical content (CLAUDE.md rule 3).
+Excel = `GET /reports/export/{report}`, audited by the backend when the file is built (RX-05);
+PDF/Print stay `window.print()` recorded via `POST /reports/export` (RPT-01).
+Viewer never gets patient identity or clinical content (CLAUDE.md rule 3).
 """
 
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.api.v1.cases import Cursor, Limit, decode_cursor, page_of
 from app.auth.deps import DbDep, Principal, require_role
+from app.core.config import settings
+from app.core.errors import AppError
 from app.core.response import ApiResponse, ok
 from app.models.cases import Case
 from app.repositories import access as access_repo
 from app.repositories import reports as repo
+from app.services import report_export
 
 router = APIRouter(prefix="/v1/reports", tags=["reports"])
 
@@ -107,6 +113,16 @@ def _case_row(c: Case, viewer: bool, doctor_names: dict[uuid.UUID, str]) -> Case
     )  # fmt: skip
 
 
+def _case_rows(db: DbDep, cases: list[Case], viewer: bool) -> list[CaseReportRow]:
+    ids = {
+        uuid.UUID(c.review["assigned_doctor_id"])
+        for c in cases
+        if c.review.get("assigned_doctor_id")
+    }
+    names = access_repo.full_names(db, ids) if ids and not viewer else {}  # one query, no N+1
+    return [_case_row(c, viewer, names) for c in cases]
+
+
 @router.get("/cases", summary="Tabel Case Report (RPT-03)")
 def get_cases_report(
     p: Reader,
@@ -126,14 +142,8 @@ def get_cases_report(
         decode_cursor(cursor), limit,
     )  # fmt: skip
     page, meta = page_of(rows, "created_at", limit)
-    doctor_ids = {
-        uuid.UUID(c.review["assigned_doctor_id"])
-        for c in page
-        if c.review.get("assigned_doctor_id")
-    }
-    names = access_repo.full_names(db, doctor_ids) if doctor_ids and not viewer else {}
     meta.total = total
-    return ok([_case_row(c, viewer, names) for c in page], meta)
+    return ok(_case_rows(db, page, viewer), meta)
 
 
 class EvacuationReportRow(BaseModel):
@@ -150,6 +160,22 @@ class EvacuationReportRow(BaseModel):
     handover_at: datetime | None
 
 
+def _handover(c: Case) -> datetime | None:
+    return c.closed_at if c.evacuation_status == "HANDOVER_COMPLETED" else None
+
+
+def _evac_row(c: Case) -> EvacuationReportRow:
+    return EvacuationReportRow(
+        case_no=c.case_no,
+        evacuation_type=c.evacuation.get("type"),
+        evacuation_status=c.evacuation_status,
+        from_location=c.evacuation.get("from_location"),
+        hospital=c.evacuation.get("hospital"),
+        eta=c.evacuation.get("eta"),
+        handover_at=_handover(c),
+    )
+
+
 @router.get("/evacuations", summary="Tabel Evacuation Report (RPT-04)")
 def get_evacuations_report(
     p: Reader, db: DbDep, vessel_id: Uuid | None = None, since: AwareDatetime | None = None,
@@ -162,21 +188,7 @@ def get_evacuations_report(
     )
     page, meta = page_of(rows, "created_at", limit)
     meta.total = total
-    return ok(
-        [
-            EvacuationReportRow(
-                case_no=c.case_no,
-                evacuation_type=c.evacuation.get("type"),
-                evacuation_status=c.evacuation_status,
-                from_location=c.evacuation.get("from_location"),
-                hospital=c.evacuation.get("hospital"),
-                eta=c.evacuation.get("eta"),
-                handover_at=c.closed_at if c.evacuation_status == "HANDOVER_COMPLETED" else None,
-            )
-            for c in page
-        ],
-        meta,
-    )
+    return ok([_evac_row(c) for c in page], meta)
 
 
 class HospitalReferralRow(BaseModel):
@@ -192,6 +204,17 @@ class HospitalReferralRow(BaseModel):
     handover_at: datetime | None
 
 
+def _referral_row(c: Case, viewer: bool) -> HospitalReferralRow:
+    return HospitalReferralRow(
+        case_no=c.case_no,
+        patient_name=None if viewer else c.patient.get("name"),
+        hospital=c.evacuation.get("hospital"),
+        hospital_contact=c.evacuation.get("hospital_contact"),
+        evacuation_status=c.evacuation_status,
+        handover_at=_handover(c),
+    )
+
+
 @router.get("/referrals", summary="Tabel Hospital Referral (RPT-08)")
 def get_referrals_report(
     p: Reader, db: DbDep, vessel_id: Uuid | None = None, since: AwareDatetime | None = None,
@@ -205,20 +228,7 @@ def get_referrals_report(
     )
     page, meta = page_of(rows, "created_at", limit)
     meta.total = total
-    return ok(
-        [
-            HospitalReferralRow(
-                case_no=c.case_no,
-                patient_name=None if viewer else c.patient.get("name"),
-                hospital=c.evacuation.get("hospital"),
-                hospital_contact=c.evacuation.get("hospital_contact"),
-                evacuation_status=c.evacuation_status,
-                handover_at=c.closed_at if c.evacuation_status == "HANDOVER_COMPLETED" else None,
-            )
-            for c in page
-        ],
-        meta,
-    )
+    return ok([_referral_row(c, viewer) for c in page], meta)
 
 
 class ExportIn(BaseModel):
@@ -238,3 +248,63 @@ def record_export(body: ExportIn, p: Reader, db: DbDep) -> ApiResponse[None]:
     )
     db.commit()
     return ok(None)
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get(
+    "/export/{report}",
+    summary="Unduh laporan .xlsx sesuai filter + pencarian (RX-01..08)",
+    responses={
+        200: {"content": {XLSX: {}}, "description": "File .xlsx (bukan amplop JSON)"},
+        422: {"description": "EXPORT_TOO_LARGE: lebih dari REPORT_EXPORT_MAX_ROWS baris"},
+    },
+)
+def export_report(
+    report: Literal["summary", "cases", "evacuations", "referrals"],
+    p: Reader,
+    db: DbDep,
+    vessel_id: Uuid | None = None,
+    since: AwareDatetime | None = None,
+    until: AwareDatetime | None = None,
+    priority_code: Literal["P1", "P2", "P3", "P4"] | None = None,
+    q: SearchQ = None,
+) -> Response:
+    assert p.scope is not None
+    viewer = p.scope.role_code == "VIEWER"
+    priority = priority_code if report == "cases" else None  # the other tables have no priority
+    filters: dict[str, object] = {"vessel_id": vessel_id, "since": since, "until": until}
+    rows: list[BaseModel]
+    if report == "summary":
+        rows = [SummaryOut(**repo.summary(db, p.scope, vessel_id, since, until))]
+    else:
+        filters |= {"q": q} | ({"priority_code": priority} if priority else {})
+        cap = settings.report_export_max_rows
+        found, total = repo.cases(
+            db, p.scope, report, vessel_id, since, until, priority, q,
+            None, cap,
+        )  # fmt: skip
+        if (total or 0) > cap:
+            raise AppError(
+                422, "EXPORT_TOO_LARGE", f"Lebih dari {cap} baris. Persempit periode atau filter."
+            )
+        if report == "cases":
+            rows = list(_case_rows(db, found, viewer))
+        elif report == "evacuations":
+            rows = [_evac_row(c) for c in found]
+        else:
+            rows = [_referral_row(c, viewer) for c in found]
+    shown = {k: v for k, v in filters.items() if k != "q"} | {"search": q or None}
+    name, data, sha = report_export.build(p, report, rows, shown)
+    report_export.audit(p, db, report, filters, len(rows), sha)
+    db.commit()
+    return Response(
+        data,
+        media_type=XLSX,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

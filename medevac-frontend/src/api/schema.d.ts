@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ganti password sendiri; sesi lain berakhir */
+        post: operations["change_password_v1_auth_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -747,6 +764,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reports/export/{report}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unduh laporan .xlsx sesuai filter + pencarian (RX-01..08) */
+        get: operations["export_report_v1_reports_export__report__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/users": {
         parameters: {
             query?: never;
@@ -1006,7 +1040,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Site Medic: konfirmasi monitor terpasang pada pasien */
+        /** SM/AC: konfirmasi monitor terpasang (pindah bila aktif di kasus lain) */
         post: operations["start_session_v1_cases__case_id__monitor_sessions_post"];
         delete?: never;
         options?: never;
@@ -1023,7 +1057,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Site Medic: akhiri sesi monitor (perekaman berjalan ikut berhenti, VR-08) */
+        /** SM/AC: akhiri sesi monitor (perekaman berjalan ikut berhenti, VR-08) */
         post: operations["end_session_v1_monitor_sessions__session_id__end_post"];
         delete?: never;
         options?: never;
@@ -1250,7 +1284,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Gateway: laporan pesan yang ditolak (Tinjauan data perangkat) */
+        /** Gateway: laporan pesan yang ditolak (Log kiriman monitor) */
         post: operations["report_rejection_v1_ingest_rejections_post"];
         delete?: never;
         options?: never;
@@ -1369,10 +1403,95 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Tinjauan data perangkat: kiriman terbaru dan penolakan
+         * Log kiriman monitor: kiriman terbaru dan penolakan
          * @description `meta.total` = all rows matching `q`/`kind`; `data` = the newest `limit` of them.
          */
         get: operations["review_v1_gateway_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/data/{menu}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unduh semua data menu (.xlsx) */
+        get: operations["export_v1_admin_data__menu__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/data/{menu}/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Unduh template kosong + petunjuk (.xlsx) */
+        get: operations["template_v1_admin_data__menu__template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/data/{menu}/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validasi file impor (pratinjau, belum mengubah data) */
+        post: operations["validate_v1_admin_data__menu__imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/data/{menu}/imports/{import_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Terapkan impor yang sudah divalidasi */
+        post: operations["apply_v1_admin_data__menu__imports__import_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/data/{menu}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Riwayat export/import menu ini */
+        get: operations["history_v1_admin_data__menu__history_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1448,6 +1567,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["AdminUserOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[AppliedOut] */
+        ApiResponse_AppliedOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["AppliedOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -1709,6 +1841,19 @@ export interface components {
             /** Request Id */
             request_id: string;
             data?: components["schemas"]["PositionOut"] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** ApiResponse[PreviewOut] */
+        ApiResponse_PreviewOut_: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            data?: components["schemas"]["PreviewOut"] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
@@ -2052,6 +2197,20 @@ export interface components {
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
         };
+        /** ApiResponse[list[HistoryOut]] */
+        ApiResponse_list_HistoryOut__: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /** Request Id */
+            request_id: string;
+            /** Data */
+            data?: components["schemas"]["HistoryOut"][] | null;
+            meta?: components["schemas"]["PageMeta"] | null;
+            error?: components["schemas"]["ErrorBody"] | null;
+        };
         /** ApiResponse[list[HospitalReferralRow]] */
         ApiResponse_list_HospitalReferralRow__: {
             /**
@@ -2219,6 +2378,15 @@ export interface components {
             data?: components["schemas"]["WorkLogOut"][] | null;
             meta?: components["schemas"]["PageMeta"] | null;
             error?: components["schemas"]["ErrorBody"] | null;
+        };
+        /** AppliedOut */
+        AppliedOut: {
+            /** Menu */
+            menu: string;
+            /** Sheets */
+            sheets: components["schemas"]["SheetReportOut"][];
+            /** New Users */
+            new_users: string[];
         };
         /** AssetCreateIn */
         AssetCreateIn: {
@@ -2515,6 +2683,14 @@ export interface components {
              * @description Waktu foto diambil
              */
             event_at?: string | null;
+        };
+        /** Body_validate_v1_admin_data__menu__imports_post */
+        Body_validate_v1_admin_data__menu__imports_post: {
+            /**
+             * File
+             * @description .xlsx
+             */
+            file: string;
         };
         /**
          * CaseActionIn
@@ -3591,6 +3767,27 @@ export interface components {
              */
             until: string | null;
         };
+        /** HistoryOut */
+        HistoryOut: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "EXPORT_MASTER" | "IMPORT_MASTER";
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** By */
+            by: string;
+            /** Sha256 */
+            sha256: string | null;
+            /** Rows */
+            rows: {
+                [key: string]: unknown;
+            } | null;
+        };
         /**
          * HospitalReferralRow
          * @description RPT-08.
@@ -4127,13 +4324,50 @@ export interface components {
                 [key: string]: number;
             } | null;
         };
-        /** PasswordIn */
-        PasswordIn: {
+        /** PanelMonitorOut */
+        PanelMonitorOut: {
             /**
-             * Password
-             * Format: password
+             * Id
+             * Format: uuid
              */
-            password: string;
+            id: string;
+            /**
+             * Vendor
+             * @example Contec
+             */
+            vendor: string;
+            /**
+             * Model
+             * @example CMS8000
+             */
+            model: string;
+            /**
+             * External Id
+             * @example KPL-001-MONITOR
+             */
+            external_id: string;
+            /**
+             * In Use
+             * @description Monitor sedang dikonfirmasi pada sebuah kasus
+             * @default false
+             */
+            in_use: boolean;
+            /**
+             * Active Case Id
+             * @description null bila tidak dipakai/di luar cakupan
+             */
+            active_case_id?: string | null;
+            /**
+             * Active Case No
+             * @example MDV-2026-0001
+             */
+            active_case_no?: string | null;
+            /**
+             * Recording Running
+             * @description Perekaman vital berjalan di kasus itu
+             * @default false
+             */
+            recording_running: boolean;
         };
         /** PatientSection */
         PatientSection: {
@@ -4237,6 +4471,33 @@ export interface components {
              * Format: date-time
              */
             entered_at: string;
+        };
+        /** PreviewOut */
+        PreviewOut: {
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /** Menu */
+            menu: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Has Errors
+             * @description true = Terapkan tidak bisa
+             */
+            has_errors: boolean;
+            /** Sheets */
+            sheets: components["schemas"]["SheetReportOut"][];
+            /**
+             * New Users
+             * @description User baru: bagikan password awal lewat kanal lain
+             */
+            new_users: string[];
         };
         /** ReadingIn */
         ReadingIn: {
@@ -4620,6 +4881,37 @@ export interface components {
             /** Closure Notes */
             closure_notes?: string | null;
         };
+        /** RowChangeOut */
+        RowChangeOut: {
+            /** Row */
+            row: number;
+            /** Key */
+            key: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "NEW" | "CHANGED";
+            /**
+             * Fields
+             * @description kolom -> [lama, baru]; kosong untuk Baru
+             */
+            fields: {
+                [key: string]: unknown[];
+            };
+        };
+        /** RowErrorOut */
+        RowErrorOut: {
+            /**
+             * Row
+             * @description Nomor baris di Excel
+             */
+            row: number;
+            /** Column */
+            column: string | null;
+            /** Message */
+            message: string;
+        };
         /** SavedOut */
         SavedOut: {
             /**
@@ -4724,6 +5016,21 @@ export interface components {
             context: components["schemas"]["ContextOut"] | null;
             /** Contexts */
             contexts: components["schemas"]["ContextOut"][];
+        };
+        /** SheetReportOut */
+        SheetReportOut: {
+            /** Sheet */
+            sheet: string;
+            /** New */
+            new: number;
+            /** Changed */
+            changed: number;
+            /** Same */
+            same: number;
+            /** Errors */
+            errors: components["schemas"]["RowErrorOut"][];
+            /** Changes */
+            changes: components["schemas"]["RowChangeOut"][];
         };
         /** ShiftIn */
         ShiftIn: {
@@ -4967,6 +5274,11 @@ export interface components {
             username: string;
             /** Full Name */
             full_name: string;
+            /**
+             * Must Change Password
+             * @description true = hanya ganti password yang boleh
+             */
+            must_change_password: boolean;
         };
         /** UserRef */
         UserRef: {
@@ -5101,9 +5413,9 @@ export interface components {
             recordings: components["schemas"]["RecordingOut"][];
             /**
              * Monitors
-             * @description Monitor terpasang di kapal kasus (pilihan SM)
+             * @description Monitor terpasang di kapal kasus
              */
-            monitors: components["schemas"]["MonitorOut"][];
+            monitors: components["schemas"]["PanelMonitorOut"][];
             config: components["schemas"]["RecordingConfigOut"];
         };
         /**
@@ -5196,6 +5508,11 @@ export interface components {
              * @description Monitor tertaut ke pasien; null = belum ada sesi
              */
             device_id: string | null;
+            /**
+             * Last Received At
+             * @description Paket terbaru tiba di server; null = tidak ada paket baru
+             */
+            last_received_at: string | null;
             /** Packets */
             packets: components["schemas"]["WaveformPacketOut"][];
         };
@@ -5248,6 +5565,27 @@ export interface components {
             entered_at: string;
             /** Time Source */
             time_source: string;
+        };
+        /** PasswordIn */
+        app__api__v1__admin__PasswordIn: {
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+        };
+        /** PasswordIn */
+        app__api__v1__auth__PasswordIn: {
+            /**
+             * Old Password
+             * Format: password
+             */
+            old_password: string;
+            /**
+             * New Password
+             * Format: password
+             */
+            new_password: string;
         };
         /**
          * MonitorMessageIn
@@ -5395,6 +5733,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ContextIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SessionOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_password_v1_auth_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__api__v1__auth__PasswordIn"];
             };
         };
         responses: {
@@ -7334,6 +7705,43 @@ export interface operations {
             };
         };
     };
+    export_report_v1_reports_export__report__get: {
+        parameters: {
+            query?: {
+                vessel_id?: string | null;
+                since?: string | null;
+                until?: string | null;
+                priority_code?: ("P1" | "P2" | "P3" | "P4") | null;
+                /** @description No. kasus, nama pasien, atau site (Viewer: no. kasus saja) */
+                q?: string | null;
+            };
+            header?: never;
+            path: {
+                report: "summary" | "cases" | "evacuations" | "referrals";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description File .xlsx (bukan amplop JSON) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description EXPORT_TOO_LARGE: lebih dari REPORT_EXPORT_MAX_ROWS baris */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_users_v1_users_get: {
         parameters: {
             query?: never;
@@ -7440,7 +7848,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PasswordIn"];
+                "application/json": components["schemas"]["app__api__v1__admin__PasswordIn"];
             };
         };
         responses: {
@@ -9063,6 +9471,168 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_list_ReviewOut__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_v1_admin_data__menu__export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                menu: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    template_v1_admin_data__menu__template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                menu: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validate_v1_admin_data__menu__imports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                menu: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_validate_v1_admin_data__menu__imports_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PreviewOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_v1_admin_data__menu__imports__import_id__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                menu: string;
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AppliedOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_v1_admin_data__menu__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                menu: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_list_HistoryOut__"];
                 };
             };
             /** @description Validation Error */

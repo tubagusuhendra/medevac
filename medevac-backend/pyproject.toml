@@ -4,8 +4,10 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic",
+    "defusedxml>=0.7.1",
     "fastapi",
     "minio>=7.2.20",
+    "openpyxl>=3.1.5",
     "psycopg[binary]",
     "pwdlib[argon2]>=0.4.2",
     "pydantic-settings",
@@ -21,6 +23,7 @@ dev = [
     "mypy",
     "pytest",
     "ruff",
+    "types-openpyxl>=3.1.5.20261204",
 ]
 
 [tool.ruff]
