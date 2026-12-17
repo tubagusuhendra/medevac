@@ -9,8 +9,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
+from app.services import vital_recording_service as svc
 from tests.api.gateway_helpers import AUTH, gateway_client, monitor_on, msg
 from tests.api.helpers import H, auth, err, make_case
 
@@ -203,8 +206,6 @@ def test_waveforms_only_for_the_linked_monitor_and_purged_after_retention(
     patient (no preview), then the raw samples of the last seconds. Clinical data: not Admin/Viewer."""
     import base64
 
-    from app.services import vital_recording_service as svc
-
     url = f"/v1/cases/{world['case']}/monitor-waveforms"
     wave(client, world, "W-0", datetime.now(UTC) - timedelta(seconds=3), bytes([1, 2, 3]))
     d = client.get(url, headers=world["alarm"]).json()["data"]
@@ -283,3 +284,52 @@ def test_waveforms_delivered_late_still_draw_and_report_the_delay(
     db.execute(text("UPDATE monitor_waveforms SET received_at = now() - interval '1 hour'"))
     d = client.get(url, headers=world["alarm"]).json()["data"]
     assert (d["packets"], d["last_received_at"]) == ([], None)  # older than the stale limit
+
+
+def test_retention_keeps_saved_readings_and_stays_append_only(
+    client: TestClient, db: Session, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MON-22: raw monitor data older than N days goes, except readings saved into observations;
+    0 days deletes nothing; outside the job DELETE/UPDATE are still refused by the trigger."""
+    sid = confirm(client, world)
+    send(client, world, "OLD-SAVED", datetime.now(UTC))
+    body = {"monitor_session_id": sid}
+    r = client.post(f"/v1/cases/{world['case']}/import-monitor", json=body, headers=world["sm"])
+    assert r.status_code == 201, r.json()
+    send(client, world, "OLD-RAW", datetime.now(UTC) + timedelta(seconds=1))
+    send(client, world, "NEW", datetime.now(UTC) + timedelta(seconds=2))
+    db.execute(
+        text("ALTER TABLE monitor_readings DISABLE TRIGGER trg_monitor_readings_append_only")
+    )
+    db.execute(text("UPDATE monitor_readings SET received_at = now() - interval '40 days' "
+                    "WHERE source_event_id LIKE 'OLD-%'"))  # fmt: skip
+    db.execute(text("ALTER TABLE monitor_readings ENABLE TRIGGER trg_monitor_readings_append_only"))
+    db.execute(text("UPDATE ingest_events SET received_at = now() - interval '40 days' "
+                    "WHERE source_event_id LIKE 'OLD-%'"))  # fmt: skip
+    db.execute(text(
+        "INSERT INTO gateway_rejections (gateway_id, reason, device_external_id, source_event_id, "
+        "sender_ip, received_at) VALUES ('GW-01', 'UNKNOWN_DEVICE', 'X', 'REJ-1', '203.0.113.9', "
+        "now() - interval '40 days')"))  # fmt: skip
+
+    def left() -> tuple[list[str], list[str], int]:
+        q = "SELECT DISTINCT source_event_id FROM {} WHERE device_id = :d ORDER BY 1"
+        return (
+            list(db.execute(text(q.format("monitor_readings")), {"d": world["dev"]}).scalars()),
+            list(db.execute(text(q.format("ingest_events")), {"d": world["dev"]}).scalars()),
+            db.execute(text("SELECT count(*) FROM gateway_rejections WHERE source_event_id = 'REJ-1'")).scalar_one(),
+        )  # fmt: skip
+
+    before = left()
+    assert svc.purge_monitor_data(db, datetime.now(UTC)) == {}  # default 0: keep forever
+    assert left() == before
+    monkeypatch.setattr(settings, "monitor_retention_days", 30)
+    counts = svc.purge_monitor_data(db, datetime.now(UTC))
+    assert counts == {"readings": 2, "messages": 1, "rejections": 1}  # OLD-RAW: HR + SPO2
+    assert left() == (["NEW", "OLD-SAVED"], ["NEW", "OLD-SAVED"], 0)
+    saved = db.execute(text("SELECT count(*) FROM observations o JOIN monitor_readings r "
+                            "ON r.id = o.monitor_reading_id")).scalar_one()  # fmt: skip
+    assert saved == 2  # the record keeps its origin
+    for sql in ("DELETE FROM monitor_readings WHERE source_event_id = 'NEW'",
+                "UPDATE monitor_readings SET value = 0"):  # fmt: skip
+        with pytest.raises(DBAPIError, match="append-only"), db.begin_nested():
+            db.execute(text(sql))

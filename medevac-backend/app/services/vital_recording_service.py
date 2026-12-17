@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -909,6 +909,38 @@ def purge_waveforms(db: Session, now: datetime) -> int:
     ).all()
     db.commit()
     return len(gone)
+
+
+RETENTION_BATCH = 10_000  # rows per table per tick: short locks, ±14 M rows/day at a 60 s tick
+# Order matters: readings first (a message is kept while it still has readings or waveforms).
+RETENTION_SQL = {
+    "readings": """DELETE FROM monitor_readings WHERE id IN (
+        SELECT r.id FROM monitor_readings r WHERE r.received_at < :cutoff
+          AND NOT EXISTS (SELECT 1 FROM observations o WHERE o.monitor_reading_id = r.id)
+        LIMIT :n)""",
+    "messages": """DELETE FROM ingest_events WHERE id IN (
+        SELECT e.id FROM ingest_events e WHERE e.received_at < :cutoff
+          AND NOT EXISTS (SELECT 1 FROM monitor_readings r WHERE r.ingest_event_id = e.id)
+          AND NOT EXISTS (SELECT 1 FROM monitor_waveforms w WHERE w.ingest_event_id = e.id)
+        LIMIT :n)""",
+    "rejections": """DELETE FROM gateway_rejections WHERE id IN (
+        SELECT id FROM gateway_rejections WHERE received_at < :cutoff LIMIT :n)""",
+}
+
+
+def purge_monitor_data(db: Session, now: datetime) -> dict[str, int]:
+    """MON-22 retention, called by the worker. Deletes raw monitor data older than
+    MONITOR_RETENTION_DAYS in batches: readings not saved into observations (the record keeps its
+    origin), then messages left without readings or waveforms, then gateway rejections.
+    Returns counts only (rule 5). 0 days = nothing is deleted."""
+    if settings.monitor_retention_days <= 0:
+        return {}
+    p = {"cutoff": now - timedelta(days=settings.monitor_retention_days), "n": RETENTION_BATCH}
+    db.execute(text("SET LOCAL medevac.retention = 'on'"))  # opens the append-only trigger (023)
+    counts = {k: db.execute(text(sql), p).rowcount for k, sql in RETENTION_SQL.items()}  # type: ignore[attr-defined]
+    db.execute(text("SET LOCAL medevac.retention = 'off'"))  # closed before anything else runs
+    db.commit()
+    return counts
 
 
 def import_monitor(

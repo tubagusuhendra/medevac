@@ -10,11 +10,7 @@ Terakhir diperbarui: 15 Des 2026, branch **`fix/waveform-live`** (= `feat/data-e
 Branch kerja: **`chore/go-live`** (di atas `feat/report-export` → `fix/waveform-live` → `feat/data-export-import`), sudah di-push, belum ada PR.
 Checklist go-live: `docs/GO_LIVE.md` §0 (B3, B4, B5, B6 selesai di kode).
 
-1. **MON-22 retensi data monitor (go-live B2)**, rincian `NEXT_TICKETS.md` §MON-22:
-   - `MONITOR_RETENTION_DAYS` di `config.py`, **default 0 = tidak menghapus** + `TODO(SOP)`; teruskan di `docker-compose.yml` (anchor `api-env`) dan `deploy/.env.example`.
-   - Migrasi `023`: `forbid_mutation()` (dibuat di `001_core.py:23`) tetap menolak UPDATE; DELETE hanya bila `current_setting('medevac.retention', true) = 'on'`. Index `received_at` di `monitor_readings` dan `ingest_events` bila belum ada (cek `020`).
-   - Job di `app/worker.py` setelah `purge_waveforms` (pola sama, `vital_recording_service.py:821`): `SET LOCAL medevac.retention = 'on'`, hapus `monitor_readings` lebih tua dari N hari **kecuali** yang dirujuk `observations.monitor_reading_id`, lalu `ingest_events` tanpa reading/waveform, lalu `gateway_rejections` lebih tua dari N hari. Batch ±10.000 baris per tick; log hanya jumlah.
-   - Test: data lama terhapus, reading yang dipakai `observations` utuh, DELETE biasa tetap ditolak trigger, default 0 tidak menghapus.
+1. ~~MON-22 retensi data monitor (go-live B2)~~ **selesai di kode** (migrasi 023, `MONITOR_RETENTION_DAYS` default 0); tinggal angka dari PJ Klinik + Pertamina, isi di `.env` server.
 2. **B7 hardening**: HSTS di `deploy/Caddyfile.example`; setelan PostgreSQL `GO_LIVE.md` §3.3 sebagai `command` service `db`; user MinIO khusus aplikasi (bukan root) untuk `S3_ACCESS_KEY`; pin digest image MinIO.
 3. Buka PR `chore/go-live`, lalu urutan merge #25 → #26 → #27 → PR go-live → #22, #23 ke `main`.
 

@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     # Monitor data older than this shows "Data lama" in Assessment (GATEWAY_CONTEC, TODO(SOP) Q7).
     monitor_stale_after_seconds: int
     waveform_retention_hours: int = 24  # screen buffer, not RME; the worker deletes older packets
+    # Raw monitor data (monitor_readings, ingest_events, gateway_rejections) older than this many
+    # days is deleted by the worker, except readings saved into observations (MON-22).
+    # 0 = keep forever.
+    # TODO(SOP): number from PJ Klinik + Pertamina (VITAL_RECORDING open question 7, GO_LIVE B2).
+    monitor_retention_days: int = Field(default=0, ge=0)
     # Monitor gateway (Contec HL7 -> JSON) authenticates with X-Api-Key; only its SHA-256 is stored.
     # shortcut: one key for all gateways; per-gateway keys managed by Admin = ADM-13.
     gateway_api_key_sha256: str

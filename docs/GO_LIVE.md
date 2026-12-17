@@ -15,7 +15,7 @@ Go-live hanya bila semua **Wajib** selesai. Kolom "Status" diisi saat checklist 
 | # | Item | Jenis | Siapa | Status |
 | --- | --- | --- | --- | --- |
 | B1 | PR #25, #26, #27 di-merge, lalu #22, #23 → `main`; tag rilis `v1.0.0` | Wajib | Tim dev | |
-| B2 | **Retensi data monitor (MON-22)**: angka hari dari PJ Klinik + Pertamina, lalu job retensi. Tanpa ini disk penuh (§5.3) | Wajib | PJ Klinik, Pertamina, dev | |
+| B2 | **Retensi data monitor (MON-22)**: angka hari dari PJ Klinik + Pertamina, lalu job retensi. Tanpa ini disk penuh (§5.3) | Wajib | PJ Klinik, Pertamina, dev | job selesai di kode (migrasi 023, `MONITOR_RETENTION_DAYS`, default 0 = tidak menghapus); menunggu angka |
 | B3 | **Backup lengkap (P1.15)**: DB + file lampiran MinIO + salinan di luar server + uji restore (§4) | Wajib | Dev + TI | skrip selesai; TI: isi `BACKUP_REMOTE`, cron, uji restore di server lain |
 | B4 | Skrip pembuatan **Admin pertama produksi** (`create_admin.py`) | Wajib | Dev | selesai |
 | B5 | Pooling DB dan worker uvicorn dapat diatur dari `.env` (§3) | Wajib | Dev | selesai di kode |
@@ -262,8 +262,8 @@ tidak ikut). Lolos uji di server lain bila: login jalan, jumlah kasus sama, satu
 
 | Tabel | Per monitor per hari | 5 monitor, 30 hari | Retensi sekarang |
 | --- | --- | --- | --- |
-| `monitor_readings` | ±520 ribu baris, ±210 MB | ±31 GB | **tidak ada** (MON-22) |
-| `ingest_events` | ±86 ribu baris, ±85 MB | ±13 GB | **tidak ada** (MON-22) |
+| `monitor_readings` | ±520 ribu baris, ±210 MB | ±31 GB | `MONITOR_RETENTION_DAYS` (MON-22) |
+| `ingest_events` | ±86 ribu baris, ±85 MB | ±13 GB | `MONITOR_RETENTION_DAYS` (MON-22) |
 | `monitor_waveforms` | maks ±520 MB (tertahan) | ±2,6 GB | 24 jam |
 | Arsip HL7 gateway | ±1 GB file (tertahan) | ±1 GB | 48 jam |
 

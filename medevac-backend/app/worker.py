@@ -26,8 +26,11 @@ def main() -> None:
             with SessionLocal() as db:
                 n = vital_recording_service.run_recordings(db, datetime.now(UTC))
                 purged = vital_recording_service.purge_waveforms(db, datetime.now(UTC))
+                retained = vital_recording_service.purge_monitor_data(db, datetime.now(UTC))
             log.info(
-                "recordings tick", extra={"recordings": n, "waveforms_purged": purged}
+                "recordings tick",
+                extra={"recordings": n, "waveforms_purged": purged}
+                | {f"{k}_purged": v for k, v in retained.items()},
             )  # counts only (rule 5)
         except Exception:
             log.exception("recordings tick failed")  # next tick retries; the job is idempotent
