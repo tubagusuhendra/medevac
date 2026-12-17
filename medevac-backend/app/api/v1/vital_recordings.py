@@ -31,6 +31,8 @@ Reader = Annotated[
     Principal, Depends(require_role("ALARM_CENTER", "SITE_MEDIC", "PJ_KLINIK", "DOCTOR"))
 ]
 SiteMedic = Annotated[Principal, Depends(require_role("SITE_MEDIC"))]
+# Alarm Center may confirm/move a monitor too, so it can pick the case without asking Site Medic.
+Confirmer = Annotated[Principal, Depends(require_role("SITE_MEDIC", "ALARM_CENTER"))]
 Recorder = Annotated[Principal, Depends(require_role("ALARM_CENTER", "DOCTOR"))]
 
 ERRORS: dict[int | str, dict[str, Any]] = {
@@ -93,12 +95,19 @@ class RecordingConfigOut(BaseModel):
     quick_options: list[int] = Field(examples=[[15, 30, 60, 120]])
 
 
+class PanelMonitorOut(MonitorOut):
+    in_use: bool = Field(False, description="Monitor sedang dikonfirmasi pada sebuah kasus")
+    active_case_id: Uuid | None = Field(None, description="null bila tidak dipakai/di luar cakupan")
+    active_case_no: str | None = Field(None, examples=["MDV-2026-0001"])
+    recording_running: bool = Field(False, description="Perekaman vital berjalan di kasus itu")
+
+
 class VitalPanelOut(BaseModel):
     """Everything the Perekaman vital panel needs in one poll."""
 
     session: MonitorSessionOut | None = Field(description="Sesi monitor aktif; null = belum ada")
     recordings: list[RecordingOut] = Field(description="Terbaru dulu; RUNNING paling atas")
-    monitors: list[MonitorOut] = Field(description="Monitor terpasang di kapal kasus (pilihan SM)")
+    monitors: list[PanelMonitorOut] = Field(description="Monitor terpasang di kapal kasus")
     config: RecordingConfigOut
 
 
@@ -126,6 +135,19 @@ class StopIn(BaseModel):
 QUICK_OPTIONS = (15, 30, 60, 120)  # VR-02 quick picks; filtered to the configured bounds
 
 
+def _panel_monitor(m: Any, held: tuple[Any, bool] | None, p: Principal) -> PanelMonitorOut:
+    """Which case holds the monitor. Case id/no only for readers who see that vessel (not doctors,
+    who are scoped by assignment)."""
+    case, running = held if held else (None, False)
+    out = PanelMonitorOut.model_validate(m).model_copy(
+        update={"in_use": case is not None, "recording_running": running}
+    )
+    assert p.scope is not None
+    if case is not None and p.scope.role_code != "DOCTOR" and p.can_see_vessel(case.vessel_id):
+        out.active_case_id, out.active_case_no = case.id, case.case_no
+    return out
+
+
 def _config() -> RecordingConfigOut:
     lo, hi = settings.vital_recording_min_minutes, settings.vital_recording_max_minutes
     return RecordingConfigOut(
@@ -143,11 +165,12 @@ def _config() -> RecordingConfigOut:
 )
 def vital_panel(case_id: Uuid, p: Reader, db: DbDep) -> ApiResponse[VitalPanelOut]:
     _, session, rows, monitors = svc.overview(db, p, case_id)
+    active = svc.active_cases_of(db, [m.id for m in monitors])
     return ok(
         VitalPanelOut(
             session=MonitorSessionOut.model_validate(session) if session else None,
             recordings=[RecordingOut.model_validate(r) for r in rows],
-            monitors=[MonitorOut.model_validate(m) for m in monitors],
+            monitors=[_panel_monitor(m, active.get(m.id), p) for m in monitors],
             config=_config(),
         )
     )
@@ -156,11 +179,11 @@ def vital_panel(case_id: Uuid, p: Reader, db: DbDep) -> ApiResponse[VitalPanelOu
 @router.post(
     "/cases/{case_id}/monitor-sessions",
     status_code=201,
-    summary="Site Medic: konfirmasi monitor terpasang pada pasien",
+    summary="SM/AC: konfirmasi monitor terpasang (pindah bila aktif di kasus lain)",
     responses=ERRORS,
 )
 def start_session(
-    case_id: Uuid, body: SessionIn, p: SiteMedic, db: DbDep
+    case_id: Uuid, body: SessionIn, p: Confirmer, db: DbDep
 ) -> ApiResponse[MonitorSessionOut]:
     when = EventTime.resolve(body.started_at, body.time_source, "started_at")
     return ok(
@@ -170,11 +193,11 @@ def start_session(
 
 @router.post(
     "/monitor-sessions/{session_id}/end",
-    summary="Site Medic: akhiri sesi monitor (perekaman berjalan ikut berhenti, VR-08)",
+    summary="SM/AC: akhiri sesi monitor (perekaman berjalan ikut berhenti, VR-08)",
     responses=ERRORS,
 )
 def end_session(
-    session_id: Uuid, body: SessionEndIn, p: SiteMedic, db: DbDep
+    session_id: Uuid, body: SessionEndIn, p: Confirmer, db: DbDep
 ) -> ApiResponse[MonitorSessionOut]:
     when = EventTime.resolve(body.ended_at, body.time_source, "ended_at")
     return ok(

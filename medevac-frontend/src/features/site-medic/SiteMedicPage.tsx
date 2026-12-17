@@ -395,9 +395,6 @@ export function CaseWorkspace({ detail, onDeleted }: { detail: CaseDetail; onDel
       <ErrorNotice error={update.error ?? act.error ?? del.error} />
 
       <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 rounded-[14px] border border-card-line bg-white p-3 shadow-lg">
-        <button type="button" disabled title="Segera hadir" className={btnGhost}>
-          Telemedicine (soon)
-        </button>
         <button type="button" onClick={() => save()} disabled={ro || update.isPending} className={btnGhost}>
           Save Draft
         </button>

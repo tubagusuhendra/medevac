@@ -4,7 +4,6 @@ import { ApiError } from '../../api/client'
 import { PriorityBadge, StatusBadge } from '../../components/Badges'
 import { CaseHeader } from '../../components/CaseHeader'
 import { ResizableAside } from '../../components/ResizableAside'
-import { DeviceTodo } from '../../components/DeviceTodo'
 import { ErrorNotice } from '../../components/ErrorNotice'
 import { PRIORITY, type SlaValue } from '../../components/tokens'
 import { useAuth } from '../auth/AuthProvider'
@@ -15,7 +14,7 @@ import { alarmPrimaryAction, byPriority, displayStatus, isCritical, isSlaBreach,
 import { formatTime } from '../cases/labels'
 import { CaseWorkspace } from '../site-medic/SiteMedicPage'
 import { NewCaseDialog } from './NewCaseDialog'
-import { TABS, TabBody, type Tab } from './tabs'
+import { TabBody, VISIBLE_TABS, type Tab } from './tabs'
 
 type Filter = 'All' | 'New' | 'Need Review' | 'Info Returned' | 'Pending Information' | 'Escalated' | 'In Progress' | 'Evacuation' | 'Resolved' | 'Closed' | 'SLA Breach' | 'Critical'
 type Sort = 'Priority' | 'Severity' | 'SLA' | 'Newest' | 'Oldest'
@@ -245,7 +244,6 @@ export function AlarmCenterPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <DeviceTodo title="Live monitor" description="Bar live monitor (klinik, bed, pasien, alarm, waktu sinkron) menunggu integrasi Contec HL7." />
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <CaseQueue selected={selected} onOpen={open} onNew={canStartCase ? () => setNewOpen(true) : undefined} now={now} />
         <div className="flex min-w-0 flex-1 flex-col gap-4">
@@ -286,7 +284,7 @@ export function AlarmCenterPage() {
                 }
               />
               <div role="tablist" aria-label="Workspace" className="flex gap-1 overflow-x-auto border-b border-soft-line">
-                {TABS.map((t) => (
+                {VISIBLE_TABS.map((t) => (
                   <button
                     key={t}
                     type="button"

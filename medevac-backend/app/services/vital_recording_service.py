@@ -125,15 +125,78 @@ def monitors_on_vessel(db: Session, vessel_id: uuid.UUID | None, now: datetime) 
     )
 
 
-# ---------------------------------------------------------------- monitor session (Site Medic)
+def active_cases_of(db: Session, device_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[Case, bool]]:
+    """Monitor -> (case it is confirmed on now, recording running there), for the banner."""
+    if not device_ids:
+        return {}
+    running = (
+        select(VitalRecording.id)
+        .where(
+            VitalRecording.monitor_session_id == MonitorSession.id,
+            VitalRecording.status == "RUNNING",
+        )
+        .exists()
+    )
+    rows = db.execute(
+        select(MonitorSession.device_id, Case, running)
+        .join(Encounter, Encounter.id == MonitorSession.encounter_id)
+        .join(Case, Case.id == Encounter.case_id)
+        .where(MonitorSession.device_id.in_(device_ids), MonitorSession.ended_at.is_(None))
+    )
+    return {d: (c, r) for d, c, r in rows}
+
+
+# ---------------------------------------------------------------- monitor session (SM / AC)
+
+MOVED_REASON = "Monitor dipindah ke kasus {case_no}"
+REPLACED_REASON = "Diganti monitor lain"
+
+
+def _device_session(db: Session, device_id: uuid.UUID) -> tuple[MonitorSession, uuid.UUID] | None:
+    """Active session of a monitor and the case it is on."""
+    row = db.execute(
+        select(MonitorSession, Encounter.case_id)
+        .join(Encounter, Encounter.id == MonitorSession.encounter_id)
+        .where(MonitorSession.device_id == device_id, MonitorSession.ended_at.is_(None))
+        .execution_options(populate_existing=True)
+    ).first()
+    return (row[0], row[1]) if row else None
 
 
 def start_session(
     db: Session, p: Principal, case_id: uuid.UUID, device_id: uuid.UUID, when: EventTime
 ) -> MonitorSession:
-    case = _open_case(db, p, case_id)
+    """Confirm monitor on this patient (Site Medic or Alarm Center). No blockers: the system finds
+    where the monitor is still active and ends that session (\"Monitor dipindah ke kasus …\"), and
+    ends this patient's session on another monitor, all in one transaction. Running recordings
+    there auto-stop (VR-08). Same monitor already on this patient: returns that session.
+
+    Locks: the device row first (all confirmations of one monitor queue up, so its holder cannot
+    change underneath), then the cases in id order (no deadlock between opposite moves)."""
+    if db.get(Device, device_id, with_for_update=True) is None:
+        raise AppError(422, "VALIDATION_ERROR", "Monitor tidak terpasang di kapal kasus ini")
+    held = _device_session(db, device_id)
+    other = held[1] if held and held[1] != case_id else None
+    for cid in sorted({case_id, *([other] if other else [])}):
+        if cid == case_id:
+            case = _open_case(db, p, case_id)
+        else:
+            # The monitor is on the caller's vessel now (checked below), so the caller may release
+            # it from the case it was left on, even one outside the caller's view (no data read).
+            cases_repo.get_case(db, cid, for_update=True)
     if device_id not in {d.id for d in monitors_on_vessel(db, case.vessel_id, when.at)}:
         raise AppError(422, "VALIDATION_ERROR", "Monitor tidak terpasang di kapal kasus ini")
+    # Re-read under the locks: an end_session may have released it meanwhile; a new holder cannot
+    # appear (every start of this monitor waits on the device lock).
+    held = _device_session(db, device_id)
+    if held and other is None:  # same monitor already on this patient: nothing to do
+        return held[0]
+    if held:
+        _end_locked(db, p, held[0], MOVED_REASON.format(case_no=case.case_no), when)
+    enc_now = encounter_of(db, case.id)
+    mine = active_session(db, enc_now.id) if enc_now else None
+    if mine is not None:  # this patient on another monitor: replaced
+        _end_locked(db, p, mine, REPLACED_REASON, when)
     enc = _ensure_encounter(db, p, case)
     s = MonitorSession(encounter_id=enc.id, device_id=device_id, started_at=when.at,
                        time_source=when.source, confirmed_by=p.user.id)  # fmt: skip
@@ -155,11 +218,18 @@ def start_session(
 def end_session(
     db: Session, p: Principal, session_id: uuid.UUID, reason: str | None, when: EventTime
 ) -> MonitorSession:
+    return _end(db, p, session_id, reason, when, commit=True)
+
+
+def _end(
+    db: Session, p: Principal, session_id: uuid.UUID, reason: str | None, when: EventTime,
+    *, commit: bool,
+) -> MonitorSession:  # fmt: skip
     probe = db.get(MonitorSession, session_id)
     enc = db.get(Encounter, probe.encounter_id) if probe else None
     if probe is None or enc is None:
         raise AppError(404, "NOT_FOUND", "Sesi monitor tidak ditemukan")
-    case = visible_case(db, p, enc.case_id, lock=True)  # same lock order as every other writer
+    visible_case(db, p, enc.case_id, lock=True)  # same lock order as every other writer
     s = db.get(
         MonitorSession, session_id, with_for_update={"of": MonitorSession}, populate_existing=True
     )
@@ -168,17 +238,28 @@ def end_session(
         raise AppError(422, "INVALID_TRANSITION", "Sesi monitor sudah diakhiri")
     if when.at < s.started_at:
         raise AppError(422, "VALIDATION_ERROR", "Waktu akhir sebelum sesi dimulai")
+    _end_locked(db, p, s, reason, when)
+    if commit:
+        db.commit()
+    return s
+
+
+def _end_locked(
+    db: Session, p: Principal, s: MonitorSession, reason: str | None, when: EventTime
+) -> None:
+    """End an active session; caller holds the lock on its case."""
+    enc = db.get(Encounter, s.encounter_id)
+    case = db.get(Case, enc.case_id) if enc else None
+    assert enc is not None and case is not None
+    at = max(when.at, s.started_at)  # move/replace: never end before it started (no blocker)
     running = _running(db, enc.id, lock=True)
     if running is not None:  # VR-08: the recording stops with the session
-        _finish(db, p, case, running, "AUTO_STOP", AUTO_STOP_REASON, when.at)
-    s.ended_at, s.ended_by, s.end_reason = when.at, p.user.id, (reason or "").strip() or None
-    _event(
-        db, p, case, "MONITOR_SESSION_ENDED", when, s.end_reason, {"monitor_session_id": str(s.id)}
-    )
+        _finish(db, p, case, running, "AUTO_STOP", AUTO_STOP_REASON, at)
+    s.ended_at, s.ended_by, s.end_reason = at, p.user.id, (reason or "").strip() or None
+    _event(db, p, case, "MONITOR_SESSION_ENDED", EventTime(at, when.source), s.end_reason,
+           {"monitor_session_id": str(s.id)})  # fmt: skip
     _audit(db, p, "MONITOR_SESSION_ENDED", "monitor_session", s.id, case)
     _outbox(db, "monitor_session.ended", "monitor_session", s.id, case)
-    db.commit()
-    return s
 
 
 # ---------------------------------------------------------------- recording

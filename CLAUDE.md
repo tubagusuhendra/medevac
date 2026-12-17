@@ -131,9 +131,8 @@ Frontend (TypeScript):
 3. Frontend: `make gen-client` → hook → komponen.
 4. Jalankan `make lint` dan `make test` sampai hijau.
 5. Commit kecil, pesan format Conventional Commits, sebut ID backlog: `feat(cases): claim case with 409 on conflict [P0.02]`.
-   Branch backend dan frontend **terpisah** agar PR mudah dibaca: `be/<tiket>` hanya menyentuh `medevac-backend/`,
-   `fe/<tiket>` hanya `medevac-frontend/` (termasuk hasil `make gen-client`). Docs terkait boleh ikut di keduanya.
-   PR frontend dibuka setelah PR backend yang mengubah API di-merge.
+   Satu branch per tiket (`feat/<tiket>`, `fix/<tiket>`) berisi backend + frontend + docs terkait
+   (termasuk hasil `make gen-client`). PR langsung ke `main`; jangan merge PR ke branch fitur lain.
 6. Perbarui `docs/TECHNICAL.md` bila desain berubah. Jangan menulis status atau keputusan di file ini.
 
 ### Definisi selesai

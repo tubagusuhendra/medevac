@@ -1040,7 +1040,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Site Medic: konfirmasi monitor terpasang pada pasien */
+        /** SM/AC: konfirmasi monitor terpasang (pindah bila aktif di kasus lain) */
         post: operations["start_session_v1_cases__case_id__monitor_sessions_post"];
         delete?: never;
         options?: never;
@@ -1057,7 +1057,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Site Medic: akhiri sesi monitor (perekaman berjalan ikut berhenti, VR-08) */
+        /** SM/AC: akhiri sesi monitor (perekaman berjalan ikut berhenti, VR-08) */
         post: operations["end_session_v1_monitor_sessions__session_id__end_post"];
         delete?: never;
         options?: never;
@@ -4324,6 +4324,51 @@ export interface components {
                 [key: string]: number;
             } | null;
         };
+        /** PanelMonitorOut */
+        PanelMonitorOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Vendor
+             * @example Contec
+             */
+            vendor: string;
+            /**
+             * Model
+             * @example CMS8000
+             */
+            model: string;
+            /**
+             * External Id
+             * @example KPL-001-MONITOR
+             */
+            external_id: string;
+            /**
+             * In Use
+             * @description Monitor sedang dikonfirmasi pada sebuah kasus
+             * @default false
+             */
+            in_use: boolean;
+            /**
+             * Active Case Id
+             * @description null bila tidak dipakai/di luar cakupan
+             */
+            active_case_id?: string | null;
+            /**
+             * Active Case No
+             * @example MDV-2026-0001
+             */
+            active_case_no?: string | null;
+            /**
+             * Recording Running
+             * @description Perekaman vital berjalan di kasus itu
+             * @default false
+             */
+            recording_running: boolean;
+        };
         /** PatientSection */
         PatientSection: {
             /**
@@ -5368,9 +5413,9 @@ export interface components {
             recordings: components["schemas"]["RecordingOut"][];
             /**
              * Monitors
-             * @description Monitor terpasang di kapal kasus (pilihan SM)
+             * @description Monitor terpasang di kapal kasus
              */
-            monitors: components["schemas"]["MonitorOut"][];
+            monitors: components["schemas"]["PanelMonitorOut"][];
             config: components["schemas"]["RecordingConfigOut"];
         };
         /**
