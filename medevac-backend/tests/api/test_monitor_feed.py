@@ -320,7 +320,8 @@ def test_retention_keeps_saved_readings_and_stays_append_only(
         )  # fmt: skip
 
     before = left()
-    assert svc.purge_monitor_data(db, datetime.now(UTC)) == {}  # default 0: keep forever
+    monkeypatch.setattr(settings, "monitor_retention_days", 0)
+    assert svc.purge_monitor_data(db, datetime.now(UTC)) == {}  # 0: keep forever
     assert left() == before
     monkeypatch.setattr(settings, "monitor_retention_days", 30)
     counts = svc.purge_monitor_data(db, datetime.now(UTC))

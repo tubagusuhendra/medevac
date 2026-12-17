@@ -15,7 +15,7 @@ Go-live hanya bila semua **Wajib** selesai. Kolom "Status" diisi saat checklist 
 | # | Item | Jenis | Siapa | Status |
 | --- | --- | --- | --- | --- |
 | B1 | PR #25, #26, #27 di-merge, lalu #22, #23 → `main`; tag rilis `v1.0.0` | Wajib | Tim dev | |
-| B2 | **Retensi data monitor (MON-22)**: angka hari dari PJ Klinik + Pertamina, lalu job retensi. Tanpa ini disk penuh (§5.3) | Wajib | PJ Klinik, Pertamina, dev | job selesai di kode (migrasi 023, `MONITOR_RETENTION_DAYS`, default 0 = tidak menghapus); menunggu angka |
+| B2 | **Retensi data monitor (MON-22)**: angka hari dari PJ Klinik + Pertamina, lalu job retensi. Tanpa ini disk penuh (§5.3) | Wajib | PJ Klinik, Pertamina, dev | selesai di kode (migrasi 023, `MONITOR_RETENTION_DAYS` default 30 hari, usulan sementara); angka final dikonfirmasi PJ Klinik + Pertamina |
 | B3 | **Backup lengkap (P1.15)**: DB + file lampiran MinIO + salinan di luar server + uji restore (§4) | Wajib | Dev + TI | skrip selesai; TI: isi `BACKUP_REMOTE`, cron, uji restore di server lain |
 | B4 | Skrip pembuatan **Admin pertama produksi** (`create_admin.py`) | Wajib | Dev | selesai |
 | B5 | Pooling DB dan worker uvicorn dapat diatur dari `.env` (§3) | Wajib | Dev | selesai di kode |
@@ -78,7 +78,7 @@ Isi `.env` (lihat `deploy/.env.example`), nilai produksi:
 | `LOG_LEVEL` | `INFO` |
 | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `API_WORKERS` | §3 (setelah B5) |
 | `ACCESS_TOKEN_TTL_MIN`, `REFRESH_TOKEN_TTL_DAYS`, `REFRESH_IDLE_HOURS` | 15 / 7 / 12 (setelah B6) |
-| `MONITOR_RETENTION_DAYS` | angka B2 |
+| `MONITOR_RETENTION_DAYS` | 30 (default) atau angka final B2 |
 
 ```bash
 docker compose up -d --build && docker compose ps     # semua Up/healthy, migrate exited 0

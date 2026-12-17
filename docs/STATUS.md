@@ -10,7 +10,7 @@ Terakhir diperbarui: 15 Des 2026, branch **`fix/waveform-live`** (= `feat/data-e
 Branch kerja: **`chore/go-live`** (di atas `feat/report-export` → `fix/waveform-live` → `feat/data-export-import`), sudah di-push, belum ada PR.
 Checklist go-live: `docs/GO_LIVE.md` §0 (B3, B4, B5, B6 selesai di kode).
 
-1. ~~MON-22 retensi data monitor (go-live B2)~~ **selesai di kode** (migrasi 023, `MONITOR_RETENTION_DAYS` default 0); tinggal angka dari PJ Klinik + Pertamina, isi di `.env` server.
+1. ~~MON-22 retensi data monitor (go-live B2)~~ **selesai** (migrasi 023, `MONITOR_RETENTION_DAYS` default 30 hari); angka final dari PJ Klinik + Pertamina cukup diubah di `.env` server.
 2. **B7 hardening**: HSTS di `deploy/Caddyfile.example`; setelan PostgreSQL `GO_LIVE.md` §3.3 sebagai `command` service `db`; user MinIO khusus aplikasi (bukan root) untuk `S3_ACCESS_KEY`; pin digest image MinIO.
 3. Buka PR `chore/go-live`, lalu urutan merge #25 → #26 → #27 → PR go-live → #22, #23 ke `main`.
 
